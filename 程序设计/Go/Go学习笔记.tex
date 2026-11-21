@@ -1,0 +1,303 @@
+\documentclass[12pt,UTF8]{ctexbook}
+\input{../../../Book/common/page}
+
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+\usepackage{titletoc}
+\titlecontents{chapter}[0pt]{\vspace{3mm}\bf\addvspace{2pt}\filright}{\contentspush{\thecontentslabel\hspace{0.8em}}}{}{\titlerule*[8pt]{.}\contentspage}
+
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\ctexset{
+    part/name= {第,卷},
+    part/number={\chinese{part}},
+    chapter/name={第,讲},
+    chapter/number={\arabic{chapter}}
+}
+
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+\usepackage[perpage]{footmisc}
+\usepackage{enumitem}
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+
+\title{\heiti\zihao{0} Go 语言初学者笔记}
+\author{WangFei}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\frontmatter
+
+\chapter{写在前面}
+本笔记是逐课讲义，面向从零开始的初学者：每一讲只解决一个核心问题，讲完就写进这里，不追求一次把语言全讲完。
+
+本目录中的 \texttt{0\_go.md}、\texttt{2\_数据类型.md}、\texttt{5\_变量.md} 等文件是资料型笔记，内容全面但密度较大，适合学完本讲后回查；本笔记不重复它们，只负责把学习顺序和直觉讲清楚。
+
+配套代码放在 \texttt{代码/} 目录，每一讲一个独立文件，均可直接用 \texttt{go run 文件名} 运行。当前环境验证版本为 \texttt{go1.27.3 windows/amd64}。
+
+\mainmatter
+\part{基础篇}
+
+\chapter{环境与第一个程序}
+
+\section{安装与验证}
+到 \url{https://go.dev/dl/} 下载安装包，Windows 选择 \texttt{.msi} 文件一路安装。安装完成后打开\emph{新的}终端窗口，执行：
+\begin{verbatim}
+go version
+\end{verbatim}
+看到类似 \texttt{go version go1.27.3 windows/amd64} 的输出即可。版本号会随时间变化，重点是确认命令可用。
+
+\section{第一个 Go 程序}
+新建 \texttt{hello.go}，内容如下（本笔记配套文件为 \texttt{代码/lesson01\_hello.go}）：
+\begin{verbatim}
+package main
+
+import "fmt"
+
+func main() {
+    fmt.Println("你好，Go！")
+}
+\end{verbatim}
+在文件所在目录执行 \texttt{go run hello.go}，屏幕上应输出中文问候语。第一次运行会稍慢，因为在编译。
+
+\section{逐行理解}
+\begin{itemize}[leftmargin=2cm]
+\item \textbf{package main}：每个 Go 文件都必须声明所属包；命名为 \texttt{main} 表示这是可直接运行的可执行程序，而不是供别人调用的库。
+\item \textbf{import "fmt"}：引入标准库中的格式化输入输出包，\texttt{Println} 是它提供的打印函数。
+\item \textbf{func main()}：程序运行的固定入口，名字不能改。
+\item \textbf{fmt.Println}：打印一行并自动换行；语句结尾\emph{不写分号}，编译器会自动补上。
+\end{itemize}
+
+\section{常用命令}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+命令 & 用途 \\
+\midrule
+\texttt{go version} & 查看当前 Go 版本 \\
+\texttt{go run <file.go>} & 编译并立即运行，学习阶段最常用 \\
+\texttt{go build} & 编译生成可执行文件（Windows 下为 \texttt{.exe}） \\
+\texttt{go fmt} & 按官方风格自动格式化代码 \\
+\bottomrule
+\end{tabularx}
+
+\section{练习}
+\begin{enumerate}[leftmargin=2cm]
+\item 把输出改成自己的名字。
+\item 再加一行 \texttt{fmt.Println(1 + 2)}，确认能正常打印。
+\end{enumerate}
+
+\chapter{变量与基本类型}
+
+\section{声明变量的三种写法}
+\begin{verbatim}
+var age int = 18      // 最完整：明确写出类型
+var name = "小明"      // 省略类型，由值推断
+city := "北京"         // 简短声明，最常用，但只能在函数内部用
+\end{verbatim}
+三种写法的区别需要记牢：
+\begin{itemize}[leftmargin=2cm]
+\item \textbf{var 可写在函数外}：包级变量只能用 \texttt{var} 声明。
+\item \textbf{:= 只能写在函数内}：这是初学者最常踩的坑之一。
+\item \textbf{类型推断}：\texttt{var name = "小明"} 会自动推断为 \texttt{string}，不需要也不应该再写一遍类型。
+\end{itemize}
+
+\section{零值：没有“未初始化”}
+声明了却没赋值时，Go 会自动赋予一个确定的零值，而不是随机垃圾数据。
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+类型 & 零值 \\
+\midrule
+\texttt{int}、\texttt{float64} 等数值类型 & $0$ \\
+\texttt{string} & 空字符串 \texttt{""} \\
+\texttt{bool} & \texttt{false} \\
+指针、切片、map、接口 & \texttt{nil} \\
+\bottomrule
+\end{tabularx}
+这一点在后面写结构体时尤其重要：字段不必全部手动初始化，未赋值的字段自然就是零值。
+
+\section{基本类型一览}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+类别 & 具体类型与说明 \\
+\midrule
+整数 & \texttt{int}、\texttt{int8}--\texttt{int64}、\texttt{uint} 及各类无符号整数。\texttt{byte} 是 \texttt{uint8} 的别名，\texttt{rune} 是 \texttt{int32} 的别名，处理中文字符时常用 \texttt{rune}。\texttt{int} 的宽度随平台（32 位或 64 位）变化，需要确定宽度时用 \texttt{int64} 等。 \\
+\midrule
+浮点 & \texttt{float32}、\texttt{float64}；不显式指定时，浮点数默认是 \texttt{float64}。 \\
+\midrule
+复数 & \texttt{complex64}、\texttt{complex128}；了解即可，日常很少用到。 \\
+\midrule
+字符串 & \texttt{string}；采用 UTF-8 编码，且内容\emph{不可变}。 \\
+\midrule
+布尔 & \texttt{bool}；只有 \texttt{true} 和 \texttt{false} 两个值。 \\
+\bottomrule
+\end{tabularx}
+
+\section{类型转换必须显式}
+Go 不做隐式类型转换，这是静态类型最直接的体现。
+\begin{verbatim}
+var a int = 3
+var b float64 = float64(a)   // 正确：显式转换
+var f float64 = 3.9
+var c int = int(f)           // 正确：结果是 3，直接截断小数
+// var d float64 = a         // 错误：cannot use a as float64
+// var e int = int(3.9)      // 错误：常量 3.9 无法表示为 int
+\end{verbatim}
+注意 \texttt{int(f)} 是截断而不是四舍五入，得到 $3$。\textbf{还有一个初学者容易踩的坑}：\texttt{int(3.9)} 直接写在代码里会编译失败，因为 $3.9$ 是无类型浮点常量、无法表示为 \texttt{int}；必须先把它赋给一个 \texttt{float64} 变量再转换。
+
+\section{常量与 iota}
+\begin{verbatim}
+const pi = 3.14159
+
+const (
+    Sunday = iota   // 0
+    Monday          // 1
+    Tuesday         // 2
+)
+\end{verbatim}
+\texttt{iota} 每换一行自动加 $1$，定义一组相关常量时非常顺手。
+
+\section{格式化输出}
+\texttt{fmt.Printf} 的常用占位符见下表。
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+占位符 & 含义 \\
+\midrule
+\texttt{\%v} & 按默认格式输出任意值，最省心 \\
+\texttt{\%T} & 输出值的类型 \\
+\texttt{\%d} & 整数 \\
+\texttt{\%s} & 字符串 \\
+\texttt{\%t} & 布尔值 \\
+\texttt{\%.2f} & 浮点数，保留两位小数 \\
+\texttt{\textbackslash n} & 换行 \\
+\bottomrule
+\end{tabularx}
+\begin{verbatim}
+fmt.Printf("我叫%s，今年%d岁，身高%.2f米\n", "小明", 18, 1.75)
+fmt.Printf("值=%v，类型=%T\n", 18, 18)
+\end{verbatim}
+
+\section{常见坑}
+\begin{enumerate}[leftmargin=2cm]
+\item 标识符区分大小写，\texttt{count} 与 \texttt{Count} 是两个不同的变量；关键字（\texttt{func}、\texttt{var}、\texttt{return} 等）不能当变量名。
+\item \texttt{:=} 只能用于函数内部；包级变量必须用 \texttt{var}。
+\item \texttt{bool} 不能当作 $0$/$1$ 使用，\texttt{if 1 \{} 在 Go 中是编译错误。
+\item 字符串不可修改单个字符；需要修改时先转成 \texttt{[]rune} 或 \texttt{[]byte}。
+\end{enumerate}
+
+\section{练习与配套代码}
+\begin{enumerate}[leftmargin=2cm]
+\item 声明 \texttt{name}（string）、\texttt{age}（int）、\texttt{score}（float64）三个变量，用 \texttt{Printf} 打印成一句完整的话。
+\item 观察 \texttt{int(f)} 与 \texttt{float64(a)} 的输出，确认截断与转换的区别；再试着取消注释 \texttt{int(3.9)} 那一行，看看编译器报什么错。
+\item 运行配套文件 \texttt{代码/lesson02\_types.go}，对照输出逐行核对本讲内容。
+\end{enumerate}
+
+\chapter{流程控制}
+
+Go 把 C 家族里的 \texttt{while} 和 \texttt{do-while} 都砍掉了，只保留 \texttt{for} 一种循环，再用不同的写法覆盖全部场景。这是本讲最需要先接受的事实。
+
+\section{if：条件不写括号，左大括号必须同行}
+\begin{verbatim}
+score := 85
+if score >= 90 {
+    fmt.Println("优秀")
+} else if score >= 60 {
+    fmt.Println("及格")
+} else {
+    fmt.Println("不及格")
+}
+
+if n := len("hello"); n > 3 {
+    fmt.Println("够长", n)
+}
+\end{verbatim}
+\begin{itemize}[leftmargin=2cm]
+\item \textbf{条件不需要括号}：写成 \texttt{if score >= 90 \{} 即可。
+\item \textbf{左大括号必须同行}：不能换行写到下一行，这是 Go 自动分号规则决定的。
+\item \textbf{else 必须紧贴右大括号}：\texttt{\} else \{} 写在同一行。
+\item \textbf{初始化语句}：\texttt{if n := len(s); n > 3 \{} 中的 \texttt{n} 只在 if 语句块内有效。
+\end{itemize}
+
+\section{for：三种形态}
+\begin{verbatim}
+for i := 0; i < 3; i++ {    // 完整形式，等同 C 的 for
+    fmt.Println(i)
+}
+
+for n < 3 {                 // 省略前后，等同 while
+    n++
+}
+
+for {                       // 什么都不写就是无限循环
+    break
+}
+\end{verbatim}
+\texttt{i++} 在 Go 里是\textbf{语句}而不是表达式，所以 \texttt{j := i++} 是编译错误。需要跳出多层循环时使用标签，见后文。
+
+\section{range 遍历}
+\begin{verbatim}
+nums := []int{10, 20, 30}
+for i, v := range nums {
+    fmt.Printf("索引%d 值%d\n", i, v)
+}
+for _, ch := range "你好" {
+    fmt.Printf("字符%c\n", ch)
+}
+\end{verbatim}
+\begin{itemize}[leftmargin=2cm]
+\item \textbf{两个变量}：\texttt{range} 同时给出索引和值；不要的那个用 \texttt{\_} 丢弃。
+\item \textbf{遍历字符串}：得到的是 \texttt{rune}，所以中文字符不会被拆成乱码字节。
+\end{itemize}
+
+\section{switch：默认就 break}
+\begin{verbatim}
+switch day {
+case 1:
+    fmt.Println("周一")
+case 2:
+    fmt.Println("周二")
+default:
+    fmt.Println("其他")
+}
+\end{verbatim}
+与 C 最大的区别：\textbf{每个 case 执行完自动跳出}，不必写 \texttt{break}。确实要穿透到下一个 case，必须显式写 \texttt{fallthrough}。\texttt{switch} 后面也可以不带表达式，用来代替一长串 \texttt{if-else}；针对接口类型的 \texttt{type switch} 留到后面讲接口时再说。
+
+\section{break、continue 与标签}
+\begin{verbatim}
+Outer:
+for i := 0; i < 3; i++ {
+    for j := 0; j < 3; j++ {
+        if i == 1 && j == 1 {
+            break Outer
+        }
+        fmt.Printf("%d%d ", i, j)
+    }
+}
+\end{verbatim}
+标签写在循环前、以冒号结尾；\texttt{break 标签} 跳出标注的那一层，\texttt{continue 标签} 则直接进入该层下一轮。
+
+\section{常见坑与版本差异}
+\begin{enumerate}[leftmargin=2cm]
+\item \texttt{\{} 必须和 \texttt{if}/\texttt{for}/\texttt{switch} 在同一行，换行写会报语法错误。
+\item 没有 \texttt{while} 和 \texttt{do-while}，一律用 \texttt{for} 的变体。
+\item \texttt{i++} 是语句，不能出现在表达式中。
+\item \texttt{switch} 不写 \texttt{fallthrough} 就不穿透。
+\item Go 1.22 起 \texttt{range} 的循环变量每轮独立，老代码中 \texttt{i := i} 之类的规避写法现在已经不需要；读旧代码时认得出来即可。
+\end{enumerate}
+
+\section{练习与配套代码}
+\begin{enumerate}[leftmargin=2cm]
+\item 用 \texttt{for} 求 1 到 10 之间所有偶数之和。
+\item 用不带表达式的 \texttt{switch} 把成绩分成优秀、及格、不及格三档。
+\item 运行配套文件 \texttt{代码/lesson03\_control.go}，对照输出核对本讲每一种写法。
+\end{enumerate}
+
+\end{document}
