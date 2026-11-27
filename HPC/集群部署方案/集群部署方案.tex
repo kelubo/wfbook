@@ -1,0 +1,690 @@
+\documentclass[12pt,UTF8]{ctexbook}
+\input{../../../Book/common/page}
+
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+\usepackage{titletoc}
+\titlecontents{chapter}[0pt]{\vspace{3mm}\bf\addvspace{2pt}\filright}{\contentspush{\thecontentslabel\hspace{0.8em}}}{}{\titlerule*[8pt]{.}\contentspage}
+
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\ctexset{
+    part/name= {第,卷},
+    part/number={\chinese{part}},
+    chapter/name={第,篇},
+    chapter/number={\arabic{chapter}}
+}
+
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+\usepackage[perpage]{footmisc}
+\usepackage{enumitem}
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+
+\title{\heiti\zihao{0} 高性能计算与 AI 推理集群部署方案}
+\author{WangFei}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\frontmatter
+
+\chapter{前言}
+
+本文档针对"从零规划一套集群，同时承载高性能运算（HPC）与人工智能推理/微调"的需求，给出两套可直接用于采购与实施的完整方案：\textbf{方案 A——家庭/书房环境}（安静、插普通插座、单人使用），\textbf{方案 B——机房/办公室环境}（多节点、24 小时运行、生产级吞吐）。两套方案共享同一套底层架构思想，差异只在规模与工程约束。
+
+四类负载可以在同一套集群上运行：HPC 仿真、大语言模型推理、模型微调训练、通用并行批处理。它们的区别不在"能不能跑"，而在对 GPU 显存、互联带宽、存储吞吐的要求不同，因此设计的关键是\textbf{共享底层硬件池、上层用两套调度器分工}：紧耦合的训练与 HPC 作业交给 Slurm，推理服务与数据管线交给 Kubernetes。
+
+文中所有硬件功耗、供电上限、显存容量等数据均来自 2026 年 11 月的公开厂商规格与工程实践资料，采购前应按实时报价与上门实测复核。文中货币单位除特别说明外均为人民币。
+
+\mainmatter
+
+\part{总体设计}
+
+\chapter{需求与负载分析}
+
+\section{四类目标负载}
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{HPC 仿真计算}：数值仿真、科学计算、渲染等 CPU/GPU 密集任务，通常紧耦合、长时间运行、要求作业全量分配。
+    \item \textbf{大模型推理}：运行 Qwen、Llama 等 $7\text{B}$ 至 $70\text{B}$ 级模型，追求吞吐与低延迟，需要足够显存容纳权重与 KV Cache。
+    \item \textbf{模型微调训练}：LoRA/QLoRA 或全参数微调，显存需求随模型规模急剧上升，对卡间通信带宽敏感。
+    \item \textbf{通用并行批处理}：数据预处理、超参扫描、CI 等，任务相互独立，适合弹性调度。
+\end{itemize}
+
+\section{核心设计原则}
+
+最关键的一条原则是\textbf{显存优先}：先估算模型规模所需显存，再倒推卡型与卡数。显存不够的集群，算力再强也跑不动目标模型。第二条原则是\textbf{互联与存储与算力同步规划}——这是最常被忽视、代价也最高的一环，后补通常要低配 $2$ 至 $5$ 倍，导致 GPU 长期空转。第三条是\textbf{按真实需求分阶段投入}，先用小规模验证流程与吞吐，再决定是否扩容。
+
+\chapter{总体架构}
+
+整套集群自下而上分为五层，两套方案均遵循这一分层，只是每层规模不同。
+
+\begin{table}[htbp]
+\centering
+\caption{集群五层架构及各层职责}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+层级 & 职责与关键组件 \\
+\midrule
+负载层 & HPC 仿真、LLM 推理、微调训练、通用批处理四类作业共享同一资源池 \\
+调度层 & Slurm 负责紧耦合训练/HPC；Kubernetes 负责推理/数据管线，两者共享存储 \\
+硬件资源池 & GPU 计算节点、CPU 计算节点、通用节点，按需分区 \\
+高速互联 & 节点内 NVLink/PCIe，节点间 InfiniBand 或 RoCEv2 无损以太网 \\
+共享存储 & 并行文件系统统一命名空间，保存模型、数据集与检查点 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{为什么用两套调度器}
+
+Slurm 是为超算设计的调度器，原生支持 gang scheduling（要 $64$ 张卡就一次性分配 $64$ 张，不会出现 $63$ 张就位、第 $64$ 张还在排队而全体空等）、拓扑感知放置、裸金属低延迟，作业派发开销在微秒级。Kubernetes 长于容器化、弹性伸缩、GitOps 与多租户隔离，但原生缺少 gang scheduling 语义，需借助 Volcano、Kueue、KubeRay 等插件补齐。
+
+因此业界主流的混合架构是：\textbf{把紧耦合的大规模训练与 MPI 仿真交给 Slurm，把推理服务、微调与数据管线交给 Kubernetes，两者共用同一个存储命名空间}。家庭方案规模小，可大幅简化，只保留容器化单机栈即可，无需双调度器。
+
+\section{商业调度器选项：华为多瑙套件}
+
+Slurm 是开源事实标准，但国内采购华为 HPC 集群（鲲鹏平台）或承接信创项目时，会遇到华为的\textbf{多瑙套件（DonauKit）}——这是其高性能计算解决方案的调度与管理软件，名字取自多瑙河。它是一套组件而非单一程序：
+
+\begin{table}[htbp]
+\centering
+\caption{多瑙套件（DonauKit）核心组件及对应}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+组件 & 名称 & 作用与对应物 \\
+\midrule
+Donau Portal & 多瑙管理平台 & 统一 Web 门户：集群软硬件资源管理、作业提交、数据管理、远程可视化 \\
+Donau Scheduler & 多瑙调度器 & 资源统一分配与作业调度，支持 MPI 并行作业；\textbf{角色相当于 Slurm / PBS / LSF} \\
+Hyper MPI & 高性能通信库 & 华为自研 MPI，基于 Open MPI 与 UCX，针对集合通信做加速 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{选型判断}：多瑙与 Slurm 在概念层相通——分区、资源分配、队列、作业提交、公平共享（fair-share）都能一一对应，差异主要在命令行与配置文件语法，属于换工具重新熟悉的范畴，而非新的技术范式。以下情况值得选多瑙：项目使用华为 HPC 整机或鲲鹏 ARM 平台；有信创或国产化合规要求；需要原厂商业支持与三员管理等安全特性；团队已有华为集群运维经验。若无上述约束，Slurm 的开源生态、社区资料与跨平台可移植性仍占优。
+
+招聘信息中出现 Donau，通常意味着该岗位围绕华为 HPC 集群展开，并可延伸到鲲鹏平台、昇腾/CANN 及国产化适配工作；评估此类职位时应确认是纯集群运维，还是包含国产算力移植——后者技术含量与成长空间更大，但工作内容也更杂。本方案两套配置均不依赖多瑙，此处仅作为调度器选型的补充知识列出。
+
+\chapter{硬件选型核心原则}
+
+\section{GPU 卡型对比}
+
+\begin{table}[htbp]
+\centering
+\caption{2026 年主流 GPU 规格与定位}
+\begin{tabularx}{\textwidth}{l c c X}
+\toprule
+型号 & 显存 & 功耗 & 定位与适用场景 \\
+\midrule
+RTX 5090 & 32\,GB GDDR7 & 575\,W & 消费旗舰，性价比高；轻量推理、$7\text{B}$--$14\text{B}$ LoRA；不支持 NVLink \\
+RTX PRO 6000 Blackwell & 96\,GB GDDR7 ECC & 300--600\,W & 工作站/服务器主力；$70\text{B}$ 推理、QLoRA、长上下文 \\
+H200 & 141\,GB HBM3e & 700\,W & 数据中心；大模型训练、长上下文推理 \\
+B200 & 192\,GB HBM3e & 1000\,W & 数据中心；高吞吐训练与推理集群 \\
+B300 & 288\,GB HBM3e & 约 1400\,W & 数据中心；超长上下文推理、推理模型 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+选型时先估算"模型参数量 + KV Cache"所需显存，再倒推卡型与卡数。以全参数微调 $70\text{B}$ 模型为例，权重、优化器状态与梯度合计约需 $1400\,\mathrm{GB}$ 显存，至少需要两个 8 卡 H100 节点；而 QLoRA 用约 $5\%$--$10\%$ 的算力可获得 $90\%$--$95\%$ 的精度收益，绝大多数团队并不需要全参微调。
+
+\section{配套硬件的硬性要求}
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{系统内存}：至少为总显存的 $2$ 倍。数据集、数据加载器与检查点都先进入内存再送往 GPU。
+    \item \textbf{长周期训练用 ECC 内存}：一次比特翻转就可能毁掉连续运行数周的任务。
+    \item \textbf{PCIe 通道（按负载区别对待）}：物理插槽通常是 $x16$ 长度，但实际电气通道数由平台与插槽分配决定。\textbf{推理场景}对通道数不敏感——权重加载后常驻显存，生成时总线上只传几 KB 的提示与 token，$x8$ 甚至 $x4$ 都够用，只有 vLLM 张量并行每层 all-reduce 是例外；此处为 $x16$ 上 Threadripper 平台并不划算。\textbf{训练场景}则确实吃带宽——跨卡梯度同步要搬运大量数据，数据并行下 $x16$ 与 $x8$ 通常差 $5\%$--$15\%$，模型并行差距更大，因此多卡训练节点应保证每卡 $x16$ 且直连 CPU。消费级平台 CPU 直连通道仅约 $20$--$24$ 条，双卡常落到 $x8/x8$，第二张卡若走芯片组更只有 $x4$；工作站与 HEDT 平台（Threadripper PRO 9000 WX、Xeon 600）提供约 $128$ 条通道，可让多卡都吃满。另需注意 PCIe 代际：$5.0\,x8$ 带宽约等于 $4.0\,x16$，装机后用 GPU-Z 核实实际协商宽度与代际。
+    \item \textbf{整机平台}：供电冗余、散热风道、BMC 带外管理，任何一项短板都会拉低 GPU 实际利用率。
+\end{itemize}
+
+\section{供货与验收}
+
+2026 年 Blackwell 系列产能紧张、价格按周变动、交期可能数月，采购须拿书面报价并确认现货。验收时要求整机厂商提供老化测试、GPU 满载压力测试与显存带宽实测报告。
+
+\part{方案 A：家庭/书房环境}
+
+\chapter{设计目标与边界}
+
+家庭场景的设计目标是：\textbf{安静、插普通插座、单人使用}，覆盖大模型推理、轻量微调和创意生成，\textbf{不做}分布式预训练。约束来自民用电路的供电上限、噪音容忍度和预算。
+
+\chapter{配置清单}
+
+按预算与模型规模分两档。
+
+\begin{table}[htbp]
+\centering
+\caption{方案 A 两档配置}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+部件 & 入门档 & 进阶档 \\
+\midrule
+GPU & RTX 5090 32\,GB（575\,W） $\times 1$ & RTX PRO 6000 96\,GB Max-Q（300\,W） $\times 1$，或 RTX 5090 $\times 2$ \\
+CPU & Ryzen 9 9950X / Core Ultra 9 & 多卡用 Threadripper（128 条 PCIe 5.0 通道） \\
+内存 & 64--128\,GB DDR5 & 128--256\,GB ECC \\
+存储 & 1\,TB 系统 NVMe + 4\,TB 工作盘 & 8\,TB NVMe + NAS 冷备 \\
+电源 & 1000--1200\,W，ATX 3.1 原生 12V-2$\times$6 & 1600\,W（双卡）；单卡用专用线，不用转接 \\
+散热 & 360\,mm 水冷 + 静音全塔，60$^{\circ}$C 前风扇低速 & 卡间留槽，前进后出风道 \\
+满载功耗 & 约 0.9\,kW（约 3000\,BTU/h） & 双卡约 1.6\,kW；4$\times$Max-Q 约 2\,kW \\
+预算量级 & 3--5 万元 & 8--15 万元（双 5090 约 5--8 万元） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{供电、散热与噪音}
+
+\textbf{供电硬约束}：家用 16\,A 插座按 80\% 规则，持续安全上限约 $2.9\,\mathrm{kW}$，上表两档均安全。\textbf{切勿在家里部署 8 卡 RTX 5090}：单卡 575\,W，8 卡仅 GPU 就 4600\,W，整机满载超过 5.2\,kW，普通民用线路无法承载，需工业供电与专业机房。
+
+\textbf{噪音与热量}：静音方案满载 35--40\,dB，接近办公室 PC；但 0.9\,kW 热量相当于一台小电暖器整天运行，夏季书房须配空调。4 张卡并排极难压制，Max-Q 卡也建议隔槽、最多 3 张，烤机时逐张读取内侧卡温度。
+
+\textbf{电源细节}：单卡 575\,W 需 1000\,W 起步的高品质 ATX 3.0/3.1 电源，使用原生 12V-2$\times$6 线缆，避免转接头与线材急弯。16\,A 线路约合 3680\,W，可带一台机器，但不宜再叠加其他大功率设备，并确认该回路未与厨房、打印房共用。建议配置留有 $2\,\mathrm{kW}$ 以上余量的 UPS。
+
+\chapter{软件栈与能力边界}
+
+家庭方案刻意保持简单：Ubuntu + Docker + Ollama/vLLM + Open WebUI，用 Tailscale 做远程访问。两台机器可上 k3s 轻量集群；\textbf{不要在家里部署 Slurm + Kubernetes 双调度器}，那是机房的复杂度。
+
+能力范围是：$7\text{B}$--$14\text{B}$ 满速推理、$32\text{B}$ QLoRA、$70\text{B}$ 4bit 量化推理、图像生成；不适用 $70\text{B}$ 全参微调；多卡可做层切分推理，但 RTX 5090 无 NVLink，频繁的张量并行 all-reduce 会受 PCIe 限制，不建议做跨机张量并行。
+
+\chapter{预算优先的单卡过渡配置（全新配件、真双卡预留）}
+
+上一节两档配置面向"一次到位"。若前期预算有限，可采用\textbf{单卡起步、预留双卡}的过渡方案：先上一张 RTX 4090 48\,GB 卡把 $70\text{B}$ 4bit 推理跑通，主板与电源按双卡规格一次配好，待预算到位后直接补插第二张卡，无需更换平台。本节配件按\textbf{全新渠道价}核价（2026 年 11 月），不含二手件。
+
+这里要区分两种"预留双卡"，二者的开销差之毫厘、能力失之千里：
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{数据并行预留}：两张卡各跑一份模型实例，权重常驻各自显存、总线只传 KB 级 token，第二张卡即便落在芯片组 $x4$ 也够用。上一版配置按此设计，主板可压到千元级。
+    \item \textbf{真双卡预留}（本节采用）：主板两条显卡槽都是 CPU 直连、可拆分为 $x8$/$x8$，让张量并行与多卡训练也能跑。代价是主板与电源两处升级——这是买"未来能用"而不是买"现在能亮"。
+\end{itemize}
+
+选择后者的理由是：4090 无 NVLink，多卡扩展本就受 PCIe 限制；若第二槽再走芯片组转发，张量并行与梯度同步会被总线彻底卡死。既然要预留，就一次到位，否则补卡时等于整机重买。
+
+\section{配置清单}
+
+\begin{table}[htbp]
+\centering
+\caption{单卡过渡配置（全新配件、真双卡 $x8$/$x8$ 预留）}
+\begin{tabularx}{\textwidth}{l X l X}
+\toprule
+部件 & 型号 & 报价 & 说明 \\
+\midrule
+GPU & RTX 4090 48\,GB 涡轮版 $\times 1$ & 33269 元 & \textbf{京东第三方店铺「云服务专业卡小店」、规格选项注明不含发票}，非自营；第二槽留空；补卡后两卡各跑一份实例，或做张量并行 \\
+CPU & Ryzen 5 9600X 盒装，6 核 12 线程 & 1156.42 元 & 京东自营、政府补贴到手价（页面原价 1268 元）；AM5 平台、65\,W；\textbf{自带 Radeon 2CU 核显}，可专管显示输出、让 4090 纯做运算；推理时 CPU 基本空闲，6 核足够。补贴有时效、地区与资格限制，下单前复核 \\
+主板 & 华硕 ProArt B850-CREATOR WIFI NEO 创艺国度 & 2303.04 元 & 京东自营到手价（页面原价 2399 元；另有满减活动未计入，下单前复核）；\textbf{2 条 PCIe 5.0 x16 均 CPU 直连}，双卡时各跑 $x8$；前两个 M.\,2 是 CPU 直连 PCIe 5.0 x4，不与显卡槽抢带宽；第三 M.\,2 走芯片组、与 PCIEX16(G4) 共享，插盘即禁用该槽 \\
+内存 & 金士顿 FURY Beast 野兽（无光）\texttt{KF560C36BBE2K2-32-SP}（DDR5 6000，$2 \times 16$\,GB，CL36-44-44-90，1.35\,V） & 4833 元 & \textbf{京东自营现货，且经官网核对在 QVL 内}（型号 \texttt{KF560C36BBE2K2-32}，Micron/三星颗粒、XMP/EXPO 双支持）；京东商品 \url{https://item.jd.com/100148486032.html}，金士顿京东自营旗舰店、2$\times$16\,GB 套条、无光马甲；\textbf{购物车企业到手价 4833 元（原价 5193 元）}，另有\"限时立减 10 元\"\"优惠 360\"等未计入；RGB 版 \texttt{KF560C36BBE2AK2-32} 虽同在 QVL，但京东自营长期搜不到，故改选无光版；\textbf{DDR5 处于涨价周期、波动很大}：618/双11 大促低点约 2567/2899 元，下单以结算页为准；装机开 EXPO 并跑 MemTest 验证；4 内存槽，将来加至 64\,GB \\
+存储 & 致态 TiPlus7100s 1\,TB（PCIe 4.0 TLC，Xtacking 4.0 颗粒） & 1148.00 元 & \textbf{京东自营现货}，为 TiPlus7100 升级款；顺序读 7400\,MB/s、写 6900\,MB/s，随机读写各 1500K\,IOPS；装在第一 M.\,2（CPU 直连、PCIe 5.0 槽向下兼容，跑满 4.0 x4）；推理只读一次模型，无需 PCIe 5.0 盘；一个 $70\text{B}$ Q4 模型约 40\,GB，1\,TB 可放十余个；\textbf{避开第三 M.\,2}（与芯片组 PCIEX16(G4) 共享、插盘即禁用该槽），第二 M.\,2 位留给后期加盘 \\
+电源 & 海韵 PRIME TX-1600 钛金全模组 ATX 3.1 标准版 & 3839.04 元 & \textbf{6 根独立 PCIe 8pin（750\,mm）+ 2 根 12V-2$\times$6（PCIe 5.1，700\,mm）}，覆盖 3$\times$8pin 与 16pin 两种改装卡、双卡无需一分二；80 PLUS 钛金、+12V 单路 133.3\,A、12 年质保；220\,V 下满功率 1600\,W（115\,V 以下降额 1300\,W），单卡时余量充裕 \\
+机箱 & 追风者 XT523 信仰版 & 235.20 元 & 中塔、支持 E-ATX（$280 \times 305$\,mm）；\textbf{显卡限长 415\,mm（无风扇）/390\,mm（装风扇）、CPU 散热器限高 184\,mm、电源限长 270\,mm}，故 152\,mm 的玄冰400性能版、304\,mm 涡轮卡与 210\,mm 的 TX-1600 均可装入；非侧透网孔风道箱、前置 Type-C、7 扩展槽，可隔槽容纳两张 2 槽厚涡轮卡。机箱 $450 \times 230 \times 500$\,mm，可坐机柜层板（见"塔式机的机柜放置"章） \\
+散热 & 九州风神玄冰400性能版黑色，无光 & 65.28 元 & 京东自营企业到手价（页面原价 68 元）；4 热管（直径 6\,mm $\times 4$）、120\,mm 液压轴承风扇、4-pin PWM、高 152\,mm、噪音 $\leq 29.22$\,dB；热管偏置不挡内存，9600X 仅 65\,W 绰绰有余；\textbf{盒装不含散热器}，此项须另购 \\
+整机 & & 约 4.68 万元 & 上列购物车各项到手价合计 46849 元；显卡占约七成成本 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{关键取舍：哪些降、哪些不能降}
+
+\textbf{CPU 与内存可以降}：推理时权重常驻显存，CPU 只负责调度与数据加载，6 核足够；48\,GB 显存已能整体装入 $70\text{B}$ Q4，系统内存 32\,GB 起步即可，将来需要 CPU 卸载或补第二张卡时再加到 64\,GB。\textbf{存储可以降}：$70\text{B}$ Q4 单模型约 40\,GB，1\,TB 盘可容纳十余个模型，容量不够时后期加盘即可，不影响算力。
+
+\textbf{电源与主板不能降}：既然是"暂时"减一张卡，这两项必须按双卡规格一次到位。双卡满载约 1.1--1.3\,kW，1600\,W 电源留有瞬态余量；主板必须让两条显卡槽都直连 CPU 并支持 $x8$/$x8$ 拆分，否则第二张卡落到芯片组转发，张量并行和多卡训练就废了。这两项相对单卡最低配置多花约 2500 元，但省下的是将来换平台的数千元。
+
+选电源时须按\textbf{接口类型而非仅看功率}核对：48\,GB 涡轮改装卡常见 3$\times$8pin 供电（需三根独立线，禁止一分二），也有 16pin 版本；海韵 PRIME TX-1600 的 6 根独立 PCIe 8pin 加 2 根 12V-2$\times$6 恰好覆盖两种，功率与线材同时到位。市面上另有\textbf{猫头鹰联名版}（同为 TX-1600 平台、接口规格一致，换 NF-A12x25 风扇，平均噪音由约 21\,dB(A) 降至约 13\,dB(A)），但贵约 288 元；本方案的噪音瓶颈是满载约 65\,dB 的涡轮显卡，电源的静音提升会被淹没，故\textbf{选标准版即可}——除非将来拆走显卡、把机器当静音服务器长期放在身边。另需避开 TX-1300（功率不足双卡）与 PX-2200（仅 200--240\,V 输入且用 C19 15\,A 插头，家用 16\,A 插座不匹配）。
+
+\section{双卡预留的关键之一：主板必须真拆分}
+
+预留双卡有个极易踩的坑：\textbf{CPU 支持拆分，不代表主板真的把两条槽都接到 CPU}。Ryzen 5 9600X 的 AM5 平台提供 28 条 PCIe 5.0 通道（24 条可用），其中 16 条 CPU 直连显卡通道可拆成 $x8$/$x8$——CPU 这一侧没问题。但主板如何布线是另一回事：
+
+\begin{table}[htbp]
+\centering
+\caption{三款主板的双卡能力对比（均为全新渠道）}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+主板 & 第一条显卡槽 & 第二条显卡槽 \\
+\midrule
+MSI MPG X570 GAMING PLUS（约 994 元，AM4） & PCI\_E1：CPU 直连 $x16$ & PCI\_E3：物理 $x16$、电气仅 $x4$，走芯片组；不支持拆分 \\
+华硕 TUF GAMING X570-PLUS（约 1649 元，AM4） & CPU 直连 $x16$ & 官方手册标明双卡配置为 $x16$/$x4$，第二槽走芯片组；\textbf{并非真双 $x8$} \\
+华硕 ProArt B850-CREATOR WIFI NEO（2303.04 元，AM5） & PCIe 5.0 $x16$，CPU 直连 & PCIe 5.0 $x16$，CPU 直连；双卡时两槽各跑 $x8$，\textbf{不与任何 M.\,2 共享带宽} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+注意：网上不少文章把华硕 TUF X570-PLUS 列为"支持双 $x8$ 拆分"，但其官网用户手册的三代锐龙 VGA 配置表明确写的是双卡时 $x16$/$x4$——第二条槽走芯片组。这类误传正是反复踩坑的根源，\textbf{唯一可靠的依据是主板官网规格页与用户手册里的 "Expansion Slots" 条目}，不能只看"有两条 $x16$ 插槽"的宣传语，也不能轻信电商详情页。
+
+\textbf{常见疑问：为什么不是双 $x16$？} 先区分物理插槽与电气通道：主板上两条插槽的金手指都是 $x16$ 长度，宣传语也就写成"双 PCIe 5.0 $x16$"，但插槽实际能跑几条通道取决于 CPU 提供多少条直连通道。9600X 所属的 AM5 桌面平台共 28 条 PCIe 5.0 通道（24 条可用），其中\textbf{专供显卡的直连通道只有 16 条}：插一张卡时 16 条全给它、跑满 $x16$；插两张卡时一分为二、各跑 $x8$。这是 CPU 的物理上限，换任何 AM5 主板都一样，并非主板偷工减料。要做到两卡各 $x16$ 需要 32 条直连通道，只有 Threadripper（TRX50/WRX90）、Xeon W、EPYC 这类 HEDT/服务器平台才给得出，CPU 加主板贵一个数量级，与"预算优先、单卡起步"的前提冲突。
+
+更重要的是\textbf{这台机器用不上双 $x16$}：推理只在加载模型时走一次 PCIe，权重进显存后就地计算，PCIe 5.0 $x8$ 约 32\,GB/s（相当于 PCIe 4.0 $x16$）完全够用；4090 无 NVLink，卡间通信本就只能走 PCIe，而本方案默认数据并行——两张卡各跑一份模型实例、互不通信，几乎不吃插槽带宽，只有单模型超过 48\,GB 做张量并行时才真正需要带宽。因此 $x8$/$x8$ 是"够用且不花钱"的取舍，为双 $x16$ 换平台多花的钱在推理场景基本闲置。
+
+因此本方案采用 ProArt B850-CREATOR WIFI NEO：它是三款中唯一真双 $x8$、且显卡槽与 M.\,2 互不影响的板子。它属于 AM5 平台，需搭配 Ryzen 7000/9000 系列 CPU 与 DDR5 内存——这是从"省钱"转向"真双卡"必须付出的平台代价。那些采用 AM4 老旗舰板（如 ProArt X570-CREATOR）虽也支持双 $x8$，但 2026 年全新库存稀缺，与"配件不要二手"的前提冲突，故不列入。
+
+\section{双卡预留的关键之二：供电接口要对得上}
+
+第二个坑比主板更隐蔽：\textbf{48\,GB 涡轮改装卡是三组 8pin 供电，且要求三根独立线}——分叉接法在高负载下容易触发保护。因此单卡要 3 路独立 8pin，双卡要 \textbf{6 路独立 8pin}。市面上另有标"1$\times$16pin 原生接口"的涡轮版，两种接口必须在下单前向商家确认。
+
+航嘉 MVP P1600X 虽有 1600\,W，但附带的 4 个 8pin 头来自 2 条"一拖二"线（仅 2 路独立），单卡三根独立线都不够，双卡更无从谈起——\textbf{功率够不等于接口够}。海韵 PRIME TX-1600 提供 6 根独立 PCIe 8pin（6+2）加 2 根原生 12V-2$\times$6：若卡是 3$\times$8pin 版，双卡正好各占三根；若卡是 16pin 版，两根 12V-2$\times$6 各接一卡。16\,A 家用回路的持续安全上限约 2.9\,kW，双卡满载约 1.1--1.3\,kW 在其内，但仍建议走独立回路，插头插到底、走线不急弯。
+
+\section{改装卡的性质与验机}
+
+必须明确：\textbf{48\,GB 的 RTX 4090 并非 NVIDIA 官方规格}。官方 4090 只有 24\,GB，市面 48\,GB 版由第三方更换高密度显存颗粒、重做双面 PCB、刷改 BIOS 而来，核心与显存颗粒多来自拆机件。因此"配件不要二手"若包含显卡，这条路无法满足：原厂全新且带官方保修的替代只有 RTX 5090 32\,GB（装不下 $70\text{B}$ Q4，需降精度或 CPU 卸载）与 RTX PRO 6000 96\,GB（官方全新，价格高一个数量级）。接受改装卡，等于接受"店保而非原厂保"。
+
+\textbf{下单前}要向商家书面确认三件事：供电接口是 3$\times$8pin 还是 16pin（直接决定电源配线）、功耗墙设置、质保是否覆盖显存颗粒。48\,GB 版固件把功耗墙锁在 450\,W，无法刷入 24\,GB 版 BIOS（不兼容），因此纯核心跑分比解锁到 600\,W 的 24\,GB 版平均低约 5\%；但在渲染与大模型场景，大显存减少交换，往往能抵消这部分差距。
+
+到货后按以下清单验收：其一，GPU-Z 核对为完整 AD102、16384 个 CUDA 核心（避免买到 4090D 的 14592 核）、384-bit 位宽、显存带宽约 1\,TB/s；其二，\texttt{nvidia-smi} 识别满 48\,GB 且无 ERR（GPU-Z 为 Windows 工具，本机以 Ubuntu 为生产系统，改用 \texttt{nvidia-smi -q -d MEMORY,POWER} 完成同等核对，见"Ubuntu 系统安装与驱动配置"节）；其三，连续 48 小时烤机，逐项记录核心、热点与显存温度，风冷版满载核心约 72$^{\circ}$C、热点约 82$^{\circ}$C、显存约 76$^{\circ}$C 属健康区间，涡轮版风扇可达 5200\,rpm、噪音显著，部分批次背面显存 86--95$^{\circ}$C，超过 90$^{\circ}$C 要警惕降频；其四，书面质保写清覆盖核心、显存与固件，以及驱动升级出问题由谁负责；其五，先跑通 CUDA/PyTorch/vLLM 再上正式负载。涡轮版适合放机柜或远离工位，桌面使用建议找可靠商家换风冷或水冷模组。
+
+\section{补卡后的用法}
+
+补上第二张 48\,GB 卡后有两种用法。\textbf{数据并行}：两张卡各跑一份模型实例，吞吐接近翻倍且完全不依赖卡间通信，这是最稳的默认选择。\textbf{张量并行}：单个模型超过 48\,GB（如 70B 高精度、超长上下文）时用 Tensor Parallelism（vLLM 的 \texttt{tensor-parallel-size 2}），把一层内的矩阵切到两卡——这正是本节坚持真 $x8$/$x8$ 的理由；4090 无 NVLink，通信只能走 PCIe，先以 \texttt{nvidia-smi topo -m} 确认两卡挂在同一 CPU 直连域、未被芯片组转发，必要时设 \texttt{NCCL\_P2P\_DISABLE=1}。
+
+\section{核显专管显示、4090 专做运算}
+
+若希望 4090 完全 dedicated 给 CUDA 计算、不参与桌面显示，可选用带核显的 CPU，把显示器接在主板接口上。\textbf{本方案选定的 Ryzen 5 9600X 本身即带核显}：AMD 官网规格标明其集成 Radeon Graphics（2 个 CU、2200\,MHz），属于 Ryzen 9000 系列的标配，无需为此加钱或换平台；它同时保留 PCIe 5.0 共 28 条（可用 24 条）通道，真双 $x8$ 能力不受影响。上一轮为省钱而提出过的 7500F 是刻意删去核显的版本，若看重显示分离就不应选它。
+
+需要避开一个常见误区：不要为了"核显更强"改选 8600G/8700G 这类带 G 的 APU。它们的 Radeon 760M/780M 核显确实强得多，但 \textbf{AMD 官网规格写明其为 PCIe 4.0、原生通道 20 条（可用 16 条）}——大量通道分给了核显与 USB4，留给显卡槽的只有 $x8$ 级别，拆不出双 $x8$，与真双卡预留的目标直接冲突。三款 CPU 的取舍如下：
+
+\begin{table}[htbp]
+\centering
+\caption{三款 AM5 处理器的核显与双卡能力对比}
+\begin{tabularx}{\textwidth}{l X X X}
+\toprule
+处理器 & 核显 & PCIe 通道 & 双卡 $x8$/$x8$ \\
+\midrule
+Ryzen 5 9600X（1156.42 元，政府补贴价） & Radeon Graphics，2 CU，2200\,MHz；仅够点亮桌面 & PCIe 5.0，28 条总 / 24 条可用 & \textbf{支持} \\
+Ryzen 5 7500F（约 769 元） & \textbf{无核显}，须插独显才能点亮 & PCIe 5.0，28 条总 / 24 条可用 & 支持 \\
+Ryzen 5 8600G / 8700G & Radeon 760M/780M，8 CU，核显强 & PCIe \textbf{4.0}，20 条总 / 16 条可用 & \textbf{不支持} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{实现方式}：显示器接主板的 HDMI/DP 口而非 4090；开机进 BIOS 把初始显示设为核显（部分主板选项名为 iGPU Multi-Monitor 或 IGFX Priority）。Linux 下两套驱动可并存：amdgpu 负责核显输出，NVIDIA 驱动加 CUDA 只识别 4090。核显不是 CUDA 设备，因此 vLLM、PyTorch 天然只会看到两张 4090，无需额外做设备屏蔽。
+
+这样做有两项额外收益：其一，4090 不接显示器，显存完全归模型使用，不被桌面合成器占用；其二，将来把显卡全部拆走时，机器仍能正常点亮，可继续当作通用服务器或办公机。需注意 9600X 盒装\textbf{不含散热器}（AMD 官网明确标注 PIB 不附带），需另配九州风神玄冰400性能版一类无光单塔风冷（约 67 元）。若日后只做纯计算、确定不需要核显，再换回 7500F 可省约 500 元。
+
+\section{备选 CPU 评估：Intel Core Ultra 9 285K}
+
+配置核对时有人提出：既然这台机器用于 AI，是否该把 9600X 换成 Intel 旗舰 Core Ultra 9 285K？逐项核实后的结论是\textbf{不换}。285K 的 24 核对渲染、编译、仿真等持续多线程负载确有优势，但对本机的 GPU 推理负载几乎无收益，却要连带更换平台、散热器和电源预算，属于典型的"跑分更好看、实际用不上"。
+
+\begin{table}[htbp]
+\centering
+\caption{9600X 与 285K 的关键取舍}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+项目 & Ryzen 5 9600X（现选） & Core Ultra 9 285K \\
+\midrule
+核心/线程 & 6 核 12 线程（Zen 5、SMT） & 24 核 24 线程（8P+16E，无超线程） \\
+单核（CB 2024） & 133 分 & 145 分（约 $+9\%$） \\
+多核（CB 2024） & 978 分 & 2416 分（约 2.5 倍） \\
+AVX-512 & \textbf{完整 512 位支持} & \textbf{不支持}（官页仅列 AVX2） \\
+功耗 & 65\,W，玄冰400 可压 & 125/250\,W，满载约 270\,W \\
+接口与芯片组 & AM5 + B850（已验证双 $x8$） & LGA1851 + 800 系；B860 \textbf{不支持拆分}，须 Z890 \\
+CPU 价格 & 1156.42 元 & 约 3500--3800 元 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{为何多核用不上}：推理时权重进显存后就地计算，CPU 只负责调度、分词与数据加载，6 核 12 线程完全够用；微调阶段瓶颈同样在 GPU 显存与算力。多出来的 18 个核对 token 生成速度没有帮助。
+
+\textbf{AVX-512 反而是 9600X 的优势}：Zen 5 支持完整 512 位 AVX-512，而 Arrow Lake-S 因大小核指令集不一致，在消费级平台不提供该指令集；Phoronix 实测表明 oneAPI、OSPRay 等依赖 AVX-512 的负载上 Ryzen 9000 显著领先。若日后做 CPU 端推理或科学计算，9600X 更有余地。
+
+\textbf{平台与散热代价}：换 285K 需 LGA1851 主板，且 B860 芯片组的 CPU 直连通道为固定 $16+4$、不支持拆分，要保住真双 $x8$ 必须上 Z890；玄冰400 压不住约 270\,W 的满载功耗，需 240/360 水冷或高端双塔，机箱冷排位还要另行核对。综合 CPU、主板与散热器差价，整机多花约 3000--5000 元，推理性能提升为零。
+
+\textbf{何时才值得换}：如果这台机器后期要兼做 CPU 渲染、大规模编译、仿真或多开虚拟机，285K 的多核优势才有意义；但即便如此，在 AM5 上升级 9700X/9950X 更经济——主板电源基本不动，还保留 AVX-512。
+
+\section{Ubuntu 系统安装与驱动配置}
+
+\textbf{结论}：这套配置不仅完整支持 Ubuntu，Ubuntu 还是 48\,GB 改装卡最稳妥的系统平台。改装卡的显存颗粒与 VBIOS 均由第三方改动，Windows 驱动有严格的设备签名与显存容量校验，常出现"能点亮却只认 24\,GB"或驱动报错的情况；Linux 的设备探测逻辑更灵活，社区实测在 Ubuntu 下 NVIDIA 驱动可识别到完整的约 49140\,MiB 并正常跑 CUDA/vLLM。因此这台机器\textbf{建议直接以 Linux 为生产系统}，不要为图形界面去折腾 Windows。
+
+\begin{table}[htbp]
+\centering
+\caption{Ubuntu 版本选择（Zen 5 + B850 + 48\,GB 改装卡）}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+版本 & 内核 & 结论 \\
+\midrule
+Ubuntu 22.04 LTS 初始镜像 & 5.15 & 不推荐，Zen 5 与 B850 支持过旧 \\
+Ubuntu 24.04 LTS 初始镜像 & 6.8 & 可用但非最优：Zen 5 可正常跑，但 RAPL 功耗监控缺少 Family 1Ah 支持 \\
+Ubuntu 24.04.2 LTS 及后续点版本 & HWE 6.11 & \textbf{推荐}，新 CPU、芯片组与显卡支持完善 \\
+Ubuntu 26.04 LTS 或更新版本 & 更新内核 & 可选，社区已有 48\,GB 改装卡在此类环境下跑通的记录 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{安装要点}：其一，用 8\,GB U 盘制作启动盘，选上表推荐版本；其二，进 BIOS \textbf{关闭 Secure Boot}，否则第三方 NVIDIA 驱动模块会被拦下无法加载，同时按前文开启 EXPO、把初始显示设为核显；其三，装完系统后用 \texttt{sudo ubuntu-drivers autoinstall} 自动装驱动，48\,GB 改装卡在社区中多用 NVIDIA open kernel modules 分支，可按商家建议选择；其四，重启后验机。
+
+\begin{table}[htbp]
+\centering
+\caption{Linux 下的验机与拓扑命令}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+命令 & 用途 \\
+\midrule
+\texttt{nvidia-smi} & 核对 GPU 型号、显存总量（应为约 49140\,MiB）、驱动版本与功耗墙（450\,W） \\
+\texttt{nvidia-smi -q -d MEMORY,POWER} & 读取显存细项与功率限制，替代 Windows 下的 GPU-Z 核对 \\
+\texttt{nvidia-smi topo -m} & 查看两卡是否挂在同一 CPU 直连域、是否被芯片组转发 \\
+\texttt{nvidia-smi topo -p2p r/w} & 查看 P2P 是否可用；双卡张量并行前必查 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{双卡 P2P 的现实限制}：4090 既无 NVLink，GeForce 卡的 P2P 在 NVIDIA 驱动中默认也是禁用的，\texttt{nvidia-smi topo -p2p} 会显示 CNS（chipset not supported）。数据并行不依赖卡间通信，不受影响；只有把单个模型切到两卡上的张量并行才吃 PCIe 带宽，此时 all-reduce 会绕经系统内存。社区已有针对 48\,GB 改装卡的动态 BAR1 映射补丁，在双路 Xeon 的 8 卡服务器上实测可把 P2P 带宽提升到约 22.7\,GB/s；打补丁前务必备份原 VBIOS、并确认店保覆盖固件改动。保守做法是维持 \texttt{NCCL\_P2P\_DISABLE=1}，接受数据并行的吞吐，不做张量并行。
+
+\chapter{塔式机的机柜放置}
+
+家里若已有放 NAS 与交换机的机柜，单卡或双卡的塔式主机能否放进去，是常见的实际问题。先明确一个定位：\textbf{塔式机进机柜属于"叠放"而非"上架"}——塔式机箱没有机架耳，不能挂导轨，只能坐在承重层板上。放进去技术上没有问题，但要满足以下几项前提。
+
+\section{三个物理前提}
+
+\begin{table}[htbp]
+\centering
+\caption{塔式机进机柜的三个物理前提}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+条件 & 要求 \\
+\midrule
+机柜深度 & 塔式机箱深 $45$--$55\,\mathrm{cm}$，标准 $600\,\mathrm{mm}$ 深机柜内部净深常只有 $50$--$56\,\mathrm{cm}$，中塔勉强、全塔基本塞不下；建议直接选 $1000\,\mathrm{mm}$ 深机柜，前后都留出理线与散热空间 \\
+承重层板 & 机箱自重 $15$--$25\,\mathrm{kg}$，层板选承重 $50\,\mathrm{kg}$ 以上，不用薄托盘；层板之间留 $1$--$2\,\mathrm{U}$ 间隙 \\
+高度占用 & 塔式机竖放高约 $45$--$55\,\mathrm{cm}$，合 $10$--$12\,\mathrm{U}$，加层板与间隙按 $12$--$14\,\mathrm{U}$ 计；一个 $42\,\mathrm{U}$ 机柜放三台左右即满 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{散热与风道}
+
+涡轮版 4090 是鼓风机散热，热风直排机箱外，本就是为密集排列设计的，比开放式三风扇卡更适合机柜；若换成开放式显卡，机柜内积热会明显加重。风道要点有三：其一，机箱"前进后出"要与机柜一致，\textbf{前门进冷风、后门出热风，前后门都要网孔门}（通风率 $65\%$ 以上），玻璃前门会让进风受阻；其二，多台叠放时机箱风向全部同向，避免一台抽另一台排造成热风回流；其三，热量大的机器放下层，因为热空气上升，上层吸到的是被加热过的风。家里储物间放置时，机柜顶部与背部温度要实测，有机房空调环境则更稳。
+
+\section{供电与噪音}
+
+单卡机器满载约 $600$--$700\,\mathrm{W}$（显卡约 $450\,\mathrm{W}$ 加系统 $150$--$250\,\mathrm{W}$），$16\,\mathrm{A}$ 回路按 $80\%$ 规则上限约 $2.9\,\mathrm{kW}$，带三到四台没问题，但每台应接独立 PDU 插口、机柜接地良好。噪音方面要注意：\textbf{网孔门机柜基本不隔音}，涡轮卡满载约 $65\,\mathrm{dB}$，多台叠放反而声压叠加——机柜解决的是集中管理，不是静音。真要降噪，靠放远、静音机柜或改水冷。
+
+\section{具体选型：京东可购的两条路}
+
+若已决定放进机柜，按是否要求"真上架"分两条路，表~\ref{tab:rackcase} 对比了具体型号。
+
+\begin{table}[htbp]
+\centering
+\caption{可放进机柜的两款机箱对比（京东可购，2026 年 11 月）}
+\label{tab:rackcase}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+项目 & 塔式坐层板（推荐） & $4\,\mathrm{U}$ 真上架 \\
+\midrule
+型号 & 追风者 XT523 信仰版（235.20 元） & 全汉 FSP W600（2026-10 新品，国内价未稳） \\
+安装方式 & 坐机柜承重层板，非上架 & 上导轨，标准 19 英寸机柜 \\
+显卡限长 & $415\,\mathrm{mm}$（无风扇）/$390\,\mathrm{mm}$（装风扇），本方案卡长 $304\,\mathrm{mm}$，充裕 & $330\,\mathrm{mm}$ \\
+散热器限高 & $184\,\mathrm{mm}$，玄冰400 性能版的 $152\,\mathrm{mm}$ 可装 & \textbf{仅 $135\,\mathrm{mm}$，装不下，须换矮散热器} \\
+电源 & 限长 $270\,\mathrm{mm}$，$210\,\mathrm{mm}$ 海韵 TX-1600 可装（官网规格明确） & 标称支持 ATX 电源，但 $210\,\mathrm{mm}$ 深度未明示，须向商家书面确认 \\
+占用 & 约 $12$--$14\,\mathrm{U}$/台 & $4\,\mathrm{U}$/台 \\
+风险 & 几乎无，与现配置零冲突 & 散热器要换、电源深度存疑、新品可购性与价格未稳 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{默认选塔式坐层板（追风者 XT523）}：它是中塔非侧透网孔风道箱，信仰版配 420 联体扇、前面板 Type-C、$7$ 个扩展槽，官网规格明确显卡限长 $415\,\mathrm{mm}$、散热器限高 $184\,\mathrm{mm}$、电源限长 $270\,\mathrm{mm}$，本方案的 $152\,\mathrm{mm}$ 散热器、$210\,\mathrm{mm}$ 电源与双涡轮卡都能原样装入，无需更换任何配件，且京东在售、价格透明。它即配置表中的机箱型号。
+
+\textbf{何时才考虑 $4\,\mathrm{U}$ 上架}：只有当你确定要买标准 19 英寸机柜、并把这台机器与其他设备一起导轨上架、统一理线时才值得。届时须同时处理三件事：把散热器换成 $135\,\mathrm{mm}$ 以内的下压式（如利民 AX90，约 80--120 元）、书面确认 $210\,\mathrm{mm}$ 电源能装入、确认国内现货与价格。当前只有一台机器，塔式方案更省事省钱。
+
+\section{值不值得放}
+
+单台机器不建议专门买机柜：放通风好的角落维护更方便，机柜反而占地方、限制风道。到两到三台以上（例如将来补卡再添机器），机柜的价值才显现——集中供电、理线、带锁的物理安全与统一监控。若是长期多台的生产环境，正解是 $4\,\mathrm{U}$ 机架式 GPU 服务器（GPU 托架、冗余电源、带外管理），但价格是塔式机的数倍，家用场景一般到不了这一步。
+
+\part{方案 B：机房/办公室环境}
+
+\chapter{设计目标}
+
+机房场景的目标是多节点、24 小时运行、可横向扩展的生产集群，用于训练/HPC/推理混合负载。约束从供电上限转为吞吐、网络与存储，追求 GPU 利用率与作业吞吐。
+
+\chapter{配置清单}
+
+\begin{table}[htbp]
+\centering
+\caption{方案 B 核心配置}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+层次 & 配置 \\
+\midrule
+计算节点 & 2--4 台 8 卡 GPU 服务器，每台 8$\times$ RTX PRO 6000 Server 96\,GB（约 5.4\,kW/节点）或 8$\times$ H200 141\,GB；双路 EPYC/Xeon，512\,GB--1\,TB ECC \\
+节点内互联 & 优先选带 NVLink/NVSwitch 的卡；PRO 6000 走 PCIe，张量并行必须在节点内完成 \\
+节点间网络 & 32 卡以内用 200G RoCEv2（须调通无损队列）；超过 32 卡或时延敏感上 400G InfiniBand \\
+存储 & 并行文件系统（BeeGFS/WEKA/VAST），持续写不低于 2\,GB/s，节点读带宽 40--80\,GB/s \\
+供电散热 & 32\,A 工业电路或三相电，冗余电源 + UPS + 机柜 PDU；机架风道或冷板液冷 + 精密空调 \\
+调度 & Slurm（训练/HPC）+ Kubernetes with Volcano/Kueue/KubeRay（推理/管线），共享统一存储命名空间 \\
+运维 & Prometheus + Grafana + DCGM，功耗与温度告警，IPMI/BMC 带外管理 \\
+预算量级 & 2 节点 16 卡约 60--100 万元；4 节点 32 卡 100--200 万元；H200 集群数百万元起 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{网络与存储的关键工程点}
+
+\textbf{网络选择}：32 卡（约 4 个 8 卡节点）以内，配置正确的 RoCEv2 无损以太网即可，三年 TCO 显著低于 InfiniBand；关键在于 PFC/ECN 等无损传输参数调好，调坏的 RoCE 比 IB 慢 30\%--60\%。超过该规模或确认是时延瓶颈后，再上 InfiniBand 200/400G。
+
+\textbf{存储容量估算}：检查点大小约为"参数量 $\times 10$ 字节"（混合精度），要求写入时间不超过训练 step 时间的 10\%。以 $70\text{B}$ 模型每小时存一次为例，$700\,\mathrm{GB}$ 需在 6 分钟内写完，即约 $2\,\mathrm{GB/s}$ 持续写。DGX SuperPOD 参考值为 64 卡集群读带宽 40--80\,GB/s，持续预训练场景 160--500\,GB/s。
+
+\textbf{两个高发错误}：其一，先买 GPU 后配存储，导致存储低配 $2$--$5$ 倍，GPU 天天等数据；其二，把张量并行切到节点间，通信延迟放大 $100$--$1000$ 倍，加再多卡也无用。此外 Slurm 与 Kubernetes 必须挂在同一个存储命名空间下，否则两套系统间搬运 TB 级数据会非常缓慢。
+
+\chapter{软件栈与运维}
+
+Slurm 负责多节点 MPI 训练、HPC 仿真与批处理队列，利用拓扑插件把进程放在同一交换机下；Kubernetes 负责推理服务弹性伸缩、微调迭代与 CI/CD。推理层用 vLLM 或 Triton 网关，支持批量与流式输出。监控用 Prometheus + Grafana 采集 DCGM 指标，对温度、功耗、掉卡设置告警。
+
+\part{实施与衔接}
+
+\chapter{两方案的衔接路径}
+
+建议从方案 A 起步：用单卡把模型、框架、调度流程跑通，确认真实模型规模与吞吐需求，这一步学习成本最低。确定要上机房后，用同一套容器镜像与环境迁移到方案 B，无需重做。两方案的管理接口保持一致，只是规模不同。
+
+\chapter{采购与实施清单}
+
+\begin{enumerate}[leftmargin=2cm]
+    \item \textbf{定规格}：目标模型规模 $\to$ 显存需求 $\to$ 卡型卡数 $\to$ 节点数。
+    \item \textbf{场地准备}：家庭确认 16\,A 独立回路与空调；机房确认 32\,A/三相电、制冷、机柜承重与上联带宽。
+    \item \textbf{采购验收}：书面报价与现货确认，索要满载压力测试与显存带宽实测报告。
+    \item \textbf{基础层}：Ubuntu + NVIDIA 驱动 + CUDA + PyTorch，裸金属环境。
+    \item \textbf{网络与存储}：RoCE/IB 调通，并行文件系统统一命名空间。
+    \item \textbf{调度层}：机房部署 Slurm 与 Kubernetes 双栈，家庭可简化。
+    \item \textbf{应用层}：vLLM 推理服务、训练框架、监控告警。
+    \item \textbf{试运行}：跑一个真实作业压测，按 GPU 利用率回头调整存储与网络。
+\end{enumerate}
+
+\part{NPU 加速方案}
+
+\chapter{NPU 的定位与能力边界}
+
+芯片级的基础介绍见书库总纲 \texttt{main.tex} 的"服务器硬件 -- GPU 与加速卡"一节，本卷聚焦与本方案直接相关的选型判断。前面的两套方案都以 GPU 为核心。NPU（Neural Processing Unit，神经网络处理单元）是为矩阵乘法等 AI 推理运算专门设计的低功耗加速器，它能在特定场景补上推理这一块，但\textbf{无法替代 GPU 完成 HPC 仿真与模型微调训练}。因此正确的定位是混合部署：GPU 承担训练与通用计算，NPU 承担常驻、高并发或极低功耗的推理分流，而不是二选一。
+
+\section{能做什么、不能做什么}
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{能做的}：运行已训练好的模型做推理，通常以 INT8/INT4 等低精度格式执行，在只消耗几瓦到几百瓦的前提下实现很高的峰值算力；适合常驻小模型服务、批量推理、端侧低延迟场景。
+    \item \textbf{不能做的}：从零训练或微调模型仍需 GPU 或云端服务；传统 HPC 数值仿真也不在 NPU 的设计目标之内。
+    \item \textbf{关键限制}：消费级 NPU 焊在 CPU/SoC 封装内，无法后期加装或升级，采购时须一次到位。
+\end{itemize}
+
+\section{TOPS 数字的陷阱}
+
+TOPS（每秒万亿次运算）是峰值指标，只在特定运算上才能达到，真实利用率通常只有 30\%--60\%，且严重受内存带宽制约。实测中消费级 NPU 跑 $8\text{B}$ 模型一般只有 5--12 tokens/s，快于纯 CPU 但慢于 GPU。因此比较 NPU 必须针对具体模型与真实基准（如 MLPerf Mobile），不能横向比 TOPS 数字。
+
+\chapter{数据中心级 NPU 选型}
+
+这一类是机房方案中真正有实用价值的选项，可作为 GPU 集群的推理分区或替代方案。
+
+\begin{table}[htbp]
+\centering
+\caption{主流数据中心级 NPU 对比}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+型号 & 规格、优势与短板 \\
+\midrule
+昇腾 910C & 128\,GB HBM2e，带宽 3.2\,TB/s，FP16 约 800 TFLOPS，INT8 1600--2560 TOPS，功耗约 400\,W。系统级优势突出：CloudMatrix 384 超节点全对等互联，跨节点延迟小于 1 微秒；中国电信用其跑 DeepSeek 671B 满血版达单卡 2122 tok/s，千卡集群训练线性度超 95\%；推理成本约为 NVIDIA 方案的十分之一，供货稳定。短板是 CANN 与 CUDA 差距明显，开源模型需迁移适配，海外生态弱 \\
+寒武纪 思元 690 & 80\,GB HBM2e，INT8 约 2400 TOPS，推理吞吐行业顶尖、稠密模型 MFU 高，互联网云推理大规模落地；短板是超大规模训练稳定性偏弱 \\
+寒武纪 思元 590 & 64\,GB 显存，中小模型推理 TPS 超过 H20，中小规模微调性价比高，运营商集采常客 \\
+Intel Gaudi 3 & 适合 $70\text{B}$ 以下 FP8 推理与以太网集群，满足"对 Intel 生态有信心、场景在甜区、路线图可信"三条时 ROI 可能最高；短板是 SynapseAI 生态远不如 CUDA，驱动支持有不确定性 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{昇腾 910C 的适配风险}
+
+单看单卡参数，910C 打不过 H100；它的价值在系统层面：不拼单卡而靠超节点互联与集群效率翻盘。但 CANN 生态的迁移成本是真实存在的：一份 2026 年 7 月的实测研究显示，在 16 卡昇腾系统上运行 vLLM-Ascend 需要打 12 个源码补丁，部分高吞吐特性必须关闭才能保证数值正确性。报告指出的困难包括算子与特性支持、并行策略、数值行为、图编译、高阶特性稳定性、可扩展性与生态碎片化。该结论局限于其测试的工作负载、软件版本与配置，但它足以说明\textbf{采购前必须做 POC 验证并准备回退方案}。
+
+\section{寒武纪与 Intel 的取舍}
+
+寒武纪思元系列在纯推理吞吐上表现突出，适合模型相对固定、追求单位吞吐成本的场景；其超大规模训练的稳定性弱于昇腾，不适合作为训练主力。Intel Gaudi 3 走以太网扩展路线，若团队已深度使用 Intel 生态且模型规模落在 FP8 甜区，值得评估；三个前提缺一个，优先选 NVIDIA。
+
+\chapter{消费级 NPU 与边缘设备}
+
+家庭方案中，消费级 NPU 只能作为 GPU 的补充，用于常驻低功耗服务，不能承担主力推理与微调。
+
+\begin{table}[htbp]
+\centering
+\caption{消费级 NPU 实测表现}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+设备/芯片 & 规格与实测表现 \\
+\midrule
+RK3588 边缘盒子 & 6 TOPS NPU，整机满载仅 4--6\,W，可 7$\times$24 小时运行。实测（16\,GB 内存，RKLLM，W8A8/W4A16）：Qwen3-0.6B 约 18--24 tok/s，Qwen2.5-1.5B 约 10--14 tok/s，Phi3-mini 3.8B 约 5--7 tok/s；Llama3-8B 仅 1--2.5 tok/s，不推荐 \\
+Intel Panther Lake（Core Ultra Series 3） & 2026 年 NPU 约 50 TOPS，GPU/CPU 协同时平台级最高 180 TOPS；实际跑 $8\text{B}$ 模型约 5--12 tok/s，Linux 驱动支持落后 \\
+AMD Ryzen AI 400 & XDNA2 NPU 约 50--60 TOPS，AM5 桌面平台；桌面版无零售盒装，只能购买 OEM 整机，交付周期受限 \\
+Apple M5 Max & 128\,GB 统一内存，CPU/GPU/NPU 共享内存池，数据拷贝开销低；MLX 框架跑 Llama 3 70B 约 48 tok/s，能效极高，但硬件成本与生态封闭是代价 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{RK3588 的实用价值与边界}
+
+RK3588 的价值在功耗：整机满载只有 4--6\,W，是 GPU 的百分之一量级，适合做 0.6B--3B 小模型的常驻服务（智能家居、指令处理、文本分类）。两条部署路线：RKLLM 走 NPU 硬件加速，需提前把模型转成 .rkllm 格式，首 token 延迟低；llama.cpp 加载通用 GGUF 免转换但调用不到 NPU，速度慢 30\%--80\%。实测中 4\,GB 内存版本无法稳定跑 3B 以上模型，8K 上下文会使内存占用暴涨约 50\%，建议 16\,GB 内存配 4K 上下文。
+
+\section{两套方案的落地建议}
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{方案 A（家庭）}：保留 RTX 5090 作为主力，训练与推理通吃；另外加一台 RK3588 盒子（数百元）承担 0.6B--3B 的常驻低功耗服务，两者分工。若本来就在 Mac 生态，M5 Max 是运行 $70\text{B}$ 模型最优雅的路径。
+    \item \textbf{方案 B（机房）}：若模型已适配或愿意投入适配工作，昇腾 910C 集群在成本上有数量级优势，可单开"国产 NPU 推理分区"与 GPU 分区并存；若追求开箱即用、模型频繁更换，继续以 GPU 为主。
+\end{itemize}
+
+\chapter{NPU 生态的三条实施原则}
+
+\begin{enumerate}[leftmargin=2cm]
+    \item \textbf{先做 POC 再采购}：Ollama、vLLM 对 NPU 支持很弱，必须确认目标模型在专用栈（CANN、OpenVINO、RKLLM、MLX）上能跑通且数值正确，并准备回退到 GPU 的方案。
+    \item \textbf{按模型规模定设备}：$8\text{B}$ 以下可考虑 NPU；$30\text{B}$ 仍需 GPU，NPU 只能做后台卸载；$70\text{B}$ 必须 GPU 或多卡统一内存设备。
+    \item \textbf{不要为 TOPS 溢价买单}：优先看真实基准、内存容量与带宽、软件栈成熟度，以及 NPU 不可升级这一长期约束。
+\end{enumerate}
+
+\part{FPGA 加速方案}
+
+\chapter{判断结论与取舍}
+
+FPGA 的器件谱系、应用场景与运维要点见书库总纲 \texttt{main.tex} 的"服务器硬件 -- GPU 与加速卡"一节，本卷不重复这些基础内容，只保留与本方案采购决策直接相关的判断。
+
+FPGA 常被误读为"能效更高的 GPU"，其定位其实窄得多：\textbf{只有当模型必须嵌在数据流路径里、且延迟预算是微秒级时它才赢；对于请求排队、等待响应的推理服务与大语言模型，它输给 GPU}。判断方法是"在路径测试"——看需要做决策时数据在哪里：数据在传感器或网口、必须在下一个数据到达前出结果时（如大型强子对撞机一级触发器、hls4ml 约 100 纳秒推理），FPGA 是现实做法；数据在请求队列里时拼的是每美元吞吐，GPU 胜出，本方案的 LLM 推理与 HPC 批处理均属后者。
+
+两条硬约束让它进不了本方案的采购清单：其一是\textbf{内存墙}，带 HBM 的 Alveo U280 约 460\,GB/s，远低于现代 GPU 的数 TB/s，大模型解码搬不动权重与 KV Cache；其二是\textbf{工程成本}，改一次设计要重新综合、布局布线与时序收敛，试点半年每美元吞吐仍可能输给 GPU。公开研究中"能效数倍于 GPU"的结论均以\textbf{上一代 GPU、小模型、特殊量化}为参照，不可外推到本方案负载，评估应看 tokens/s、tokens/J、p95/p99 尾延迟与每百万 token 成本。
+
+唯一值得留意的位置是\textbf{集群互联瓶颈时的 SmartNIC/DPU 卸载}——那是帮 GPU 干活而非替代，细节同样见总纲相关章节。
+
+\chapter{三类加速硬件的选型闭环}
+
+\begin{table}[htbp]
+\centering
+\caption{GPU、NPU、FPGA 三方对比}
+\begin{tabularx}{\textwidth}{l X X X}
+\toprule
+维度 & GPU & NPU & FPGA \\
+\midrule
+强项 & 训练与推理通吃，生态成熟 & 推理能效高、成本低 & 纳秒级确定性、可重构 \\
+训练/微调 & 支持 & 不支持 & 不支持 \\
+大模型推理 & 主流方案 & 适配后可行，成本优势大 & 带宽受限，不适合 \\
+延迟特性 & 吞吐高但尾延迟波动 & 较低延迟 & 恒定、无尾延迟 \\
+开发门槛 & 低，CUDA 生态成熟 & 中，需专用栈转换 & 高，需 HDL/HLS 与时序收敛 \\
+可升级性 & 换卡即可 & 消费级焊死不可升级 & 重配置需重新综合验证 \\
+在本方案中 & 两套方案主力 & 机房可开推理分区，家庭作分流 & 不采购；仅千卡互联瓶颈时评估 DPU 卸载 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+结论：本需求的主体是通用 HPC 与 LLM 推理，GPU 是主力、NPU 可作推理分流，FPGA 不进入采购清单。NPU 是"推理专用且便宜"，FPGA 是"延迟确定且可重构但难用"，两者都不该承担训练任务。
+
+\part{Beowulf 集群构建哲学}
+
+\chapter{起源、本质与核心特征}
+
+前面六卷讨论的都是"买什么硬件"，本卷回答另一个问题："如何把这些硬件组织成一台机器"。Beowulf 不是一种加速芯片，而是一种\textbf{集群构建哲学}——用普通商用硬件、Linux 与开源软件，把一群廉价机器变成从用户视角看像一台机器的"虚拟超级计算机"。
+
+1994 年，Thomas Sterling 与 Donald Becker 在 NASA 用这种思路证明了商品化 PC 能挑战 Cray 那样的专用超算，硬件成本降低 70\%--90\%，也把 HPC 从国家级实验室带到了普通机构，并奠定了 Linux 在数据中心的地位。
+
+\begin{table}[htbp]
+\centering
+\caption{Beowulf 的经典特征}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+特征 & 说明 \\
+\midrule
+专用处理器 & 采用商品化 CPU/加速卡，而非定制处理器；可复制、可批量采购 \\
+私有网络 & 计算节点通过对外隔离的专用交换网络互联，不与业务网混用 \\
+可复制的商品硬件 & 同构节点，坏了就换，靠软件屏蔽故障而非买高可靠硬件 \\
+开放软件 & Linux 配合 MPI、Slurm 等开源栈，避免专有锁定 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+一句话概括其本质：\textbf{专用处理器 + 私有网络 + 可复制商品硬件 + 开放软件}。它不是过时技术，而是一种至今仍在延续的思路：2026 年因先进 GPU 缺货与溢价，业界开始把大量商品级或上一代 GPU 组网成"够用"的算力池，这被视为 Beowulf 思路的现代延续。
+
+\chapter{2026 年的现代实践}
+
+别按 1999 年的方式建集群。今天的 Beowulf 精神有一套成熟的工程做法：
+
+\begin{table}[htbp]
+\centering
+\caption{现代 Beowulf 实践要点}
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+层面 & 做法 \\
+\midrule
+自动化 & 用 Ansible 做幂等配置，不要手工装 20 个节点——配置漂移会在紧急重建时毁掉你 \\
+调度 & Slurm 是实用默认：fair-share、时限、优先级分层、drain/resume 自动化 \\
+运行时 & 紧耦合数值任务用 OpenMPI/MPICH，Python 团队用 mpi4py；用环境模块固定版本避免 ABI 不匹配 \\
+网络 & 10\,GbE 起步、25\,GbE 优选、非阻塞背板；频繁 all-to-all 时网络比 CPU 核数更重要；用 VLAN 隔离管理/计算/存储 \\
+存储 & 小集群 NFS 起步，I/O 压力上来再上并行文件系统；home / scratch / project / archive 分开 \\
+容器 & 用容器保证可复现性，但要确保容器不掩盖 MPI 与网络问题 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+一个常见教训是为了省钱采用廉价 1\,GbE 交换机，结果所有节点都在等通信——这印证了一条经验：\textbf{频繁 all-to-all 通信时，网络比 CPU 核数更关键}。
+
+另一条同样重要的原则（来自 Rutgers 的课程材料）：大型机时代追求单机可靠，商品机集群时代则承认"任何时刻都有东西坏掉"，把钱花在检测故障、屏蔽故障、重新调度上，而不是买企业级硬件让故障变罕见。Kubernetes、Borg、Slurm 都建立在这个前提上，方案 B 的设计也应贯彻这一原则。
+
+\chapter{对两套方案的适配判断}
+
+\section{家庭方案：学习框架好，生产主力差}
+
+用几台迷你主机或旧机器搭一个"微型 Beowulf"（Slurm + Ansible + 10\,GbE）学习分布式计算非常合适，成本与功耗都很低。但有一个真实案例值得警惕：在 Beowulf AI Cluster 项目中，有人用 4 台 Ryzen AI Max+ 395 组 LLM 推理集群，硬件花费约 8004 美元，实测只有约 4 tok/s；而一台约 10000 美元的 512\,GB M3 Ultra Mac Studio 能到 16 tok/s。测试过的 Exo、llama.cpp RPC、distributed-llama 都有明显问题（支持不全、轮询调度、段错误、输出循环）。结论是：\textbf{消费级机器堆 LLM 集群，网络带宽相对内存访问太慢，开源集群工具也不成熟，不如一台大内存强机}。这与卷二"家庭不搞双调度器"的建议一致。
+
+\section{机房方案：精神已融入设计，名称不再适用}
+
+方案 B 本质上就是"现代版 Beowulf"：商用 8 卡服务器 + 私有无损网络 + Slurm/K8s + 并行文件系统 + 开源栈。区别在于 AI 负载太紧耦合，经典 Beowulf 的普通以太网与消息传递模型不够用——现代 AI 集群更像超算而非 Web 机群，需要 NVLink 域内并行、RoCE/IB 无损网络与 gang scheduling。因此 Beowulf 对方案 B 的贡献是\textbf{方法论}（商品硬件、避免锁定、增量扩展、故障常态化由软件兜底），而不是具体配置。
+
+\chapter{从 Beowulf 到现代 AI 集群的演变}
+
+理解这条脉络，就能明白方案 B 为什么是现在这个样子：
+
+\begin{table}[htbp]
+\centering
+\caption{集群范式的三次演进}
+\begin{tabularx}{\textwidth}{l X X}
+\toprule
+阶段 & 代表 & 关键特征 \\
+\midrule
+1994 Beowulf & NASA 商品 PC 集群 & 商品硬件 + 私有网络 + 开源栈，挑战专用超算 \\
+2003 Google 商品机集群 & Borg / MapReduce & 承认故障常态化，用软件屏蔽硬件不可靠 \\
+2026 AI 集群 & GPU 超节点 + Slurm/K8s & NVLink 域内并行、RoCE/IB 无损网络、gang scheduling \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Beowulf 留下的核心遗产——商品硬件、避免厂商锁定、增量扩展、把可靠性交给软件——在今天的 GPU 集群里依然成立；变的只是网络与并行模型必须跟上 AI 负载的紧耦合需求。对家庭方案，它是一个值得学习但不宜照搬的框架；对机房方案，它早已内化为设计原则，无需再冠以 Beowulf 之名。
+
+\chapter{数据来源说明}
+
+GPU 规格与功耗取自 NVIDIA 及整机厂商 2026 年公开资料；供电安全上限按 230\,V/16\,A 回路 80\% 持续负载经验值估算；调度器特性与混合架构参考 2026 年 HPC 与 AI 平台工程实践；存储带宽参照 NVIDIA DGX SuperPOD 参考架构。NPU 部分数据取自 2026 年公开的产品规格、RK3588 边缘盒子真机实测、CloudMatrix384 服务系统论文及 2026 年 7 月的昇腾部署实测研究。FPGA 部分仅保留采购判断，器件谱系、应用场景与运维要点见书库总纲 \texttt{main.tex}；判断依据取自 2026 年公开的器件规格、hls4ml 实践与 FPGA 数据中心推理工程经验。Beowulf 部分参考 1994 年 NASA Beowulf 项目的公开史料、Rutgers 集群计算课程材料、2026 年 Beowulf AI Cluster 四机实测案例及商品机集群工程的公开实践。48\,GB 改装卡部分的数据取自 2026 年公开的拆解评测、改装服务商工艺说明与风险分析，全新配件价格取自同期国内电商公开报价；48\,GB 涡轮版 4090 报价取 2026 年 11 月京东购物车 33269 元（第三方店铺「云服务专业卡小店」、规格注明不含发票、非自营），其余七项均为京东自营；整机约 4.68 万元（46849 元）为上列购物车各项到手价合计（显卡占约七成）。所有价格均为 2026 年 11 月 27 日购物车截图所示的到手价，页面原价与满减、京豆等优惠未计入，下单以结算页为准。Ubuntu 适配部分依据 AMD 官网 9600X 规格页所列支持系统（含 Ubuntu x86-64）、Phoronix 对 Zen 5 在 6.8/6.11 内核下的实测对比、Linux 硬件库中 B850 主板的 Ubuntu 实机记录，以及 48\,GB 改装卡在 Ubuntu 下的社区实测与公开问题记录；双卡 P2P 的 CNS 状态与动态 BAR1 补丁效果取自 2026 年公开的 48\,GB 4090 多卡实测。多瑙套件部分取自华为 HPC 解决方案的公开产品文档。主板 PCIe 通道数据取自厂商官网规格页与用户手册原文（MSI MPG X570 GAMING PLUS 的 PCI\_E3 仅 $x4$；华硕 TUF GAMING X570-PLUS 官网手册双卡配置为 $x16$/$x4$、非真双 $x8$；华硕 ProArt B850-CREATOR WIFI NEO 官网标明两条 PCIe 5.0 x16 在双卡时各跑 $x8$ 且不与 M.\,2 共享；该主板价格取自 2026 年 11 月京东自营商品页，创艺国度 PA B850 到手价 2303.04 元、页面原价 2399 元，另有满减活动未计入）。48\,GB 改装卡的供电接口、450\,W 功耗墙与温度数据取自 2026 年公开的拆解评测与商家工艺说明；电源规格取自海韵 PRIME TX-1600 官网线材配置图与 Noctua 版官方规格页（6 根 PCIe 8pin、2 根 12V-2$\times$6、+12V 133.3\,A、80 PLUS 钛金、12 年质保、115\,V 以下降额至 1300\,W），标准版与猫头鹰联名版同为 TX-1600 平台、接口一致，噪音数据取自 Cybenetics 测试（标准版约 21\,dB(A)、联名版约 13\,dB(A)），价格取自 2026 年 11 月京东自营到手价。CPU 核显与 PCIe 通道数据取自 AMD 官网各型号规格页（9600X 为 PCIe 5.0、28/24 条、集成 Radeon 2 CU 且不附散热器；7500F 无核显；8600G 为 PCIe 4.0、20/16 条），9600X 价格取自 2026 年 11 月京东购物车（政府补贴到手价 1156.42 元，页面原价 1268 元、已减 111.58 元；另有满减与京豆活动未计入，补贴有时效与资格限制）。散热器规格与价格取自京东自营商品页及规格图（九州风神玄冰400性能版黑色无光：4 热管、120\,mm 液压轴承风扇、4-pin PWM、高 152\,mm、噪音 $\leq 29.22$\,dB、风量 70.09\,CFM、购物车企业到手价 65.28 元（页面原价 68 元）；商品页适配列表含 AMD 9700X，与 9600X 同为 AM5 平台），该型号因利民在山东无货而改用同档竞品。内存型号于 2026 年 11 月 27 日按华硕官网该主板的内存兼容列表逐条核对，页面为 \url{https://www.asus.com.cn/motherboards-components/motherboards/proart/proart-b850-creator-wifi-neo/helpdesk_qvl_memory/}，筛选条件为 Ryzen 9000 系列、DDR5-6000、EXPO、$2 \times 16$\,GB（官网该 CPU 系列共 1476 条记录，符合筛选的 138 条）。核对结果：海盗船 CMK32GX5M2D6000C36 确有在列（Ver 4.43.02 三星版、EXPO、CL36-36-36-76、1.35\,V；另有 Ver 5.33.01 海力士 XMP 版）；威刚 6000/$2 \times 16$\,GB 在列的是 \texttt{AX5U6000C4016G-B} 与 \texttt{AX5U6000C4016G-CLABK}（均三星 CL40、1.35\,V）及 \texttt{AX5U6000C2816G-DCNKRROG}（海力士 CL28、1.4\,V），均为特定验证版本，零售难精确对应；\textbf{此前认为在 QVL 内的芝奇 \texttt{F5-6000J3636F16GX2-TZ5NRK} 经核对并不在列}，同规格实际在列的是 \texttt{F5-6000J3636F16GX2-RS5K}（XMP/EXPO、三星、CL36-36-36-96、1.35\,V）与 \texttt{F5-6000A3636F16GX2-TZ5NXRK}（EXPO、三星，即高价 ULL 版）。用户最终要求改选\textbf{严格落在 QVL 内的金士顿 FURY Beast}（DDR5 6000、$2 \times 16$\,GB、CL36-44-44-90、1.35\,V、XMP/EXPO）。RGB 版 \texttt{KF560C36BBE2AK2-32} 虽在 QVL 内（海力士/三星颗粒版），但京东自营长期搜不到；最终选\textbf{无光版 \texttt{KF560C36BBE2K2-32-SP}}（QVL 对应型号 \texttt{KF560C36BBE2K2-32}，Micron/三星颗粒版，均在列），京东 SKU 100148486032、金士顿京东自营旗舰店现货，商品页 \url{https://item.jd.com/100148486032.html}。放弃时序更紧但不在 QVL 的威刚 D500G，换取名单内确定性与终身质保；装机后开启 EXPO 并跑 MemTest 验证。价格取 2026 年 11 月 27 日京东购物车：企业到手价 4833 元、页面原价 5193 元，\"限时立减 10 元\"\"优惠 360\"\"每满 10000 减 700\"等未计入；粉象比价显示 618/双11 大促低点 2567/2899 元、历史最低 2120.19 元；DDR5 处于涨价周期、波动大，下单以结算页为准。存储接口布局取自该主板官网规格页（前两个 M.\,2 为 CPU 直连 PCIe 5.0 x4、第三 M.\,2 走芯片组并与 PCIEX16(G4) 共享）；存储改为 TiPlus7100 的升级款 TiPlus7100s（长江存储 Xtacking 4.0 架构 TLC 颗粒、PCIe 4.0，顺序读 7400\,MB/s、写 6900\,MB/s，1\,TB 随机读写各 1500K\,IOPS），规格取自 2025 年 11 月致态官方发布资料与第三方实测；价格取 2026 年 11 月 27 日京东购物车：企业到手价 1148.00 元、页面原价 1189 元，\"每满 10000 减 300\"等未计入。机箱选型数据取自京东消费决策中心与商品页规格图（追风者 XT523 信仰版：支持 E-ATX 280$\times$305\,mm、显卡限长 415\,mm（无风扇）/390\,mm（装风扇）、CPU 限高 184\,mm、电源限长 270\,mm、配 420 联体扇、购物车企业到手价 235.20 元（页面原价 245 元）与全汉 FSP W600 官网规格页（4U、显卡限长 330\,mm、CPU 限高 135\,mm）；机柜放置部分按主流塔式机箱深度与机柜层板承重的通用规格估算，U 数换算取 $1\,\mathrm{U}=1.75\,\mathrm{inch}$。所有性能数字仅在对应测试条件下成立，不构成跨厂商通用排名。价格与供货为动态信息，实施前务必向供应商复核。
+
+\end{document}

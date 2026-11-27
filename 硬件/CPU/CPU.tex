@@ -1014,6 +1014,59 @@ x86架构通过扩展指令集不断增强CPU能力：
     \label{tab:cpu_recommendations}
 \end{table}
 
+\section{实例对比：Zen 5 与 Arrow Lake 的两条路线}
+
+2024 年底至 2026 年，桌面处理器市场上最具代表性的两条路线是 AMD 的 Zen 5（Ryzen 9000 系列）与 Intel 的 Arrow Lake-S（Core Ultra 200S 系列）。以 Ryzen 5 9600X 与 Core Ultra 9 285K 为例，二者定位相差悬殊，却恰好能说明当代 CPU 选型的几个核心原则：核心数量不等于实际收益，单核差距往往很小，而指令集与平台代价常被忽略。
+
+\begin{table}[H]
+    \centering
+    \begin{tabularx}{\textwidth}{|p{2.8cm}|X|X|}
+        \hline
+        \multicolumn{1}{|c|}{\textbf{项目}} & \multicolumn{1}{c|}{\textbf{Ryzen 5 9600X（Zen 5）}} & \multicolumn{1}{c|}{\textbf{Core Ultra 9 285K（Arrow Lake-S）}} \\
+        \hline
+        核心/线程 & 6 核 12 线程，同步多线程 SMT & 24 核 24 线程（8 性能核 + 16 能效核），无超线程 \\
+        \hline
+        最高频率 & 5.4\,GHz & 5.7\,GHz（含 TVB） \\
+        \hline
+        缓存 & 32\,MB L3 + 6\,MB L2 & 36\,MB L3 + 40\,MB L2 \\
+        \hline
+        内存 & DDR5-5600 原生，EXPO 超频 & DDR5-6400 原生，XMP 超频 \\
+        \hline
+        接口 & AM5 & LGA1851（配 800 系芯片组） \\
+        \hline
+        AVX-512 & \textbf{完整 512 位} & \textbf{不支持}，仅 SSE4.1/4.2、AVX2 \\
+        \hline
+        功耗 & 65\,W 标称 & 125\,W 基础 / 250\,W 最大睿频，满载实测约 270\,W \\
+        \hline
+        核显/NPU & Radeon 2CU，无 NPU & 4 Xe 核 + 13 TOPS NPU \\
+        \hline
+        参考价 & 约 1156 元（2026-11 京东补贴价） & 盒装约 3500--3800 元 \\
+        \hline
+    \end{tabularx}
+    \caption{Zen 5 与 Arrow Lake-S 代表型号规格对比}
+    \label{tab:zen5_arrowlake}
+\end{table}
+
+\subsection*{架构路线的差异}
+
+Zen 5 延续"全大核 + SMT"路线：每个物理核都是完整核心，6 核即可同时处理 12 个线程。Arrow Lake-S 则采用性能核（Lion Cove）与能效核（Skymont）混合架构，并彻底取消超线程，24 核对应 24 线程；任务在两类核心间的分配由硬件 Thread Director 与操作系统调度器协同完成。取消超线程后，其多核性能靠更多的物理核与能效核的 IPC 大幅提升来弥补，而非靠线程数堆砌。
+
+\subsection*{跑分该怎么读}
+
+综合 CPU-Monkey 汇总的公开测试：Cinebench 2024 单核为 133 比 145 分（285K 约快 9\%），多核为 978 比 2416 分（约 2.5 倍）；Geekbench 6 单核为 3291 比 3275 分（基本持平），多核为 14418 比 25870 分（约 1.8 倍）；核显 FP32 算力为 563 比 1989 GFLOPS。可见\textbf{单核性能两代产品已非常接近}，多核差距主要来自核心数量而非单核效率；不同测试软件的权重不同，结论可能相反，不能只看某一个分数。游戏场景的横评甚至常见 9600X 反超 285K 的结果，因为多数游戏并未吃满 24 个核心。
+
+\subsection*{被忽略的 AVX-512}
+
+Zen 5 支持完整的 512 位 AVX-512（Zen 4 是用两个 256 位单元拼接执行），而 Arrow Lake-S 因性能核与能效核的指令集不一致，在消费级平台完全不提供 AVX-512——Intel 官网规格页的指令集扩展只列到 SSE4.1/4.2 与 AVX2。Phoronix 的 Linux 实测指出，在 oneAPI 渲染工具包、OSPRay 等能利用 AVX-512 的负载上，Ryzen 9000 系列具有显著优势。对 CPU 端推理（如 llama.cpp 的非加速模式）、向量计算与科学计算，这一点的影响远大于跑分表上的单核差距。
+
+\subsection*{平台代价与选型结论}
+
+285K 的绝对功耗与散热需求明显更高，65\,W 的 9600X 用百元级单塔风冷即可，而满载约 270\,W 的 285K 通常需要 240/360 一体式水冷或高端双塔散热器。此外 LGA1851 需更换 800 系主板；若看重双显卡 $x8$/$x8$ 拆分，还要注意 B860 芯片组的 CPU 直连通道为固定 $16+4$ 且不支持拆分，必须上 Z890，平台成本进一步上升。
+
+因此两颗 CPU 并无绝对优劣：\textbf{持续多线程负载}（渲染、编译、仿真、多开虚拟机）选 285K 合理；\textbf{以 GPU 为核心的计算或游戏主机}则 9600X 更划算，把预算投给显卡收益更大。若需要更强 CPU 又想控制平台代价，在 AM5 上直接升级到 Ryzen 7 9700X / Ryzen 9 9950X 往往比换平台更经济。本仓库 HPC 集群部署方案中的 48\,GB 4090 推理机，正是基于这一判断保留 9600X，具体论证见该文档。
+
+数据来源：Intel ARK 规格页、AMD 官网规格、CPU-Monkey 汇总跑分、Phoronix Linux 评测，价格为 2026 年 11 月国内电商公开渠道参考价。
+
 \part{性能与实践}
 
 \chapter{CPU性能指标}
@@ -1108,46 +1161,61 @@ x86架构通过扩展指令集不断增强CPU能力：
 
 \chapter{CPU发展趋势}
 
-\section{当前发展方向}
+本章数据核对至 2026 年 11 月。CPU 技术迭代极快，制程节点、核心规模与市场份额均为动态信息，引用时请以厂商最新公告为准。
+
+\section{制程进入 2 纳米世代}
+
+2026 年是先进制程换代的关键节点，两条路线同时量产：
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{台积电 N2（2\,nm）}：采用全环绕栅极（GAA）晶体管，相同性能下功耗可降低约 $25\%$--$30\%$，或相同功耗下性能提升约 $10\%$--$15\%$，晶体管密度最高提升约 $15\%$。AMD 的 Zen 6 架构（EPYC ``Venice''，代号第六代霄龙）即基于 N2，2026 年 5 月宣布量产，最高 $512$ 核心、$256$ 线程，是业界首款在 2\,nm 上量产的高性能计算产品。
+    \item \textbf{Intel 18A}：Intel 首个 2 纳米级制程节点，2025 年 10 月宣布大规模量产。两项关键创新是 RibbonFET 全环绕栅极晶体管与 PowerVia 背面供电；相较 Intel 3，每瓦性能提升最高约 $15\%$、芯片密度提升约 $30\%$。首款消费级产品为 Panther Lake（Core Ultra Series 3），同功耗下单核性能较前代 Lunar Lake 提升超过 $10\%$。首个采用 18A 的数据中心 CPU 是至强 6+，最高 $288$ 个能效核、$576\,\mathrm{MB}$ 三级缓存。
+\end{itemize}
+
+\textbf{每瓦性能正在取代峰值性能}成为制程竞争的实际标尺：数据中心受机架功耗与散热约束，移动端受电池与机身温度约束，桌面端也被电费和散热成本重新定义。跑分最高的芯片未必是单位功耗产出最高的那颗，后者在越来越多的部署场景里才是真正的决策变量。
+
+\section{2026 年架构与产品格局}
+
+\begin{table}[htbp]
+\centering
+\caption{2026 年主流 CPU 架构与制程}
+\begin{tabularx}{\textwidth}{|p{2.8cm}|p{2.6cm}|p{3.2cm}|X|}
+\hline
+\textbf{厂商/架构} & \textbf{制程} & \textbf{代表产品} & \textbf{定位与特点} \\
+\hline
+AMD Zen 6 & 台积电 N2 & EPYC Venice、桌面 Olympic Ridge、移动 Medusa Point & 首个围绕数据中心从零构建的微架构，面向 AI 与智能体负载；EPYC 最高 $512$ 核心 \\
+\hline
+Intel Panther Lake & Intel 18A & Core Ultra Series 3 & GAA 与背面供电，主打移动 AI PC 的能效；服务器侧为至强 6+ \\
+\hline
+Intel Diamond Rapids & Intel 18A & 下一代至强 & 最高 $256$ 个 Panther Cove-X 性能核，引入 $22$ 个独立裸片的 Fan-out Fabric 封装 \\
+\hline
+ARM 阵营 & 台积电先进制程 & 苹果 M 系列、高通骁龙 X & 能效领先，Windows on ARM 在轻薄本市场持续扩张 \\
+\hline
+RISC-V & 多节点 & 嵌入式与新兴产品 & 开源免授权费、可定制，生态仍在成长 \\
+\hline
+\end{tabularx}
+\end{table}
+
+市场格局方面，2026 年第二季度 x86 整体市场中 Intel 份额降至约 $69.3\%$，为过去 $31$ 年首次跌破 $70\%$；AMD 的服务器营收份额达到创纪录的 $46.2\%$，EPYC 平均售价已明显高于至强。竞争已从传统的 x86 双寡头，转向 AMD 能效优势、Intel 代工转型与 ARM 扩张的多方格局。
+
+\section{NPU 成为标配与异构计算深化}
+
+2026 年的 CPU 普遍集成 NPU（神经网络处理单元），算力多在 $50$ TOPS 上下，越过 Copilot+ 的门槛，主打端侧 AI 推理，这就是``AI PC''概念的核心。NPU 只做推理，不能替代 CPU/GPU 做训练，其价值在于常驻低功耗小模型服务。
+
+与之配套的三种结构性趋势：
 
 \begin{enumerate}
-    \item \textbf{异构计算}：
-    \begin{itemize}[leftmargin=2em]
-        \item CPU+GPU协同工作
-        \item 专用AI加速单元
-        \item 提高特定任务效率
-    \end{itemize}
-    
-    \item \textbf{Chiplet技术}：
-    \begin{itemize}[leftmargin=2em]
-        \item 将CPU分成多个小芯片
-        \item 提高良率，降低成本
-        \item 便于模块化设计
-    \end{itemize}
-    
-    \item \textbf{3D堆叠}：
-    \begin{itemize}[leftmargin=2em]
-        \item 垂直堆叠芯片
-        \item 缩短连线长度
-        \item 提高带宽和效率
-    \end{itemize}
+    \item \textbf{异构计算}：CPU、GPU、NPU 协同，把合适的工作交给合适的单元；专用 AI 加速单元提高特定任务效率。
+    \item \textbf{Chiplet（芯粒）}：把 CPU 拆成多个小芯片，计算核心用先进制程、I/O 用成熟制程，兼顾良率、成本与模块化；AMD 的 Infinity Fabric 已把芯粒间延迟压到接近单片水平。
+    \item \textbf{3D 堆叠与先进封装}：垂直堆叠缩短连线、提高带宽；AMD 的 3D V-Cache 采用铜-铜直接键合改善导热，Venice 采用台积电 SoIC-X 与 CoWoS-L 封装，为更大规模芯粒集成铺路。
 \end{enumerate}
 
 \section{未来展望}
 
 \begin{enumerate}
-    \item \textbf{摩尔定律}：
-    \begin{itemize}[leftmargin=2em]
-        \item 传统晶体管缩小接近物理极限
-        \item 需要新的技术突破
-    \end{itemize}
-    
-    \item \textbf{新架构探索}：
-    \begin{itemize}[leftmargin=2em]
-        \item RISC-V的兴起
-        \item 神经形态计算
-        \item 量子计算研究
-    \end{itemize}
+    \item \textbf{摩尔定律的延续与转向}：传统晶体管缩小接近物理极限，GAA、背面供电、芯粒与先进封装成为延续密度提升的主要手段；价值衡量从晶体管数量转向每瓦性能。
+    \item \textbf{架构演进}：AMD 已预告 Zen 7 为下一代真正意义的跨越；Intel 的 18A 计划应用于未来至少三代客户端与服务器产品。
+    \item \textbf{新方向探索}：RISC-V 的开源生态、神经形态计算、量子计算研究仍在推进，但短期内不会动摇主流通用 CPU 的格局。
 \end{enumerate}
 
 \part{附录}
