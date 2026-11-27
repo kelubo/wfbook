@@ -498,6 +498,79 @@ Q4 量化后，模型权重约占每十亿参数 0.5--0.6\,GB，此外还要为 
 
 数据来源：NVIDIA 官网规格页、llama.cpp 公开 CUDA 基准汇总（2026 年 4 月数据集）、vLLM 工作站横评与 2026 年 11 月国内电商公开报价。A6000 速度为按带宽推算的估算值；价格随促销波动，下单以结算页为准。
 
+\section{数据中心推理卡横向对比：L20、A10、V100、T4、P4 与 P100}
+
+上一节对比的都是消费级卡。实际选型时还会遇到一批数据中心卡（Tesla/数据中心系列），它们在机房里很常见，但拿回家庭塔式主机往往并不合适。下面把 L20、A10、V100、T4、P4、P100 六款卡与本机采用的 48\,GB 改装 4090 放在一起比较。
+
+需要说明：检索 NVIDIA 官网、主流电商与算力平台，\textbf{未发现 ``L20N'' 这一独立型号}。它多半是把 L20 与某个渠道编号混写，本节按 L20 处理；若手头有具体商品页，应以页面型号栏为准重新核对。
+
+\subsection{规格与行情}
+
+\begin{tabularx}{\textwidth}{|p{1.9cm}|p{2.3cm}|p{2.5cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{型号}} & \multicolumn{1}{c|}{\textbf{架构 / 年份}} & \multicolumn{1}{c|}{\textbf{显存 / 带宽}} & \multicolumn{1}{c|}{\textbf{关键特性}} & \multicolumn{1}{c|}{\textbf{2026 年 11 月行情}} \\
+\hline
+L20 & Ada Lovelace，2023 & 48\,GB GDDR6 ECC，864\,GB/s & 支持 FP8、MIG、vGPU；275\,W，双槽 FHFL 被动散热，PCIe 4.0 $x16$ & 工包约 2.4--3.3 万元 \\
+\hline
+A10 & Ampere，2021 & 24\,GB GDDR6 ECC，600\,GB/s & 单槽被动 150\,W，无 FP8，带 ECC，适合 vGPU 与 7B--13B 服务 & 工包约 2.6--3.0 万元，性价比差 \\
+\hline
+V100 32\,GB & Volta，2017 & 32\,GB HBM2，900\,GB/s & 5120 个 CUDA 核、640 个 Tensor 核，无 FP8；SXM2 版支持 NVLink & 二手约 0.7--1.2 万元 \\
+\hline
+T4 & Turing，2018 & 16\,GB GDDR6 ECC，320\,GB/s & 70\,W 半高被动卡，无 FP8，云上按小时租很便宜 & 二手约 2000--3500 元 \\
+\hline
+P4 & Pascal，2016 & 8\,GB GDDR5，192\,GB/s & 2560 个 CUDA 核，75\,W 单槽半高，无 FP8、无 ECC、无视频输出 & 二手约 350--450 元 \\
+\hline
+P100 16\,GB & Pascal，2016 & 16\,GB HBM2，732\,GB/s & 3584 个 CUDA 核但\textbf{没有 Tensor 核}，250\,W 被动，无视频输出 & 二手约 400--540 元 \\
+\hline
+\end{tabularx}
+
+价格说明：L20 与 A10 的工包价来自电商与渠道公开报价，波动很大；V100、T4、P4、P100 基本只有拆机二手渠道，价格取自 2026 年 11 月国内外二手平台快照。按``配件不要二手''的前提，后四款只能用于认知与对比，不建议进入采购清单。
+
+\subsection{推理能力与软件生态}
+
+\begin{tabularx}{\textwidth}{|p{1.9cm}|X|X|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{型号}} & \multicolumn{1}{c|}{\textbf{7B/8B Q4}} & \multicolumn{1}{c|}{\textbf{14B Q4}} & \multicolumn{1}{c|}{\textbf{30B / 70B}} & \multicolumn{1}{c|}{\textbf{主要限制}} \\
+\hline
+L20 & 约 80--90 tok/s & 约 55--65 tok/s & 均可运行，70B 约 15--20 tok/s（按带宽估算） & 被动散热依赖服务器风道；塔式机箱需加强前进风 \\
+\hline
+A10 & 约 50--60 tok/s & 约 30--40 tok/s & 30B 短上下文勉强，70B 无法运行 & 24\,GB 天花板约 30B；工包新卡价格离谱 \\
+\hline
+V100 32\,GB & 约 40--50 tok/s & 约 25--30 tok/s & 30B 短上下文可跑，70B 无法运行 & 计算能力 7.0，新版 vLLM 已不再支持；只能锁旧框架 \\
+\hline
+T4 & 约 37 tok/s & 约 18 tok/s & 均无法运行 & 16\,GB 红线只到 14B；320\,GB/s 带宽低 \\
+\hline
+P4 & 约 14 tok/s & 14B Q3 勉强 & 均无法运行 & 8\,GB 只够 7B Q4；需自行改造散热 \\
+\hline
+P100 16\,GB & 约 50 tok/s & 约 30 tok/s & 均无法运行 & 无 Tensor 核；30B 即使用 Q2 也只剩个位数速度 \\
+\hline
+\end{tabularx}
+
+表中速度除 T4、P4、P100 取社区实测外，其余为按显存带宽相对 4090（1008\,GB/s）与 A6000（768\,GB/s）推算的区间，仅用于量级比较；实际值受量化格式、上下文长度与内核版本影响。
+
+\subsection{逐卡点评}
+
+\begin{enumerate}
+    \item \textbf{L20}：这批卡里唯一值得认真对比的。48\,GB ECC 显存、FP8、MIG 与 vGPU 让它适合机房 7$\times$24 多实例推理，工包价 2.4--3.3 万元，比 A6000 Ada 便宜得多。代价是 AD102 核心的算力被限制（FP8 稠密约 119.5 TFLOPS，不到 4090 同精度的一半），带宽 864\,GB/s 也低于 4090，单流 token 速度略慢；双槽全长被动散热必须放在有强制风道的服务器机箱里，塞进 XT523 这类塔式机箱需要额外风扇。
+    \item \textbf{A10}：24\,GB ECC、单槽 150\,W，是云上常见的 7B--13B 推理卡。但当前工包新卡报价约 2.6--3.0 万元，已经接近 48\,GB 卡，完全不值得买；它的合理定位是云上按小时租用。
+    \item \textbf{V100 32\,GB}：HBM2 带宽 900\,GB/s 很亮眼，32\,GB 也能装下 30B Q4，但它发布近十年、无 FP8、只有旧版 Tensor Core，而且计算能力 7.0 已被 vLLM V1 及新版 CUDA 生态抛弃。二手价看似便宜，实际要锁旧框架、自改散热，不适合新项目。
+    \item \textbf{T4}：70\,W 半高被动卡，云上每小时不到一美元，适合轻量推理和转码；16\,GB 显存决定它跑不了 30B 以上。买二手卡的钱不如直接租云端。
+    \item \textbf{P4}：8\,GB 显存、75\,W、无需外接供电，闲鱼三四百元，是 7B 入门和 Jellyfin 硬解转码的便宜玩具；没有视频输出，且被动散热需要扎带绑个小风扇才能长期用。
+    \item \textbf{P100 16\,GB}：靠 732\,GB/s 的 HBM2 带宽，7B/13B 推理速度意外地不差，但它是 Pascal 架构、没有 Tensor Core，也不支持 BF16，30B 以上基本没戏。同样是二手拆机卡，还需改造散热。
+\end{enumerate}
+
+\subsection{与本机 48\,GB 改装 4090 的取舍}
+
+六款卡里只有 L20 与本机主卡同为 48\,GB、都能跑 70B Q4，因此真正的选择题只有一道：
+
+\begin{enumerate}
+    \item \textbf{家庭塔式机、追求单流速度与性价比}：继续用 48\,GB 改装 4090。它有主动风扇，能直接装进 XT523；同价位下带宽和 FP8 算力更高，理论上 70B 单流速度比 L20 快约两成。代价是无 ECC、无 NVLink、质保依赖商家。
+    \item \textbf{机房 4U 服务器、追求 7$\times$24 稳定与多实例}：选 L20。ECC、MIG、vGPU 与正规渠道质保都是家用卡没有的；275\,W 功耗也便于高密度部署。但它需要服务器风道，且新卡不含显示输出，不适合当家庭主机的唯一显卡。
+    \item \textbf{A10、V100、T4、P4、P100}：显存都在 32\,GB 以下，全部无法承担本机设定的 70B Q4 目标；除 A10 外又都是二手卡。它们只适合做小模型副卡、转码卡或教学实验，不应替换主力显卡。
+\end{enumerate}
+
+数据来源：NVIDIA 官网规格页与 T4 数据表、阿里与 UCache 的 L20 实例规格、llama.cpp 公开基准与 llm-tracker 社区实测、2026 年 11 月京东/中关村在线与国内外二手平台报价。估算速度已标注，价格随促销与成色波动，下单以结算页为准。
+
 \section{品牌推荐}
 
 \begin{enumerate}
