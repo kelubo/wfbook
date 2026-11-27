@@ -415,6 +415,75 @@ GPU主要负责以下任务：
     \item \textbf{专业创作}：RTX 4090/RX 7900 XTX或专业卡
 \end{enumerate}
 
+\section{实例对比：RTX 4090 与 RTX 3060}
+
+上一节按性能档位给出了选购建议，但只比较``流处理器数量''容易误判。下面用 RTX 4090（48\,GB 改装版）与 RTX 3060 12\,GB 这对组合，说明大模型推理选型中更重要的一条原则：\textbf{显存容量决定``能不能跑''，算力与显存带宽决定``跑多快''}。两卡价格相差近十倍，但差距并非线性的十倍，而是``能否进入同一个应用场景''的区别。
+
+\subsection{规格对比}
+
+\begin{tabularx}{\textwidth}{|p{3.0cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{项目}} & \multicolumn{1}{c|}{\textbf{RTX 4090（48\,GB 改装版）}} & \multicolumn{1}{c|}{\textbf{RTX 3060 12\,GB}} \\
+\hline
+架构 / 制程 & Ada Lovelace，TSMC 5\,nm & Ampere，三星 8\,nm \\
+\hline
+CUDA 核心 & 16384 & 3584 \\
+\hline
+显存 & \textbf{48\,GB GDDR6X}（原厂 24\,GB 改装） & 12\,GB GDDR6 \\
+\hline
+显存位宽 / 带宽 & 384\,bit，约 1008\,GB/s（原厂规格，改装版接近） & 192\,bit，360\,GB/s \\
+\hline
+Tensor Core & 第 4 代，支持 FP8 & 第 3 代，无 FP8 \\
+\hline
+FP16 算力 & 约 82.6 TFLOPS & 约 12.7 TFLOPS \\
+\hline
+L2 缓存 & 72\,MB & 3\,MB \\
+\hline
+功耗 & 450\,W & 170\,W \\
+\hline
+2026 年 11 月全新价 & 约 3.3 万元（48\,GB 改装） & 约 2500--3500 元 \\
+\hline
+\end{tabularx}
+
+核心数相差约 4.6 倍，显存带宽相差约 2.8 倍，FP16 算力相差 6.5 倍。但这些数字还不是决定体验的关键。
+
+\subsection{大模型推理实测}
+
+数据取自公开的 llama.cpp CUDA 榜单汇总，测试条件为 Q4\_K\_XL 量化、16K 上下文、CUDA 12.8。表中 4090 成绩为原厂 24\,GB 版数据；48\,GB 改装版核心规格相同，速度接近，差别只在可容纳的模型尺寸。
+
+\begin{tabularx}{\textwidth}{|p{2.4cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{模型}} & \multicolumn{1}{c|}{\textbf{RTX 4090}} & \multicolumn{1}{c|}{\textbf{RTX 3060 12\,GB}} \\
+\hline
+8B Q4 & 约 104 tok/s & 约 42 tok/s \\
+\hline
+14B Q4 & 约 69 tok/s & 约 23 tok/s \\
+\hline
+30B Q4 & 可运行（需 24\,GB 显存） & \textbf{显存不足，无法运行} \\
+\hline
+70B Q4 & 24\,GB 版无法运行；\textbf{48\,GB 改装版可运行} & \textbf{无法运行} \\
+\hline
+\end{tabularx}
+
+8B 级别里 4090 只快约 2.5 倍，并未达到核心数的差距——因为文本生成速度主要受显存带宽制约，小模型时两卡的算力都没有跑满。模型越大，差距才越明显。
+
+\subsection{显存门槛优先于算力}
+
+Q4 量化后，模型权重约占每十亿参数 0.5--0.6\,GB，此外还要为 KV Cache 预留空间：上下文越长，预留越多。据此估算：7B/8B 约需 5\,GB，14B 约需 9\,GB，30B 约需 18\,GB，70B 约需 40\,GB。RTX 3060 的 12\,GB 红线只够到 14B，再往上不是``慢一点''，而是直接内存溢出（OOM）；48\,GB 改装卡则能覆盖到 70B Q4。
+
+\textbf{选型时先看显存门槛，再看算力}。显存不够，再高的 TFLOPS 也无用武之地；显存够用之后，才轮到带宽和算力决定生成速度。
+
+\subsection{选型结论}
+
+\begin{enumerate}
+    \item 若目标是 70B 级别本地推理，RTX 3060 12\,GB 直接出局：它的天花板是 14B，而 14B 在 48\,GB 卡上只是顺手跑且速度很快的负载。
+    \item 不要为省钱买 3060 作为主卡。2021 年的老卡目前全新仍需 2500--3500 元，二手虽便宜但来源与质保难保证；这笔钱换不来运行大模型的能力。
+    \item 48\,GB 改装 4090 相对原厂 24\,GB 版多花数千元，换来的是从``30B 封顶''到``70B 可跑''的跨越，这才是改装的价值所在。
+    \item 若只想跑 7B/8B 小模型、做 Stable Diffusion 绘图或视频转码，3060 12\,GB 仍可作为低成本副卡，但不应替换承担大模型推理的主力显卡。
+\end{enumerate}
+
+数据来源：NVIDIA 官网规格页、llama.cpp 公开 CUDA 基准汇总（2026 年 4 月数据集）与 2026 年 11 月国内电商公开报价。价格随促销波动，下单以结算页为准。
+
 \section{品牌推荐}
 
 \begin{enumerate}
