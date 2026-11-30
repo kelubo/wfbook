@@ -568,6 +568,61 @@ CUDA 核心 & 16384 & 14592 \\
 \end{tabularx}
 \end{table}
 
+\subsection{满显存验货的操作细节}
+
+表~\ref{tab:verify4090} 的第 4 项是改装卡最关键的一步。要先把一个常见误解说清楚：\texttt{nvidia-smi} 认到 48\,GB 只说明驱动读到了容量，并不代表换上去的显存颗粒都稳定。真正的目的是把每一块显存反复读写一遍，把坏颗粒逼出来。下面按``确认容量 --- 显存体检 --- 满载验证''三步执行。
+
+\textbf{第一步，确认系统认到满容量。}执行：
+
+{\small\begin{verbatim}
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+\end{verbatim}}
+
+应显示约 49140\,MiB（即 $48 \times 1024 - 4$）。若只有 24564\,MiB 左右，说明驱动只认到原厂 24\,GB，改装未生效，直接联系商家，不必继续测试。
+
+\textbf{第二步，用 \texttt{memtest\_vulkan} 做显存体检。}该工具跨平台、无需安装，从官方发布页 \url{https://github.com/GpuZelenograd/memtest_vulkan/releases} 下载预编译包；Linux 下解压后执行：
+
+{\small\begin{verbatim}
+sudo apt install libvulkan1
+chmod +x ./memtest_vulkan
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json ./memtest_vulkan
+\end{verbatim}}
+
+有三点必须注意。其一，本机有 9600X 核显、4090 和 llvmpipe 软渲染，启动后会列出多个设备并倒计时 10 秒自动选择第一个，应\textbf{手动输入 4090 对应的编号}，不要选 llvmpipe（那是 CPU 模拟，测了等于没测），也不要选核显；用 \texttt{VK\_DRIVER\_FILES} 指定 NVIDIA 驱动文件可避免选错。其二，标准测试跑满约 6 分钟，看到 \texttt{Standard 5-minute test PASSed!} 才算完成第一轮，此时不要按 Ctrl+C，程序会自动进入 extended 无限测试，改装卡建议继续跑到 30 分钟以上（官方说明超过 2 小时通常已无必要）。其三，按 Ctrl+C 退出后，末行应为 \texttt{memtest\_vulkan: no any errors, testing PASSed.}；若出现 \texttt{Error found. Mode ... total errors 0x...}，即判为显存故障，运行目录下的 \texttt{memtest\_vulkan.log} 留有完整记录可供交涉。
+
+需澄清一个流传很广的错误：网上不少教程写出 \texttt{--size}、\texttt{--duration}、\texttt{--memory-usage} 等参数，\textbf{官方版本并不支持}。它只接受两个位置参数——设备编号与最大测试字节数，例如 \texttt{./memtest\_vulkan 1 8589934592} 表示测 1 号设备、上限 8\,GB；不带参数即全显存标准测试。想输出更多诊断信息，把可执行文件改名为 \texttt{memtest\_vulkan\_verbose} 再运行即可。
+
+\textbf{第三步，满载推理验证。}\texttt{memtest\_vulkan} 测的是显存读写稳定性，还需验证真实 CUDA 上下文里能占满大容量并持续工作。装有 PyTorch 时可执行：
+
+{\small\begin{verbatim}
+import torch, time
+n = int(45 * 1024**3)
+buf = torch.empty(n, dtype=torch.int8, device='cuda')
+buf.zero_()
+print('held:', torch.cuda.memory_allocated()/1024**3, 'GiB')
+time.sleep(1800)
+\end{verbatim}}
+
+这段代码申请 45\,GiB（给驱动与显示输出留余量）、实际写入并保持 30 分钟。另开一个终端执行 \texttt{watch -n 2 nvidia-smi} 观察，期间不应出现掉卡、显存归零或 Xid 错误。更贴近实战的做法是直接加载 70B Q4 模型开长上下文连续生成，一步验证容量、带宽与软件栈。
+
+判读标准如下：
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{现象}} & \multicolumn{1}{c|}{\textbf{判定}} & \multicolumn{1}{c|}{\textbf{处理}} \\
+\hline
+标准测试 PASS、扩展无 Error、满载无掉卡 & 通过 & 可正常投入使用 \\
+\hline
+偶发单比特错误，仅高温时出现 & 轻度风险 & 改善散热后复测，仍出错则退货 \\
+\hline
+持续单比特或少量多比特错误 & 中度风险 & 停止使用，要求换货 \\
+\hline
+大量多比特错误或 \texttt{ERROR\_DEVICE\_LOST} & 严重故障 & 立即退货 \\
+\hline
+\end{tabularx}
+
+最后一个现实限制：改装卡刷过 BIOS，消费级卡本就不向驱动报告显存结温，故 \texttt{nvidia-smi} 通常读不到显存温度。因此\textbf{不要靠温度数字判断，一律以 \texttt{memtest\_vulkan} 的错误输出为准}。
+
 \textbf{下单前的预防}比收货后维权更有效：这台卡多为第三方店销售、不含发票，售后主要依赖店家承诺。应在下单前让客服书面确认``标准 RTX 4090 核心、设备 ID \texttt{10de:2684}、16384 CUDA''并留存聊天记录。若收到的是 4090D，一方面它公开行情比标准 4090 改装卡低数千元，可据此议价；另一方面它单流 token 速度与标准 4090 几乎相同（都受约 1008\,GB/s 显存带宽制约），差距只在预填充、批量并发与训练，家用单卡推理的实际影响很小——真正要避免的是``按 4090 的价格买到 4090D''。
 
 \subsection{RTX 4070 的定位}
