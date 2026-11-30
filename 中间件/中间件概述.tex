@@ -1,0 +1,118 @@
+% 中间件概述 —— 概念、分层、常见类型与请求链
+% 归属：wfbook / 中间件
+% 事实核校：2026-11-30
+
+\documentclass[12pt,UTF8,openany]{ctexbook}
+
+\usepackage[a4paper]{geometry}
+\geometry{left=25mm,right=20mm,top=25mm,bottom=25mm}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.3em plus 0.1em minus 0.05em}
+\renewcommand{\arraystretch}{1.25}
+
+\title{中间件概述}
+\author{wfbook}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{什么是中间件}
+
+中间件（middleware）是位于\textbf{业务应用}与\textbf{底层系统/资源}之间，为多个应用提供公共能力的一层软件。它不解决某一项具体业务，而是替上层应用承担通信、缓存、排队、鉴权、日志等横切职责。
+
+一个直观的类比：业务代码像「厨师」，负责做饭这一类核心工作；中间件像厨房里的水电、传菜和叫号系统——厨师不必自己架锅炉、记订单、喊号，这些公共的事由中间件统一承担，换一位厨师也照常运转。
+
+\textbf{分层位置}：
+
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+层次 & 职责 \\
+\midrule
+应用层 & Web 前端、移动 App、后端服务等，承载具体业务逻辑 \\
+中间件层 & 缓存、消息队列、认证网关、服务发现、日志监控等公共能力 \\
+基础设施层 & 操作系统、网络、数据库、磁盘与硬件资源 \\
+\bottomrule
+\end{tabularx}
+
+可见中间件有两个特征：一是\textbf{夹在中间}，上接应用、下接基础设施；二是\textbf{可复用}，同一套能力供多个应用共享。在国内基础软件语境中，中间件常与操作系统、数据库并列，被视为三大基础软件之一（如应用服务器 TongWeb、Apusic 等国产中间件）。
+
+\chapter{为什么需要中间件}
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+  \item \textbf{复用}：公共逻辑只写一次。鉴权、日志、限流集中实现，各业务应用直接接入。
+  \item \textbf{解耦}：生产者与消费者通过消息队列异步通信，彼此不必知道对方的地址和节奏。
+  \item \textbf{削峰}：突发流量先进入队列缓冲，后端按自身能力消费，避免瞬时压力压垮数据库。
+  \item \textbf{加速}：缓存挡在数据库前面，把热点数据的读取就近完成。
+  \item \textbf{统一治理}：服务发现、配置管理、可观测性集中管控，变更只在一处生效。
+\end{enumerate}
+
+换句话说，中间件把「每个应用都要重复做一遍」的事抽出来统一做，让业务代码回归业务本身。
+
+\chapter{常见类型与代表产品}
+
+\begin{tabularx}{\textwidth}{@{}p{2.6cm}X p{4.0cm}@{}}
+\toprule
+类型 & 解决的问题 & 代表产品 \\
+\midrule
+缓存 & 热点数据就近读取，减轻数据库压力 & Redis、Memcached \\
+消息队列 & 异步解耦、流量削峰、事件驱动 & Kafka、RabbitMQ、RocketMQ、Pulsar \\
+数据库代理 & 分库分表、读写分离、连接治理 & MyCat、ProxySQL \\
+网关与反向代理 & 路由、负载均衡、限流、 TLS 终结 & Nginx、Kong、Envoy \\
+协调与服务发现 & 配置下发、Leader 选举、健康检查 & ZooKeeper、etcd、Consul \\
+应用服务器 & 承载 Java EE/Web 应用的运行容器 & Tomcat、WildFly、TongWeb、Apusic \\
+\bottomrule
+\end{tabularx}
+
+这些产品形态各异，但共性一致：它们本身不是业务系统，而是为多个业务系统提供支撑。
+
+\chapter{Web 框架中的中间件}
+
+「中间件」还有一个更具体、更贴近日常编码的含义：Web 框架里串在请求处理路径上的一段程序。
+
+\section{请求处理链}
+
+客户端发出的请求不会直接落到业务处理函数，而是先依次经过日志、鉴权、限流等中间件，再进入业务处理，最后返回响应：
+
+\begin{center}
+\texttt{请求} $\rightarrow$ \texttt{日志} $\rightarrow$ \texttt{鉴权} $\rightarrow$ \texttt{限流} $\rightarrow$ \texttt{业务处理} $\rightarrow$ \texttt{响应}
+\end{center}
+
+每一环只关心自己的职责：中间件可以放行、改写请求，也可以直接截断（例如鉴权失败时返回 401），后续环节便不再执行。
+
+\section{洋葱模型}
+
+许多框架（Express、Django、Gin、Spring）采用「洋葱模型」：请求从外向内穿过各层中间件，响应再从内向外穿回。因此中间件不仅能做请求前置处理，也能在 \texttt{next()} 之后写响应头、记录耗时、统一异常处理。典型写法包括 Express 的 \texttt{app.use()}、Django 的 \texttt{MIDDLEWARE} 配置、Spring 的 Filter/Interceptor。
+
+\section{与系统级中间件的区别}
+
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+对比维度 & 系统级中间件 & 框架内中间件 \\
+\midrule
+形态 & 独立部署的进程或服务 & 应用进程内的函数/类 \\
+作用范围 & 跨应用、跨网络的公共基础设施 & 单个应用内的请求管线 \\
+典型例子 & Redis、Kafka、Nginx & 日志、鉴权、限流中间件 \\
+\bottomrule
+\end{tabularx}
+
+两者的共同点是都处理「横切关注点」：不属于某个具体业务，却为所有业务所用。
+
+\chapter{延伸阅读与本章小结}
+
+本文件只做概念总览。具体产品的原理与运维，分别见本书《Redis》《消息队列与流处理》《数据库中间件与 Proxy》以及《中间件运维》等章。
+
+\section*{本章小结}
+
+中间件是夹在业务应用与底层资源之间、提供公共能力的软件层。系统级中间件以独立服务形态提供缓存、消息、代理、协调等基础设施能力；框架内中间件则以请求链上的一环，承载日志、鉴权、限流等横切逻辑。理解这两层含义，就能在不同的技术上下文里准确把握这个词。
+
+\end{document}
