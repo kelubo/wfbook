@@ -516,6 +516,37 @@ NVLink / 视频输出 & 无 / 涡轮版多无 & 无 / 涡轮版多无 & \textbf{
 
 \textbf{与 A6000 的取舍}：A6000 的 768\,GB/s 带宽低于 4090/4090D 的约 1008\,GB/s，70B Q4 实测只有 13.6--14.6 tok/s（DatabaseMart 的 Ollama 与 llama.cpp 数据），约为 48\,GB 4090 的七成；但它换来 48\,GB ECC 显存、NVLink 112.5\,GB/s、专业驱动认证与正规质保，适合 7$\times$24 生产环境。4090/4090D 改装卡胜在同价位速度最快，代价是无 ECC、无 NVLink、质保依赖店家。纯家用单卡推理选改装 4090（下单前核清是否 4090D 核心），要正规质保与多卡才考虑 A6000。
 
+\subsection{验机实操：分清 4090 与 4090D 核心}
+
+上一节指出验机必须分清核心，这里给出一套可直接执行的检查顺序。原则是：\textbf{软件报出的名称可以刷 BIOS 改写，只有设备 ID 与 SM 数量是固化在芯片里的物理标识}。因此名称只作第一眼参考，最终结论以两个硬判据为准。
+
+\begin{enumerate}
+    \item \textbf{看名称（最快，仅供参考）}：执行 \texttt{nvidia-smi}，若显示 ``NVIDIA GeForce RTX 4090 D'' 即为 4090D 核心；显示 ``RTX 4090'' 则不能直接下结论——改装卡刷 BIOS 就能把名字改回去。
+    \item \textbf{查设备 ID（最硬判据）}：执行 \texttt{lspci -nn | grep -i nvidia}，看方括号内 \texttt{10de:xxxx}。\texttt{10de:2684} 为标准 4090，\texttt{10de:2685} 为 4090D。该 ID 固化在 GPU 芯片内，刷 BIOS 改不了（能被改的是子系统 ID）。Windows 下在设备管理器 → 显示适配器 → 属性 → 详细信息 → 硬件 ID 中查 \texttt{DEV\_2684} 或 \texttt{DEV\_2685}，结论一致。
+    \item \textbf{查 SM 数量（交叉验证）}：装有 PyTorch 时执行 \texttt{python3 -c "import torch; print(torch.cuda.get\_device\_properties(0).multi\_processor\_count)"}，或编译 CUDA Samples 的 \texttt{deviceQuery} 看 \texttt{Multiprocessors} 一行。Ada 架构每个 SM 有 128 个 CUDA 核，故 SM 数乘 128 即 CUDA 核心数。
+    \item \textbf{满显存验货}：改装卡刷过 BIOS、换过显存颗粒，认到 48\,GB 不等于稳定。先用 \texttt{nvidia-smi --query-gpu=memory.total --format=csv,noheader} 确认约 49140\,MiB，再跑一个接近占满 48\,GB 的任务（如 8-bit 的 31B 模型开长上下文）持续一段时间，观察有无报错、乱码或掉卡；另用 \texttt{memtest\_vulkan} 做多轮显存读写体检，出现任意 Error 即退货。
+\end{enumerate}
+
+判据汇总如下，前两项一致即可定论：
+
+\begin{tabularx}{\textwidth}{|p{3.2cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{检查项}} & \multicolumn{1}{c|}{\textbf{标准 4090}} & \multicolumn{1}{c|}{\textbf{4090D}} \\
+\hline
+设备 ID（不可伪造） & \texttt{10de:2684} & \texttt{10de:2685} \\
+\hline
+SM 数量（不可伪造） & 128 & 114 \\
+\hline
+CUDA 核心 & 16384 & 14592 \\
+\hline
+设备名（可改写） & RTX 4090 & RTX 4090 D \\
+\hline
+功耗墙（仅辅助） & 450\,W & 425\,W \\
+\hline
+\end{tabularx}
+
+\textbf{下单前的预防}比收货后维权更有效：这台卡多为第三方店销售、不含发票，售后主要依赖店家承诺。应在下单前让客服书面确认``标准 RTX 4090 核心、设备 ID \texttt{10de:2684}、16384 CUDA''并留存聊天记录。若收到的是 4090D，一方面它公开行情比标准 4090 改装卡低数千元，可据此议价；另一方面它单流 token 速度与标准 4090 几乎相同（都受约 1008\,GB/s 显存带宽制约），差距只在预填充、批量并发与训练，家用单卡推理的实际影响很小——真正要避免的是``按 4090 的价格买到 4090D''。
+
 \subsection{RTX 4070 的定位}
 
 4070 12\,GB 与 3060 同属 12\,GB 档：带宽 504\,GB/s 比 3060 的 360\,GB/s 快约 1.4 倍，支持 FP8，功耗仅 200\,W，跑 7B/8B 约 50--60 tok/s、14B 约 35--40 tok/s。但\textbf{显存天花板仍是 14B}，30B 以上一样装不下。全新约 4999 元、二手约 3200--3650 元、工包涡轮版反而要 6208 元。它适合作为小模型与绘图的副卡或游戏主力，不能替换承担大模型推理的主力显卡。
