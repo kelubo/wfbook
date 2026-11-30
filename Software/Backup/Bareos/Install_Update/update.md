@@ -591,3 +591,109 @@ su postgres -c /usr/lib/bareos/scripts/grant_bareos_privileges
 The **grant_bareos_privileges** command is required, if new databases tables are introduced. It does not hurt to run it multiple times.
 
 After this, restart the Bareos Director and verify it starts without problems.
+
+---
+
+## 实战：目录版本 2260 升级报 `relation "job_starttime_idx" already exists`
+
+> 记录日期：2026-11-30；环境：Debian/Ubuntu + PostgreSQL，apt 升级 Bareos 26。
+
+### 现象
+
+`apt upgrade` 过程中卡在 `Configuring bareos-database-common`：
+
+```
+An error occurred while upgrading the database:
+ERROR: relation "job_starttime_idx" already exists
+```
+
+随后 dbconfig-common 给出 `abort` / `retry` / `retry (skip questions)` / `ignore` 四个选项。
+
+### 成因
+
+Bareos 26 把目录版本从 2250 升到 2260 时，迁移脚本 `core/src/cats/ddl/updates/postgresql.2250_2260.sql` 新增：
+
+```sql
+CREATE INDEX job_starttime_idx ON job (StartTime);
+```
+
+全新安装的建表脚本 `creates/postgresql.sql` 也会创建同名索引，两处都没有 `IF NOT EXISTS`。升级时 dbconfig-common 重复执行了建表/升级动作，撞上已存在的索引，于是报错。
+
+迁移 SQL 整体包在 `BEGIN ... COMMIT` 事务里：`CREATE INDEX` 失败则整个事务回滚，版本号会留在 2250。这条性质是判断「到底升没升成功」的关键。
+
+### 先判断再动手
+
+```bash
+sudo -u postgres psql -d bareos -c "SELECT indexdef FROM pg_indexes WHERE indexname='job_starttime_idx';"
+sudo -u postgres psql -d bareos -c "SELECT versionid FROM version;"
+```
+
+| 检查结果 | 结论 | 处理 |
+| --- | --- | --- |
+| `versionid = 2260`，索引定义为 `CREATE INDEX job_starttime_idx ON public.job USING btree (starttime)` | 迁移已提交，只是重复执行报错 | 选 `ignore`，不要删索引 |
+| `versionid ≤ 2250` | 迁移确实失败、事务已回滚 | 删索引后选 `retry (skip questions)` |
+
+### 情况 A：版本号已是 2260（本次实际情况）
+
+1. 在 debconf 界面选 `ignore`。此时忽略的是一次重复的无效操作，不会留下坏库；`ignore` 的含义是继续完成配置，跳过后续 dbconfig-common 报错。
+2. 若已退出安装流程：
+
+```bash
+sudo dpkg --configure -a
+sudo apt install -f
+```
+
+3. 验证：
+
+```bash
+dpkg -l bareos-database-common        # 状态 ii
+sudo -u postgres psql -d bareos -c "SELECT versionid FROM version;"   # 2260
+sudo -u postgres psql -d bareos -c "\d job_starttime_idx"
+sudo systemctl start bareos-dir
+echo "status director" | sudo bconsole
+echo "list jobs" | sudo bconsole
+```
+
+4. 若以后每次 `apt upgrade` 都卡在同一处，可关闭 dbconfig-common 的自动升级（仅在确认库已是最新时）：
+
+```bash
+echo "bareos-database-common bareos-database-common/dbconfig-upgrade boolean false" | sudo debconf-set-selections
+sudo dpkg-reconfigure bareos-database-common
+```
+
+注意：这样设置后，将来真有新版本需要升级数据库时要改回 `true`。
+
+### 情况 B：版本号仍是 2250 或更低
+
+1. 先停止 director，避免迁移时写库：
+
+```bash
+sudo systemctl stop bareos-dir
+```
+
+2. 备份目录库（默认库名 `bareos`，如不同请改 `-d`）：
+
+```bash
+sudo -u postgres pg_dump -Fc -d bareos -f /tmp/bareos-before-upgrade.dump
+sudo chmod 600 /tmp/bareos-before-upgrade.dump
+sudo install -d -m 700 /var/backups/bareos
+sudo mv /tmp/bareos-before-upgrade.dump /var/backups/bareos/
+```
+
+`sudo -u postgres` 之后是 postgres 用户，不能写 `/root`；写 `/tmp` 要立刻 `chmod 600`，因为默认权限可能是 644。
+
+3. 删掉冲突索引（只删索引，不动数据，迁移脚本会按同样定义重建）：
+
+```bash
+sudo -u postgres psql -d bareos -c "DROP INDEX IF EXISTS job_starttime_idx;"
+```
+
+4. 回到 debconf 界面选 `retry (skip questions)`；若已退出则 `sudo dpkg --configure -a`。
+
+5. 按情况 A 第 3 步验证，确认 `versionid` 变为 2260。
+
+### 参考
+
+- 上游 PR（2026-10-07 合入）：<https://github.com/bareos/bareos/pull/2866>
+- 迁移脚本：<https://github.com/bareos/bareos/blob/master/core/src/cats/ddl/updates/postgresql.2250_2260.sql>
+- 官方文档 Catalog Maintenance：<https://docs.bareos.org/TasksAndConcepts/CatalogMaintenance.html>
