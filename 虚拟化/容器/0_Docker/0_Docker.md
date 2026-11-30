@@ -1642,6 +1642,8 @@ Before changing the configuration above and restarting the daemon, make sure  th
 
 Docker 引擎自身的数据（镜像层、容器可写层、本地命名卷、构建缓存等）默认放在 `/var/lib/docker`。磁盘空间不足或想把这些数据挪到单独挂载的数据盘时，通过 `/etc/docker/daemon.json` 的 `data-root` 指定新目录。以下为远程 Linux 服务器上的操作。
 
+先确认存储后端：`docker info -f '{{.DriverStatus}}'`。若输出含 `io.containerd.snapshotter.v1`，说明使用 containerd image store，其数据目录与 `data-root` 分开，需另行配置；经典 `overlay2` 等驱动才适用下述迁移。
+
 查看当前数据目录：
 
 ```bash
@@ -1667,10 +1669,12 @@ sudo systemctl stop docker docker.socket
 
 ```bash
 sudo mkdir -p /data/docker
-sudo rsync -aP /var/lib/docker/ /data/docker/
+sudo rsync -aHAX --numeric-ids --delete --info=progress2 /var/lib/docker/ /data/docker/
 ```
 
-若源、目标在同一文件系统且服务已停止，也可用 `sudo mv /var/lib/docker /data/docker`（更快）。验证成功前请保留旧目录作为回退。
+`-a` 不包含硬链接、ACL 和扩展属性，完整复制 Docker 数据目录必须再加 `-H -A -X`（overlay2 的 opaque/whiteout 语义依赖扩展属性）；`--numeric-ids` 避免两端用户/组名不一致导致属主错乱，`--delete` 删掉源端已不存在的文件。若源、目标在同一文件系统且服务已停止，也可用 `sudo mv /var/lib/docker /data/docker`（更快）。验证成功前请保留旧目录作为回退。
+
+若数据量大、不能长时间停服，可先在不中断业务的情况下做 1～2 轮热同步（同样带 `-HAX --numeric-ids --delete`，必要时加 `ionice -c3 -n7 nice -n 10` 降低 IO 影响），把绝大部分数据提前搬过去；最后停服只跑一次增量同步，停机时间就只剩这轮增量加服务重启。热同步不能保证数据一致性，最后的停服同步不能省略。若第一轮热同步用的是 `rsync -aP`（缺 `-H -A -X`），切换前要在停机窗口用 `--ignore-times` 强制重传，或清空目标目录重新同步，否则硬链接与扩展属性可能丢失。
 
 3. 修改 `/etc/docker/daemon.json`，合并 `data-root` 项（文件已存在时不要覆盖其他键）：
 
