@@ -1676,6 +1676,28 @@ sudo rsync -aHAX --numeric-ids --delete --info=progress2 /var/lib/docker/ /data/
 
 若数据量大、不能长时间停服，可先在不中断业务的情况下做 1～2 轮热同步（同样带 `-HAX --numeric-ids --delete`，必要时加 `ionice -c3 -n7 nice -n 10` 降低 IO 影响），把绝大部分数据提前搬过去；最后停服只跑一次增量同步，停机时间就只剩这轮增量加服务重启。热同步不能保证数据一致性，最后的停服同步不能省略。若第一轮热同步用的是 `rsync -aP`（缺 `-H -A -X`），切换前要在停机窗口用 `--ignore-times` 强制重传，或清空目标目录重新同步，否则硬链接与扩展属性可能丢失。
 
+#### 不删除已复制文件、补齐参数再同步
+
+可以保留已复制的文件、不删目录，但不能只在原命令上补 `-HAX` 再跑一遍——那样没用。rsync 默认用“大小 + 修改时间”做快速判断，大小和时间都相同的文件会直接跳过，而跳过的文件不会补 ACL、扩展属性，也不会重建硬链接。必须加 `--ignore-times` 关闭该快速判断，强制所有文件重读重写：
+
+```bash
+sudo rsync -aHAX --numeric-ids --ignore-times --delete --info=progress2 /var/lib/docker/ /data/docker/
+```
+
+`--ignore-times` 使 `-H` 能把互为硬链接的文件在目标端重新链起来，`-X -A` 能把属性刷上。代价是重传全部数据，耗时接近第一次全量同步；相比清空目录重做省不了太多时间，好处是不用删目录、不用重建结构。`-P`（`--partial --progress`）可保留用于断点续传，与 `--ignore-times` 不冲突。
+
+`--delete` 建议保留：第一轮热同步期间源端删除、目标端残留的文件需要清掉。若担心误删，可先加 `-i --dry-run` 查看会删哪些，确认后再正式执行。
+
+同步后校验是否还有属性差异：
+
+```bash
+sudo rsync -aHAX --numeric-ids --delete --dry-run -i /var/lib/docker/ /data/docker/
+```
+
+无输出即一致；若仍有 `.f..p......` 或 `.f..x......` 这类行，说明权限或 xattr 尚未追平，需继续处理。
+
+结论：这种做法可行且比删目录重做更安全，但节省的是删目录、重建结构的时间，省不了重传数据的时间。要真正压缩停机时间，仍需提前多轮热同步追数据量，最后一次停服同步只跑增量。
+
 3. 修改 `/etc/docker/daemon.json`，合并 `data-root` 项（文件已存在时不要覆盖其他键）：
 
 ```json
