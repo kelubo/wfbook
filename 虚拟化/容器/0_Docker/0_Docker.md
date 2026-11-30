@@ -1638,6 +1638,74 @@ The storage drivers accept some options via `storage-opts`, check [the storage d
 Before changing the configuration above and restarting the daemon, make sure  that the specified filesystem (zfs, btrfs, device mapper) is mounted in `/var/lib/docker`. Otherwise, if you configure the Docker daemon to use a storage driver different from the filesystem backing `/var/lib/docker` a failure will happen. The Docker daemon expects that `/var/lib/docker` is correctly set up when it starts.
 在更改上述配置并重新启动守护进程之前，请确保指定的文件系统（zfs、btrfs、设备映射器）挂载到 `/var/lib/docker` .否则，如果将 Docker 守护程序配置为使用与文件系统备份 `/var/lib/docker` 不同的存储驱动程序，则会发生故障。Docker 守护程序期望在启动时正确设置。 `/var/lib/docker` 
 
+### 修改 Docker 引擎数据目录（data-root）
+
+Docker 引擎自身的数据（镜像层、容器可写层、本地命名卷、构建缓存等）默认放在 `/var/lib/docker`。磁盘空间不足或想把这些数据挪到单独挂载的数据盘时，通过 `/etc/docker/daemon.json` 的 `data-root` 指定新目录。以下为远程 Linux 服务器上的操作。
+
+查看当前数据目录：
+
+```bash
+docker info --format '{{.DockerRootDir}}'
+```
+
+若从本机通过 `docker context` 管理远端，可加上 `--context <名字>`：
+
+```bash
+docker context ls
+docker --context <名字> info --format '{{.DockerRootDir}}'
+```
+
+迁移步骤（以迁到 `/data/docker` 为例）：
+
+1. 停止 Docker 服务：
+
+```bash
+sudo systemctl stop docker docker.socket
+```
+
+2. 建立新目录并复制数据，保留权限与属性（两边末尾的斜杠不能少）：
+
+```bash
+sudo mkdir -p /data/docker
+sudo rsync -aP /var/lib/docker/ /data/docker/
+```
+
+若源、目标在同一文件系统且服务已停止，也可用 `sudo mv /var/lib/docker /data/docker`（更快）。验证成功前请保留旧目录作为回退。
+
+3. 修改 `/etc/docker/daemon.json`，合并 `data-root` 项（文件已存在时不要覆盖其他键）：
+
+```json
+{
+  "data-root": "/data/docker"
+}
+```
+
+4. 启动并验证：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl start docker
+docker info --format '{{.DockerRootDir}}'   # 应输出 /data/docker
+docker ps -a
+docker volume ls
+```
+
+确认镜像、容器、卷都正常后再删除旧的 `/var/lib/docker`。
+
+注意事项：
+
+- 该设置只影响 Docker 引擎自身的数据；compose 中的 bind mount（如 `./data:/app/data`）路径不变，无需修改。命名卷（named volume）保存在 `data-root` 下，会随迁移一起搬走。
+- rootless Docker 的配置文件是 `~/.config/docker/daemon.json`，默认数据目录 `~/.local/share/docker`，重启用 `systemctl --user restart docker`。
+- 新目录若位于单独挂载盘，先确认 `/etc/fstab` 能在开机时稳定挂载，否则 Docker 可能无法启动。
+- 启用 SELinux 时需为新路径打标签：
+
+```bash
+sudo semanage fcontext -a -t container_var_lib_t "/data/docker(/.*)?"
+sudo restorecon -RFv /data/docker
+```
+
+- 若 Docker 由 snap 安装或运行在群晖等 NAS 上，路径与配置方式不同（NAS 一般通过套件设置调整），不适用上述方法。
+
 ## Networking 联网
 
 Networking in the context of containers refers to the ability of containers to  communicate with each other and with non-Docker workloads. The Docker  networking subsystem was implemented in a pluggable way, and we have  different network drivers available to be used in different scenarios:
