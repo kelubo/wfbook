@@ -735,6 +735,54 @@ P100 16\,GB & 约 50 tok/s & 约 30 tok/s & 均无法运行 & 无 Tensor 核；3
 
 数据来源：NVIDIA 官网规格页与 A100/T4 数据表、阿里与 UCache 的 L20 实例规格、CSDN 与产业媒体的 A100/A800 参数汇总（A800 口径分歧已在正文说明）、llama.cpp 公开基准与 llm-tracker/vramglass 社区实测、2026 年 11 月京东/中关村在线与国内外二手平台报价。估算速度已标注，价格随促销与成色波动，下单以结算页为准。
 
+\section{桌面级 AI 超算对比：48\,GB 改装 4090 与 NVIDIA DGX Spark}
+
+前面几节讨论的都是``显卡''。若把整机一并考虑，NVIDIA DGX Spark 是一个绕不开的选项：它把 GB10 Grace Blackwell 超级芯片塞进 1.2\,kg 的桌面小盒子，用 128\,GB 统一内存一次装下大模型。有意思的是，它的国内售价与本书推荐的 48\,GB 改装 4090 推理主机几乎相同，但两者走的是相反的路线：4090 追求``小显存、高带宽、跑得快''，DGX Spark 追求``大内存、低带宽、装得下''。
+
+\subsection{规格对比}
+
+\begin{tabularx}{\textwidth}{|p{2.1cm}|p{3.0cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{项目}} & \multicolumn{1}{c|}{\textbf{48\,GB 改装 4090}} & \multicolumn{1}{c|}{\textbf{NVIDIA DGX Spark}} \\
+\hline
+形态 & PCIe 扩展卡，需另配整机 & 150$\times$150$\times$50.5\,mm 桌面主机，1.2\,kg \\
+\hline
+处理器 & 取决于主机（本机为 Ryzen 5 9600X，x86） & GB10：20 核 Arm（10$\times$Cortex-X925 + 10$\times$Cortex-A725） \\
+\hline
+显存 / 内存 & 48\,GB GDDR6X 独立显存 & 128\,GB LPDDR5X 一致统一内存，CPU 与 GPU 共享 \\
+\hline
+带宽 & 1008\,GB/s（约 3.7 倍） & 273\,GB/s \\
+\hline
+算力 & FP16 约 330 TFLOPS，无原生 FP4 & FP16 约 125 TFLOPS；FP4 最高 1 PFLOP（稀疏理论峰值） \\
+\hline
+功耗 & GPU 450\,W，整机更高 & 整机 240\,W，静音设计 \\
+\hline
+扩展 & 主板两条 PCIe 5.0 $x8$，可加第二张卡 & ConnectX-7 200\,Gb/s，最多 4 台组网 \\
+\hline
+系统生态 & Ubuntu x86，CUDA 生态最成熟 & DGX OS（Ubuntu Arm64），NVIDIA AI 软件栈齐全；小众包可能要自行编译 \\
+\hline
+价格 & 整机约 46849 元（显卡 33269 元） & 128\,GB + 4\,TB 约 4.7--5.3 万元（京东自营华硕、技嘉、英伟达原厂） \\
+\hline
+\end{tabularx}
+
+\subsection{容量、带宽与精度：三条判据}
+
+\begin{enumerate}
+    \item \textbf{容量决定``能不能跑''}。70B Q4 约需 40\,GB，48\,GB 卡与 DGX Spark 都能运行；70B FP16 约需 140\,GB，48\,GB 卡不可能，DGX Spark 的 128\,GB 统一内存装得下，但 FP8 实测解码仅约 2.7 tok/s---能装下并不等于跑得快。官方称单机可运行到 200B 参数（低精度），双机 256\,GB 可到 400B，这是 48\,GB 卡怎么堆都做不到的。
+    \item \textbf{带宽决定``跑多快''}。社区实测中，8B 模型在 4090 上约 116 tok/s、DGX Spark 约 35 tok/s，快约 3 倍；Gemma 26B 为 150 对 59 tok/s。根源是 1008 对 273\,GB/s 的带宽差。本书主卡跑 70B Q4 预计在 40--60 tok/s 量级（按带宽推算），同精度下体验明显好于 DGX Spark。
+    \item \textbf{精度要看清单值}。DGX Spark 宣传的 1 PFLOP 是 FP4 稀疏理论峰值，实际常用精度是 FP16 约 125 TFLOPS，只有 4090 的三分之一多。官方在 NVFP4 + TensorRT-LLM 下跑 GPT-OSS-120B 可达 55 tok/s，但那是 MoE 模型、只激活少量参数，不能当成稠密 70B 的速度。
+\end{enumerate}
+
+\subsection{工程取舍与选型结论}
+
+\begin{enumerate}
+    \item \textbf{改装卡的隐性风险}：非原厂、无 ECC、无 NVLink、显存温度难读，验机环节已给出硬判据。
+    \item \textbf{DGX Spark 的隐性风险}：Arm64 架构下部分小众 Python 包要自行编译；内存板载，日后不可升级。
+    \item \textbf{两者互补}：按本书``单卡起步、家用兼顾机房''的定位，48\,GB 4090 更适合作为高吞吐推理与绘图的主力，同价位买到约 3.7 倍带宽和 2.6 倍 FP16 算力，且未来可加第二张卡；DGX Spark 的价值在另一类场景---原地加载 100B 以上模型做验证、7$\times$24 静音常驻跑智能体、或 4 台组网做小集群。它更像``大模型实验室''，而非``推理主力机''。
+\end{enumerate}
+
+数据来源：NVIDIA DGX Spark 官网规格页与官方 NVFP4/TensorRT-LLM 基准、GB10 规格资料、llamaperf 社区报告汇总（DGX Spark 99 份、4090 68 份）、LMSYS 70B FP8 实测、2026 年 11 月京东自营页面报价。社区实测的引擎与上下文设置并不统一，仅作量级参考；价格随促销波动，下单以结算页为准。
+
 \section{品牌推荐}
 
 \begin{enumerate}
