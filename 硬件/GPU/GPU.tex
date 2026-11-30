@@ -545,6 +545,29 @@ CUDA 核心 & 16384 & 14592 \\
 \hline
 \end{tabularx}
 
+为便于收货时逐项核对，把上述步骤整理为可打印勾选的检查清单（表~\ref{tab:verify4090}）。勾选框留空供手写，判定栏给出通过标准；其中设备 ID 与 SM 数量两项一致即可定论，名称与功耗墙只作参考。
+
+\begin{table}[htbp]
+\centering
+\caption{48\,GB 改装卡验机检查清单}
+\label{tab:verify4090}
+\begin{tabularx}{\textwidth}{|c|p{2.7cm}|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{完成}} & \multicolumn{1}{c|}{\textbf{检查项}} & \multicolumn{1}{c|}{\textbf{命令 / 操作}} & \multicolumn{1}{c|}{\textbf{判定标准}} \\
+\hline
+\fbox{\rule{0pt}{1.2ex}\hspace{1.3ex}} & 看名称（参考） & \texttt{nvidia-smi} & 显示 ``RTX 4090 D'' 即 D 版；显示 ``RTX 4090'' 不能定论 \\
+\hline
+\fbox{\rule{0pt}{1.2ex}\hspace{1.3ex}} & 查设备 ID（硬判据） & \texttt{lspci -nn $\vert$ grep -i nvidia} & \texttt{10de:2684} 为标准 4090，\texttt{10de:2685} 为 4090D；Windows 查 \texttt{DEV\_2684}/\texttt{DEV\_2685} \\
+\hline
+\fbox{\rule{0pt}{1.2ex}\hspace{1.3ex}} & 查 SM 数（硬判据） & PyTorch 的 \texttt{multi\_processor\_count} 或 \texttt{deviceQuery} & 128 为标准（16384 核），114 为 4090D（14592 核） \\
+\hline
+\fbox{\rule{0pt}{1.2ex}\hspace{1.3ex}} & 满显存验货（必做） & \texttt{nvidia-smi --query-gpu=memory.total}；跑满 48\,GB；\texttt{memtest\_vulkan} & 容量约 49140\,MiB；无报错、乱码、掉卡；显存体检无 Error \\
+\hline
+\fbox{\rule{0pt}{1.2ex}\hspace{1.3ex}} & 下单前书面确认（预防） & 让客服书面写明型号并留存聊天记录 & 注明``标准 4090、\texttt{10de:2684}、16384 CUDA''；收到 D 版据此议价 \\
+\hline
+\end{tabularx}
+\end{table}
+
 \textbf{下单前的预防}比收货后维权更有效：这台卡多为第三方店销售、不含发票，售后主要依赖店家承诺。应在下单前让客服书面确认``标准 RTX 4090 核心、设备 ID \texttt{10de:2684}、16384 CUDA''并留存聊天记录。若收到的是 4090D，一方面它公开行情比标准 4090 改装卡低数千元，可据此议价；另一方面它单流 token 速度与标准 4090 几乎相同（都受约 1008\,GB/s 显存带宽制约），差距只在预填充、批量并发与训练，家用单卡推理的实际影响很小——真正要避免的是``按 4090 的价格买到 4090D''。
 
 \subsection{RTX 4070 的定位}
