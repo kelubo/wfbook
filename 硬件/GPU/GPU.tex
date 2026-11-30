@@ -279,120 +279,7 @@ GPU主要负责以下任务：
 
 \chapter{NVIDIA}
 
-\section{公司概况}
-
-NVIDIA（英伟达）1993 年 4 月由黄仁勋（Jensen Huang）、Chris Malachowsky 与 Curtis Priem 三人创立，最初目标是``把 3D 图形带进游戏和多媒体市场''。三十余年间，公司的自我定位已从``加速计算先驱''升级为\textbf{全栈 AI 基础设施公司}，口号是为全球``AI 工厂''提供动力。理解这家公司，是理解后面所有显卡与平台选型的前提。
-
-官方《NVIDIA in Brief》2026 版给出的关键数字如下。
-
-\begin{tabularx}{\textwidth}{|p{3.2cm}|X|}
-\hline
-\multicolumn{1}{|c|}{\textbf{项目}} & \multicolumn{1}{c|}{\textbf{数值}} \\
-\hline
-成立与创始人 & 1993 年；黄仁勋任创始人兼 CEO 至今 \\
-\hline
-员工 & 42000 余人，分布于 38 个国家和地区 \\
-\hline
-专利 & 全球 9800 余项已授权及在申请 \\
-\hline
-开发者 & 750 万余人加入 NVIDIA 开发者计划 \\
-\hline
-初创生态 & 38000 家企业加入 Inception 加速计划 \\
-\hline
-开源 & 1300 余个开源许可项目 \\
-\hline
-FY2026 营收 & 2159 亿美元，创历史纪录，同比增长 65\% \\
-\hline
-\end{tabularx}
-
-\section{发展沿革：五个转折点}
-
-\begin{enumerate}
-    \item \textbf{1993 年}：公司创立，主营 3D 图形加速芯片。
-    \item \textbf{1999 年}：发明 GPU（GeForce 256），重新定义计算机图形，也埋下通用并行计算的种子。
-    \item \textbf{2006 年}：推出 CUDA，把 GPU 的并行能力开放给科学研究，这是后来所有生态壁垒的起点。
-    \item \textbf{2012 年}：AlexNet 用 NVIDIA GPU 训练，引爆深度学习，公司从图形转向 AI。据黄仁勋自述，某个周五晚上的一封邮件宣布``一切都将转向深度学习''，周一即完成转向。
-    \item \textbf{2018 年以后}：RTX 实时光线追踪（2018）、Omniverse 数字孪生平台（2022）、Blackwell 架构（2024）、Rubin 量产交付（2026）。
-\end{enumerate}
-
-这条时间线说明：NVIDIA 的每一次跃迁都不是靠单一芯片，而是``硬件发明 $\to$ 软件生态 $\to$ 新场景''三段式推进。理解它今天的位置，需要从下往上看它的护城河结构。
-
-\section{产品体系}
-
-\begin{tabularx}{\textwidth}{|p{2.1cm}|p{4.2cm}|X|}
-\hline
-\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{代表产品}} & \multicolumn{1}{c|}{\textbf{用途}} \\
-\hline
-消费游戏 & GeForce RTX 50 系 & 游戏与创作，用户超过 2 亿 \\
-\hline
-专业可视化 & RTX Enterprise（原 Quadro） & CAD、仿真、工作站 \\
-\hline
-数据中心 & H100/H200（Hopper）、B200/GB200、B300/GB300（Blackwell Ultra）、Rubin & AI 训练与推理、高性能计算 \\
-\hline
-网络 & NVLink、NVSwitch、InfiniBand、Spectrum-X & 把成千上万张 GPU 连成一台``巨型 GPU'' \\
-\hline
-边缘与汽车 & Jetson（Orin $\to$ Thor）、DRIVE & 机器人、辅助驾驶 \\
-\hline
-软件平台 & CUDA-X、Omniverse、MONAI、Isaac & 加速库与行业平台 \\
-\hline
-\end{tabularx}
-
-FY2026 收入结构中，数据中心贡献约 90\%（1937 亿美元，同比增长 68\%），游戏 160 亿美元、专业可视化 32 亿美元、汽车与机器人 23 亿美元。它早已不是一家只卖显卡的公司。
-
-上面是按财报口径的划分。若按\textbf{客户与产品家族}来记，可以压缩成``四块硬件加一层软件底座''：
-
-\begin{tabularx}{\textwidth}{|p{2.2cm}|p{4.5cm}|X|}
-\hline
-\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{关键产品家族}} & \multicolumn{1}{c|}{\textbf{典型型号与技术}} \\
-\hline
-数据中心与网络 & GPU、CPU、网卡与 DPU、整机系统 & B200/GB200、B300/GB300（Blackwell Ultra）、Rubin；Grace/Vera CPU；NVLink、Spectrum-X、BlueField；DGX、HGX、MGX、NVL72 \\
-\hline
-游戏与创作 & GeForce 消费显卡、云游戏 & RTX 50 系（5090/5080/5070 Ti/5070/5060）；DLSS 4.5、Reflex、Studio、GeForce NOW \\
-\hline
-专业可视化 & 工作站与服务器显卡 & RTX PRO 6000（96\,GB ECC）；原 Quadro；CAD、仿真、Omniverse 数字孪生 \\
-\hline
-汽车与边缘 & 车载平台、嵌入式 AI & DRIVE Thor、Jetson Orin/Thor、Isaac 机器人框架、Halos 安全体系 \\
-\hline
-软件底座 & 加速库、框架与平台 & CUDA、CUDA-X、TensorRT、NCCL、NIM、AI Enterprise、Omniverse \\
-\hline
-\end{tabularx}
-
-理解这张表，抓住三条主线即可，不必逐型号死记：
-
-\begin{enumerate}
-    \item \textbf{架构一年一代}：Hopper（2022）$\to$ Blackwell（2024）$\to$ Blackwell Ultra（2025）$\to$ Rubin（2026）$\to$ Rubin Ultra（2027）$\to$ Feynman（2028）。记住年份，型号自然对得上。
-    \item \textbf{同一架构跨板块复用}：Blackwell 既是数据中心 B200 的底子，也是游戏卡 RTX 5090 与工作站卡 RTX PRO 6000 的底子，只是显存、带宽、ECC 与 NVLink 按客户档位裁剪。
-    \item \textbf{硬件是入口，软件是壁垒}：4090 这类游戏卡能跑大模型，靠的是 CUDA 加 TensorRT-LLM/vLLM 这条共用的软件链；竞品能追平硬件规格，却追不上二十年积累的软件生态。
-\end{enumerate}
-
-数据来源：NVIDIA 官网数据中心产品页与 GeForce RTX 50 系列页、GTC 2026 架构路线图（Rubin/Feynman）、FY2026 财报分市场数据。产品线按 2026 年 11 月官网口径整理，新型号上市节奏较快，具体规格以下单时官方文档为准。
-
-\section{护城河：为什么难被替代}
-
-芯片只是地基，CUDA 才是城墙。归纳起来有四点：
-
-\begin{enumerate}
-    \item \textbf{CUDA 生态}：从 2006 年至今积累二十年，cuDNN、cuBLAS、TensorRT、NCCL 等库把硬件创新在 6--12 个月内传导到 PyTorch、Hugging Face、vLLM 全生态。竞品的硬件规格可以追平，软件传导链却需要十年。
-    \item \textbf{互连与网络}：2019 年以 69 亿美元收购 Mellanox 是关键一步。NVLink 4.0 的 GPU 间双向带宽达 900\,GB/s，约为 PCIe 5.0 的 7 倍；多卡能否跑出线性算力，取决于网络而非单卡。
-    \item \textbf{软硬协同}：Tensor Core 支持 FP8/FP4 时，CUDA 库同步适配；竞品只能事后逆向。
-    \item \textbf{锁定效应}：主流框架均为 CUDA 优先，超过 75\% 的财富 500 强企业在使用，切换成本等于重训团队加重写代码。
-\end{enumerate}
-
-\section{2026 年现状与技术路线}
-
-财务方面，FY2026 全年营收 2159 亿美元、净利润 1201 亿美元、毛利率 71\%；第四季度单季数据中心网络收入同比增长 263\%。市值在 2026 年内于约 3.6--5 万亿美元区间波动，11 月 27 日收盘约 3.63 万亿美元，较年初回落约两成。
-
-架构节奏（GTC 2026 确认）：Blackwell（2024）$\to$ Blackwell Ultra（2025）$\to$ \textbf{Rubin（2026）} $\to$ Rubin Ultra（2027）$\to$ Feynman（2028），基本一年一代。Rubin 平台采用台积电 3\,nm 双 die 设计，配备 288\,GB HBM4，单卡带宽约 22\,TB/s，NVFP4 推理算力约 50 PFLOPS，搭配 Vera CPU（88 核 Olympus）与第六代 NVLink；NVL72 机柜级方案功耗约 130\,kW 起，必须使用液冷。战略上公司已延伸到股权投资与基础设施（如支持 CoreWeave），从卖芯片走向参与建设 AI 工厂。
-
-\section{与本机推理选型的关系}
-
-上述背景解释了本书前面若干判断的来源：
-
-\begin{enumerate}
-    \item \textbf{消费卡为何能跑大模型}：CUDA 加 TensorRT-LLM/vLLM 这条软件链，是 4090 这类游戏卡能承担 70B 推理的根本原因，硬件之外是生态在发力。
-    \item \textbf{4090 为何没有 NVLink、双卡只能数据并行}：NVLink 是数据中心卡的护城河，被刻意留在 H100/B200 一级；GeForce 的 P2P 默认禁用，这正是本机默认数据并行的技术背景。
-    \item \textbf{48\,GB 改装卡为何有风险}：它不在 NVIDIA 官方产品线内，官方质保与驱动验证路径都不覆盖；验机章节中的设备 ID 与 SM 数检查，本质上是在弥补脱离官方体系的信息缺口。
-\end{enumerate}
+NVIDIA 的公司层面介绍（发展沿革、产品体系、护城河、2026 年技术路线，以及与 AMD、Intel 的对照）已移至《公司相关/芯片三巨头.tex》，本书只保留显卡产品本身。
 
 \section{GeForce系列（游戏显卡）}
 
@@ -444,67 +331,80 @@ FY2026 收入结构中，数据中心贡献约 90\%（1937 亿美元，同比增
 
 \chapter{AMD}
 
+AMD 的公司沿革、EPYC/Instinct 产品体系与三家对照见《公司相关/芯片三巨头.tex》，本节只讲显卡。
+
 \section{Radeon系列（游戏显卡）}
 
 \begin{table}[H]
     \centering
-    \begin{tabular}{|p{2cm}|p{3cm}|p{5cm}|p{3cm}|}
+    \begin{tabular}{|p{2.3cm}|p{2.6cm}|p{4.5cm}|p{3cm}|}
         \hline
         \textbf{系列} & \textbf{定位} & \textbf{主要特点} & \textbf{代表产品} \\
         \hline
-        RX 7000系列 & 最新旗舰 & RDNA 3架构，FSR 3 & RX 7900 XTX \\
+        RX 9000系列 & 当前旗舰（2025 起） & RDNA 4 架构，第二代 AI 加速器，第三代光追，FSR 4 & RX 9070 XT、RX 9070、RX 9060 XT \\
         \hline
-        RX 6000系列 & 上一代旗舰 & RDNA 2架构，光追 & RX 6950 XT \\
+        RX 7000系列 & 上一代旗舰 & RDNA 3 架构，Chiplet 设计，FSR 3 & RX 7900 XTX \\
         \hline
-        RX 5000系列 & 主流系列 & RDNA架构，性价比高 & RX 5700 XT \\
+        RX 6000系列 & 更早一代 & RDNA 2 架构，首次支持硬件光追 & RX 6950 XT \\
         \hline
-        RX 500系列 & 入门系列 & Polaris架构，价格便宜 & RX 580 \\
+        RX 5000系列 & 主流老款 & RDNA 架构，性价比 & RX 5700 XT \\
         \hline
     \end{tabular}
-    \caption{AMD Radeon系列}
+    \caption{AMD Radeon 系列（2026 年在售口径）}
     \label{tab:amd_radeon}
 \end{table}
+
+旗舰 RX 9070 XT 的官方规格（2026 年 11 月）：16\,GB GDDR6、256-bit、640\,GB/s，FP32 约 48.7 TFLOPS，FP8 矩阵约 389 TFLOPS（稀疏 779），峰值功耗 304\,W，建议电源 750\,W。它定位 4K 游戏，与 RX 7900 GRE 相比在 30 余款游戏中平均快约 42\%。中端的 RX 9070 GRE 与 RX 9060 XT（16\,GB）也已上市。
+
+\section{Radeon AI PRO：32\,GB 的大显存路线}
+
+2026 年值得单独一提的是 \textbf{Radeon AI PRO R9700}：32\,GB 显存、面向 AI 开发与工作站，支持多卡扩展。它是 AMD 把 RDNA 的大显存版本推向本地推理的尝试，显存容量正好卡在 32\,GB 这一档——能装下 30B Q4 与部分 70B 低比特量化，但受限于 RDNA 架构的带宽与软件生态，并不对标 48\,GB 改装 4090 的单流速度。国内电商全新价格约 1.1--1.9 万元，波动较大。
 
 \section{AMD技术}
 
 \begin{enumerate}
     \item \textbf{FSR（FidelityFX Super Resolution）}：
     \begin{itemize}[leftmargin=2em]
-        \item 开源超分辨率技术
-        \item 提升游戏帧率
-        \item 支持所有显卡（包括NVIDIA）
+        \item 开源超分辨率技术，已发展到 FSR 4
+        \item 提升游戏帧率，配合 HYPR-RX 可同时开启超分、帧生成与降延迟
+        \item 支持范围广（包括部分 NVIDIA 显卡），但 FSR 4 主要面向 RDNA 4
     \end{itemize}
     
-    \item \textbf{RDNA架构}：
+    \item \textbf{RDNA 架构}：
     \begin{itemize}[leftmargin=2em]
-        \item AMD的游戏显卡架构
-        \item RDNA 3采用Chiplet设计
-        \item 能效比不断提升
+        \item AMD 的游戏显卡架构，RDNA 3 采用 Chiplet 设计
+        \item RDNA 4（2025）强化第二代 AI 加速器与第三代光追
+        \item 能效比持续提升，但高端光追与生态仍落后于 NVIDIA 同档
     \end{itemize}
     
-    \item \textbf{OpenCL}：
+    \item \textbf{ROCm 与 OpenCL}：
     \begin{itemize}[leftmargin=2em]
-        \item 开放计算语言
-        \item 支持GPU通用计算
-        \item 跨平台支持
+        \item ROCm 是 AMD 的开放 GPU 计算平台，对标 CUDA；PyTorch、vLLM 等已支持
+        \item OpenCL 为跨平台开放计算语言
+        \item 对大模型推理而言，软件成熟度仍不如 CUDA 链完整
     \end{itemize}
 \end{enumerate}
 
 \chapter{Intel}
 
+Intel 的公司战略、Xeon 与制程路线见《公司相关/芯片三巨头.tex》，本节只讲显卡。
+
 \section{Arc系列}
 
 \begin{enumerate}
-    \item \textbf{定位}：Intel重返独立显卡市场的产品
-    \item \textbf{架构}：Xe HPG架构
-    \item \textbf{特点}：
+    \item \textbf{定位}：Intel 重返独立显卡市场的产品，主打 1080p--1440p 游戏与视频编解码。
+    \item \textbf{架构演进}：第一代 A 系列为 Xe HPG（如 Arc A770/A750）；2024 年底起的 B 系列为 \textbf{Xe2} 架构，每核性能与光追单元均有提升。
+    \item \textbf{当前在售（2026 年）}：
     \begin{itemize}[leftmargin=2em]
-        \item 支持光线追踪
-        \item 支持XeSS超分辨率
-        \item 与Intel CPU协同优化
+        \item Arc B580：20 个 Xe 核、12\,GB GDDR6、192-bit、456\,GB/s，峰值 233 TOPS（INT8），功耗 190\,W，定位 1440p
+        \item Arc B570：18 个 Xe 核、10\,GB GDDR6、160-bit、380\,GB/s，峰值 203 TOPS，功耗 150\,W
+        \item Arc G3：与第三代酷睿 Ultra 同源架构，面向 Windows 掌机优化
     \end{itemize}
-    \item \textbf{代表产品}：Arc A770、Arc A750
+    \item \textbf{技术特点}：XeSS 2 超分与帧生成（2026 年驱动已把 XeSS 3 多帧生成扩展到 B 系列）、XeLL 低延迟、双媒体引擎与 AV1 硬编解码、XMX AI 引擎。
+    \item \textbf{软件}：oneAPI、OpenVINO 与 PyTorch 扩展（IPEX）；驱动成熟度较早期已明显改善。
 \end{enumerate}
+
+需要提醒：Arc 独显的显存多在 8--12\,GB，定位是游戏与转码，\textbf{不适合作为大模型推理主力}——12\,GB 只能跑 7B/8B 量化，跑不动本书设定的 70B Q4 目标。
 
 \part{选购与安装}
 

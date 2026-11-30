@@ -1,0 +1,259 @@
+% 芯片三巨头：NVIDIA、AMD 与 Intel
+% 归属：wfbook / 公司相关
+% 说明：三家公司层面的概况、产品体系、护城河与竞争对照。
+%       显卡产品细节见《硬件/GPU/GPU.tex》，集群选型见《HPC/集群部署方案/集群部署方案.tex》。
+% 事实核校：2026-11-30
+
+\documentclass[12pt,UTF8,openany]{ctexbook}
+
+\usepackage[a4paper]{geometry}
+\geometry{left=25mm,right=20mm,top=25mm,bottom=25mm}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.3em plus 0.1em minus 0.05em}
+\renewcommand{\arraystretch}{1.25}
+
+\title{芯片三巨头：NVIDIA、AMD 与 Intel}
+\author{wfbook}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{前言}
+
+这三家公司决定了今天绝大多数算力设备的形态：NVIDIA 定义了 AI 加速卡与 CUDA 生态，AMD 在 CPU 与开放 GPU 生态上双线推进，Intel 则守着 x86 与自有制造。把它们放在一起看，能回答一个实际问题——\textbf{为什么同一张显卡能跑大模型，为什么有的卡贵十倍，为什么集群选型绕不开这几家}。
+
+本书只讲\textbf{公司层面}的内容：发展沿革、产品体系、护城河、财务与技术路线，以及三家对照。显卡产品细节（架构、接口、显存、验机）见《硬件/GPU/GPU.tex》，家庭与机房的集群方案见《HPC/集群部署方案/集群部署方案.tex》。
+
+理解这三家，抓住一条主线即可：\textbf{硬件决定能不能跑，软件决定好不好用，互连决定能不能规模化}。NVIDIA 三样都强，AMD 强在硬件与开放软件、互连在追，Intel 强在 CPU 与制造、AI 加速器声量较弱。
+
+\chapter{NVIDIA}
+
+\section{公司概况}
+
+NVIDIA（英伟达）1993 年 4 月由黄仁勋（Jensen Huang）、Chris Malachowsky 与 Curtis Priem 三人创立，最初目标是``把 3D 图形带进游戏和多媒体市场''。三十余年间，公司的自我定位已从``加速计算先驱''升级为\textbf{全栈 AI 基础设施公司}，口号是为全球``AI 工厂''提供动力。
+
+官方《NVIDIA in Brief》2026 版给出的关键数字如下。
+
+\begin{tabularx}{\textwidth}{|p{3.2cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{项目}} & \multicolumn{1}{c|}{\textbf{数值}} \\
+\hline
+成立与创始人 & 1993 年；黄仁勋任创始人兼 CEO 至今 \\
+\hline
+员工 & 42000 余人，分布于 38 个国家和地区 \\
+\hline
+专利 & 全球 9800 余项已授权及在申请 \\
+\hline
+开发者 & 750 万余人加入 NVIDIA 开发者计划 \\
+\hline
+初创生态 & 38000 家企业加入 Inception 加速计划 \\
+\hline
+开源 & 1300 余个开源许可项目 \\
+\hline
+FY2026 营收 & 2159 亿美元，创历史纪录，同比增长 65\% \\
+\hline
+\end{tabularx}
+
+\section{发展沿革：五个转折点}
+
+\begin{enumerate}
+    \item \textbf{1993 年}：公司创立，主营 3D 图形加速芯片。
+    \item \textbf{1999 年}：发明 GPU（GeForce 256），重新定义计算机图形，也埋下通用并行计算的种子。
+    \item \textbf{2006 年}：推出 CUDA，把 GPU 的并行能力开放给科学研究，这是后来所有生态壁垒的起点。
+    \item \textbf{2012 年}：AlexNet 用 NVIDIA GPU 训练，引爆深度学习，公司从图形转向 AI。据黄仁勋自述，某个周五晚上的一封邮件宣布``一切都将转向深度学习''，周一即完成转向。
+    \item \textbf{2018 年以后}：RTX 实时光线追踪（2018）、Omniverse 数字孪生平台（2022）、Blackwell 架构（2024）、Rubin 量产交付（2026）。
+\end{enumerate}
+
+这条时间线说明：NVIDIA 的每一次跃迁都不是靠单一芯片，而是``硬件发明 $\to$ 软件生态 $\to$ 新场景''三段式推进。
+
+\section{产品体系}
+
+\begin{tabularx}{\textwidth}{|p{2.1cm}|p{4.2cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{代表产品}} & \multicolumn{1}{c|}{\textbf{用途}} \\
+\hline
+消费游戏 & GeForce RTX 50 系 & 游戏与创作，用户超过 2 亿 \\
+\hline
+专业可视化 & RTX Enterprise（原 Quadro）、RTX PRO & CAD、仿真、工作站 \\
+\hline
+数据中心 & H100/H200（Hopper）、B200/GB200、B300/GB300（Blackwell Ultra）、Rubin & AI 训练与推理、高性能计算 \\
+\hline
+网络 & NVLink、NVSwitch、InfiniBand、Spectrum-X & 把成千上万张 GPU 连成一台``巨型 GPU'' \\
+\hline
+边缘与汽车 & Jetson（Orin $\to$ Thor）、DRIVE & 机器人、辅助驾驶 \\
+\hline
+软件平台 & CUDA-X、Omniverse、MONAI、Isaac & 加速库与行业平台 \\
+\hline
+\end{tabularx}
+
+FY2026 收入结构中，数据中心贡献约 90\%（1937 亿美元，同比增长 68\%），游戏 160 亿美元、专业可视化 32 亿美元、汽车与机器人 23 亿美元。它早已不是一家只卖显卡的公司。
+
+若按\textbf{客户与产品家族}来记，可以压缩成``四块硬件加一层软件底座''：
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|p{4.5cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{关键产品家族}} & \multicolumn{1}{c|}{\textbf{典型型号与技术}} \\
+\hline
+数据中心与网络 & GPU、CPU、网卡与 DPU、整机系统 & B200/GB200、B300/GB300（Blackwell Ultra）、Rubin；Grace/Vera CPU；NVLink、Spectrum-X、BlueField；DGX、HGX、MGX、NVL72 \\
+\hline
+游戏与创作 & GeForce 消费显卡、云游戏 & RTX 50 系（5090/5080/5070 Ti/5070/5060）；DLSS 4.5、Reflex、Studio、GeForce NOW \\
+\hline
+专业可视化 & 工作站与服务器显卡 & RTX PRO 6000（96\,GB ECC）；原 Quadro；CAD、仿真、Omniverse 数字孪生 \\
+\hline
+汽车与边缘 & 车载平台、嵌入式 AI & DRIVE Thor、Jetson Orin/Thor、Isaac 机器人框架、Halos 安全体系 \\
+\hline
+软件底座 & 加速库、框架与平台 & CUDA、CUDA-X、TensorRT、NCCL、NIM、AI Enterprise、Omniverse \\
+\hline
+\end{tabularx}
+
+理解这张表，抓住三条主线即可，不必逐型号死记：
+
+\begin{enumerate}
+    \item \textbf{架构一年一代}：Hopper（2022）$\to$ Blackwell（2024）$\to$ Blackwell Ultra（2025）$\to$ Rubin（2026）$\to$ Rubin Ultra（2027）$\to$ Feynman（2028）。记住年份，型号自然对得上。
+    \item \textbf{同一架构跨板块复用}：Blackwell 既是数据中心 B200 的底子，也是游戏卡 RTX 5090 与工作站卡 RTX PRO 6000 的底子，只是显存、带宽、ECC 与 NVLink 按客户档位裁剪。
+    \item \textbf{硬件是入口，软件是壁垒}：4090 这类游戏卡能跑大模型，靠的是 CUDA 加 TensorRT-LLM/vLLM 这条共用的软件链；竞品能追平硬件规格，却追不上二十年积累的软件生态。
+\end{enumerate}
+
+\section{护城河：为什么难被替代}
+
+芯片只是地基，CUDA 才是城墙。归纳起来有四点：
+
+\begin{enumerate}
+    \item \textbf{CUDA 生态}：从 2006 年至今积累二十年，cuDNN、cuBLAS、TensorRT、NCCL 等库把硬件创新在 6--12 个月内传导到 PyTorch、Hugging Face、vLLM 全生态。竞品的硬件规格可以追平，软件传导链却需要十年。
+    \item \textbf{互连与网络}：2019 年以 69 亿美元收购 Mellanox 是关键一步。NVLink 4.0 的 GPU 间双向带宽达 900\,GB/s，约为 PCIe 5.0 的 7 倍；多卡能否跑出线性算力，取决于网络而非单卡。
+    \item \textbf{软硬协同}：Tensor Core 支持 FP8/FP4 时，CUDA 库同步适配；竞品只能事后逆向。
+    \item \textbf{锁定效应}：主流框架均为 CUDA 优先，超过 75\% 的财富 500 强企业在使用，切换成本等于重训团队加重写代码。
+\end{enumerate}
+
+\section{2026 年现状与技术路线}
+
+财务方面，FY2026 全年营收 2159 亿美元、净利润 1201 亿美元、毛利率 71\%；第四季度单季数据中心网络收入同比增长 263\%。市值在 2026 年内于约 3.6--5 万亿美元区间波动，11 月 27 日收盘约 3.63 万亿美元，较年初回落约两成。
+
+架构节奏（GTC 2026 确认）：Blackwell（2024）$\to$ Blackwell Ultra（2025）$\to$ \textbf{Rubin（2026）} $\to$ Rubin Ultra（2027）$\to$ Feynman（2028），基本一年一代。Rubin 平台采用台积电 3\,nm 双 die 设计，配备 288\,GB HBM4，单卡带宽约 22\,TB/s，NVFP4 推理算力约 50 PFLOPS，搭配 Vera CPU（88 核 Olympus）与第六代 NVLink；NVL72 机柜级方案功耗约 130\,kW 起，必须使用液冷。战略上公司已延伸到股权投资与基础设施（如支持 CoreWeave），从卖芯片走向参与建设 AI 工厂。
+
+数据来源：NVIDIA 官网数据中心产品页与 GeForce RTX 50 系列页、GTC 2026 架构路线图、FY2026 财报分市场数据。产品线按 2026 年 11 月官网口径整理，新型号上市节奏较快，具体规格以下单时官方文档为准。
+
+\chapter{AMD}
+
+\section{公司概况与沿革}
+
+AMD 成立于 1969 年，长期以 x86 CPU 与 Radeon 显卡两条线为人所知。董事长兼 CEO 为苏姿丰（Lisa Su）。与 NVIDIA 不同，AMD 既做 CPU 又做 GPU，还通过收购 FPGA 厂商 Xilinx 把业务延伸到自适应计算——这使它在"通用计算 + AI 加速 + 可编程逻辑"三方面都有产品。
+
+公司发展的几个关键节点：
+
+\begin{enumerate}
+    \item \textbf{CPU 追赶期}：从 Athlon 到 Zen 架构，逐步在 x86 市场重新取得竞争力；Zen 之后形成每年迭代的节奏。
+    \item \textbf{GPU 与半导体IP}：收购 Xilinx 后获得 FPGA 与自适应 SoC，形成 Versal、Kria 等产品线，覆盖通信、航空航天、工业与机器人。
+    \item \textbf{AI 加速期}：Instinct 系列从 MI300 走到 MI400/MI450，配合 EPYC 主机 CPU 与 Helios 机柜，进入前沿大模型训练与推理市场。
+\end{enumerate}
+
+\section{产品体系}
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|p{4.3cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{关键产品家族}} & \multicolumn{1}{c|}{\textbf{典型型号与定位}} \\
+\hline
+数据中心 CPU & EPYC 服务器处理器 & 第 6 代 EPYC 9006 系列（Zen 6 / ``Venice''），面向智能体 AI、通用服务器与 HPC 主机节点 \\
+\hline
+AI 加速器 & Instinct GPU & MI350/MI450 系列；MI455X（432\,GB HBM4，前沿训练推理）、MI430X（FP64 科学计算）、MI350P（风冷，存量机房升级） \\
+\hline
+机柜与网络 & Helios、Pensando & Helios 机柜集成 72 张 MI455X 与 18 颗 EPYC；Pensando DPU 与网卡负责前端、纵向与横向扩展 \\
+\hline
+PC 与游戏 & Ryzen、Radeon、Ryzen AI & Ryzen 移动与桌面处理器、Radeon RX 9000 显卡、Ryzen AI 400 系列（60 TOPS NPU） \\
+\hline
+自适应与嵌入式 & FPGA、Versal、Kria、嵌入式 & Xilinx 血统的可编程逻辑；Kria 机器人模块、Versal 自适应 SoC、汽车与工业嵌入式 \\
+\hline
+软件底座 & ROCm、ROCm.ai & 开放 GPU 计算平台；PyTorch、Hugging Face、vLLM、SGLang 已在 MI455X 上启用 \\
+\hline
+\end{tabularx}
+
+财务结构（2026 年第三季度）：单季营收 134 亿美元，同比增长 45\%；其中数据中心 85 亿美元、同比增长 97\%，客户端与游戏 37 亿美元，嵌入式 11 亿美元。数据中心已占公司营收约六成，是增长主引擎。
+
+\section{护城河与 2026 路线}
+
+AMD 的竞争力来自三点：\textbf{Zen CPU 的每核性能与线程密度}、\textbf{Instinct 的大容量 HBM 与开放 ROCm 软件栈}、以及\textbf{Xilinx 带来的 FPGA 与自适应能力}。与 NVIDIA 相比，硬件规格可以贴近，差距主要在软件生态的成熟度与网络互连的完整度——这也是 ROCm.ai 要用 AI 辅助编程去加快软件适配的原因。
+
+路线图（Advancing AI 2026 与 CES 2026 公布）：
+
+\begin{enumerate}
+    \item \textbf{Instinct}：MI400 系列（MI455X/MI430X/MI440X/MI350P）为主力；MI500 系列计划 2027 年推出，采用 CDNA 6、2\,nm 工艺与 HBM4E；MI600 系列计划 2028 年。
+    \item \textbf{EPYC}：Zen 7 架构的下一代 EPYC 计划 2028 年；Zen 8（``Ravenna''）计划 2030 年。
+    \item \textbf{机柜}：Helios 500（MI500 + EPYC ``Verano''）与 Helios 600（MI600 + EPYC ``Ferrara''）接续现有 Helios。
+\end{enumerate}
+
+数据来源：AMD 2026 年第三季度财报、Advancing AI 2026 与 CES 2026 官方新闻稿、AMD 官网产品页。路线图为厂商计划，实际上市时间可能调整。
+
+\chapter{Intel}
+
+\section{公司概况与沿革}
+
+Intel 成立于 1968 年，是 x86 架构的主要定义者，长期同时承担芯片设计与晶圆制造（IDM）。CEO 为陈立武（Lip-Bu Tan）。近年的战略重心是两条：一条是守住 PC 与服务器 CPU，另一条是把自有先进制程（Intel 18A、14A）重新做成有竞争力的代工业务。
+
+公司把自己当前的布局拆成四个生态：个人 PC、边缘智能体与物理 AI、数据中心，以及面向智能体的新兴算力中心。CPU 在智能体工作负载中的角色被重新强调——任务拆解、工具调用、上下文管理都落在通用 CPU 上，这让 CPU 与 GPU 的配比重新回到接近 $1:1$ 的讨论区间。
+
+\section{产品体系}
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|p{4.3cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{关键产品家族}} & \multicolumn{1}{c|}{\textbf{典型型号与定位}} \\
+\hline
+服务器 CPU & Xeon 6 / 6+ & 首先采用 Intel 18A 的数据中心 CPU；最高 288 个能效核、12 通道 DDR5、96 条 PCIe 5.0/CXL，面向云原生与智能体 AI \\
+\hline
+服务器 CPU（下一代） & Diamond Rapids、Coral Rapids & 前者 16 通道内存，后者重新引入多线程；另与 NVIDIA 合作定制集成 NVLink 的 Xeon 作为 AI 主机节点 \\
+\hline
+PC 与客户端 & Core Ultra 3、Core 3、Nova Lake & 18A 制程的第三代酷睿 Ultra，集成 CPU/GPU/NPU；Nova Lake 计划 2026 年末推出 \\
+\hline
+显卡 & Arc B 系列、Arc G3 & B580/B570（Xe2 架构，1440p 游戏）；Arc G3 针对 Windows 掌机场景优化 \\
+\hline
+软件 & oneAPI、OpenVINO、IPEX & 跨架构编程与推理优化；PyTorch 扩展、OpenVINO 推理工具链 \\
+\hline
+制造与封装 & Intel 18A、14A、EMIB & RibbonFET 全环绕栅极与 PowerVia 背面供电；18A 已量产并提供代工，14A 在研 \\
+\hline
+\end{tabularx}
+
+\section{护城河与 2026 现状}
+
+Intel 的护城河是\textbf{x86 生态的存量}与\textbf{自有晶圆制造与先进封装}。前者让它在通用服务器与企业 PC 上仍有庞大客户基础，后者在美国本土先进制程上有战略意义。弱点同样明确：独立 AI 加速器（Gaudi 系列）声量已明显弱于前三家，当前更务实的方向是做 AI 主机 CPU、定制芯片与代工，而不是在训练卡上正面竞争。
+
+制造进展：Intel 18A 已进入量产，首批大规模产品为 Core Ultra 3 与 Xeon 6+；官方称同功耗下芯片密度提升约 30\%、每瓦性能提升约 15\%。18A-P 已向内外客户交付 1.0 PDK，14A 按计划在推进，外部客户的正式供应商决策预计从 2026 年下半年延续到 2027 年上半年；EMIB 与 EMIB-T 先进封装面向 2026 年下半年的量产需求。
+
+数据来源：Intel 2025 年第四季度财报电话会记录、Computex 2026 主题演讲与官方新闻、Intel 官网产品规格页。制程与路线图信息以官方最新公告为准。
+
+\chapter{三家对照与选型启示}
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|X|X|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{维度}} & \multicolumn{1}{c|}{\textbf{NVIDIA}} & \multicolumn{1}{c|}{\textbf{AMD}} & \multicolumn{1}{c|}{\textbf{Intel}} \\
+\hline
+核心优势 & CUDA 生态与网络互连 & 开放软件栈、性价比、EPYC & x86 生态与自有制造 \\
+\hline
+AI 加速卡 & B200/GB300、Rubin & MI350/MI450、MI500（2027） & Gaudi 声量弱，转向定制 Xeon \\
+\hline
+CPU & Grace/Vera（Arm） & EPYC（Zen 6，x86） & Xeon 6+（18A，x86） \\
+\hline
+软件护城河 & CUDA 最完备 & ROCm 开放、持续追赶 & oneAPI / OpenVINO \\
+\hline
+代表场景 & AI 工厂主力 & 超算、云与性价比集群 & 通用服务器、AI 主机节点 \\
+\hline
+\end{tabularx}
+
+对这个项目（家庭推理机 + 机房集群）的实际意义：
+
+\begin{enumerate}
+    \item \textbf{本机}：48\,GB 改装 4090 属于 NVIDIA 消费卡，靠 CUDA 软件链"越界"承担大模型推理；它没有 NVLink、无 ECC，正是消费级与数据中心级的分界线。
+    \item \textbf{机房}：NVIDIA L20/A100 走成熟生态，AMD MI350P 提供风冷、存量机房升级的性价比路线；两者都需要服务器风道与 ECC 支持。
+    \item \textbf{CPU 侧}：本机 Ryzen 5 9600X 属 AMD 客户端线；若将来扩展到机房主机节点，EPYC 与 Xeon 6+ 是两条主线，选择取决于是否已有 x86 存量与是否需要 NVLink 主机节点。
+\end{enumerate}
+
+\end{document}
