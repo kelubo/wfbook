@@ -339,6 +339,34 @@ FY2026 营收 & 2159 亿美元，创历史纪录，同比增长 65\% \\
 
 FY2026 收入结构中，数据中心贡献约 90\%（1937 亿美元，同比增长 68\%），游戏 160 亿美元、专业可视化 32 亿美元、汽车与机器人 23 亿美元。它早已不是一家只卖显卡的公司。
 
+上面是按财报口径的划分。若按\textbf{客户与产品家族}来记，可以压缩成``四块硬件加一层软件底座''：
+
+\begin{tabularx}{\textwidth}{|p{2.2cm}|p{4.5cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{板块}} & \multicolumn{1}{c|}{\textbf{关键产品家族}} & \multicolumn{1}{c|}{\textbf{典型型号与技术}} \\
+\hline
+数据中心与网络 & GPU、CPU、网卡与 DPU、整机系统 & B200/GB200、B300/GB300（Blackwell Ultra）、Rubin；Grace/Vera CPU；NVLink、Spectrum-X、BlueField；DGX、HGX、MGX、NVL72 \\
+\hline
+游戏与创作 & GeForce 消费显卡、云游戏 & RTX 50 系（5090/5080/5070 Ti/5070/5060）；DLSS 4.5、Reflex、Studio、GeForce NOW \\
+\hline
+专业可视化 & 工作站与服务器显卡 & RTX PRO 6000（96\,GB ECC）；原 Quadro；CAD、仿真、Omniverse 数字孪生 \\
+\hline
+汽车与边缘 & 车载平台、嵌入式 AI & DRIVE Thor、Jetson Orin/Thor、Isaac 机器人框架、Halos 安全体系 \\
+\hline
+软件底座 & 加速库、框架与平台 & CUDA、CUDA-X、TensorRT、NCCL、NIM、AI Enterprise、Omniverse \\
+\hline
+\end{tabularx}
+
+理解这张表，抓住三条主线即可，不必逐型号死记：
+
+\begin{enumerate}
+    \item \textbf{架构一年一代}：Hopper（2022）$\to$ Blackwell（2024）$\to$ Blackwell Ultra（2025）$\to$ Rubin（2026）$\to$ Rubin Ultra（2027）$\to$ Feynman（2028）。记住年份，型号自然对得上。
+    \item \textbf{同一架构跨板块复用}：Blackwell 既是数据中心 B200 的底子，也是游戏卡 RTX 5090 与工作站卡 RTX PRO 6000 的底子，只是显存、带宽、ECC 与 NVLink 按客户档位裁剪。
+    \item \textbf{硬件是入口，软件是壁垒}：4090 这类游戏卡能跑大模型，靠的是 CUDA 加 TensorRT-LLM/vLLM 这条共用的软件链；竞品能追平硬件规格，却追不上二十年积累的软件生态。
+\end{enumerate}
+
+数据来源：NVIDIA 官网数据中心产品页与 GeForce RTX 50 系列页、GTC 2026 架构路线图（Rubin/Feynman）、FY2026 财报分市场数据。产品线按 2026 年 11 月官网口径整理，新型号上市节奏较快，具体规格以下单时官方文档为准。
+
 \section{护城河：为什么难被替代}
 
 芯片只是地基，CUDA 才是城墙。归纳起来有四点：
