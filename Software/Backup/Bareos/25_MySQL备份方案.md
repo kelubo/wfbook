@@ -4,13 +4,21 @@
 
 ## 背景：现网的做法
 
-公司现网 `prebackup-mysql-guard.sh` 走的是最传统的路线：
+公司现网走的是「客户端前置脚本导出 + Bareos 把 SQL 文件当普通文件备份」的路线：
 
 ```
-RunScript (Before) → mysqldump 落盘 → Bareos 把 dump 文件当普通文件备份 → RunScript (After) 删除
+Client Run Before Job → prebackup-mysql-guard.sh 导出到 /data/BACKUP → Bareos 文件备份带走 → 下次覆盖
 ```
 
-这条路线本身可用，前提是把 `--single-transaction` 和 binlog 位点记录做对。缺点是每次全量、需要额外磁盘空间、dump 中途失败可能留下半截文件。库变大之后就要换方案。
+脚本不是备份脚本本身，只负责在备份开始前确保数据完整落盘。2026-12-01 调整后的行为：
+
+- 按脚本内 `DATABASES` 清单**逐库**导出 `mysql-db-<库名>.sql`，用 `--databases` 自带建库语句，单文件即可恢复该库；
+- 额外导出 `mysql-grants.sql`（从 `mysql.user` 生成 `SHOW GRANTS` 并执行），恢复后需立即重置账号密码；
+- 先连库取 `SHOW DATABASES` 校验清单里的库真实存在，避免写错库名却不报错；
+- 每份 dump 写临时文件、校验末行 `Dump completed` 后才原子替换，不留半截文件；
+- 任一库或授权导出失败 → 返回非 0 → 本次备份任务直接失败。
+
+这条路线本身可用，缺点仍是每次全量、需要额外磁盘空间、不做 binlog 位点记录。库变大或 RPO 要求提高后，参考下文的升级路线。
 
 ## 方法分类
 
@@ -36,16 +44,16 @@ RunScript (Before) → mysqldump 落盘 → Bareos 把 dump 文件当普通文�
 - **binlog 位点**：8.0.26 起用 `--source-data=2`（旧名 `--master-data=2` 仍兼容但已废弃），以注释形式写入备份文件。没有位点就无法做基于时间点的恢复。
 - **GTID 环境**：`--set-gtid-purged=COMMENTED` 适合跨实例迁移，`ON` 用于新从库初始化。
 - **字符集**：导出和导入都显式 `--default-character-set=utf8mb4`；BLOB 字段加 `--hex-blob`。
-- **密码**：不要明文写在脚本命令行里（`ps` 可见）。改用 `~/.my.cnf`，权限 `chmod 600`，脚本里只写 `--defaults-file=...`。
+- **密码**：不要明文写在脚本命令行里（`ps` 可见）。现网用 `MYSQL_PWD` 环境变量传递，仍是很强的明文，客户端脚本要 `chmod 600`、属主 root；更严格的做法是用 `~/.my.cnf`（权限 600）并在脚本里只写 `--defaults-file=...`。另外 `/opt` 在备份范围内，脚本里的密码会随备份文件一起被保存，备份介质访问必须受控。
 - **验证**：备份成功 ≠ 能恢复。检查 dump 结尾是否有 `Dump completed` 标记，并定期做一次真实还原演练。
 
 ## 接入 Bareos 的四种方式
 
-### 1. RunScript 落盘（现网方案）
+### 1. 前置钩子落盘（现网方案）
 
-`RunScript (RunsWhen=Before, FailJobOnError=Yes)` 调脚本生成 dump 文件，FileSet 把该文件纳入备份，`RunsWhen=After` 清理。优点是简单、恢复就是普通文件还原；缺点是要预留本地磁盘空间，且每次全量。
+`Client Run Before Job` 调脚本生成 dump 文件（`/data/BACKUP/`），FileSet 的 `/data` 覆盖该目录，随文件备份一起带走；下次执行覆盖旧文件。优点是简单、恢复就是普通文件还原；缺点是要预留本地磁盘空间，且每次全量。
 
-如果继续用这条路，建议把 `mysqldump` 换成 `mydumper` 或 MySQL Shell dump，其余不变。
+如果继续用这条路，建议把 `mysqldump` 换成 `mydumper` 或 MySQL Shell dump，其余不变。现网脚本和部署细节见同目录 `配置模板.md` 第 7 节。
 
 ### 2. bpipe 插件直传（免落盘）
 
