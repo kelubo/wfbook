@@ -1642,9 +1642,17 @@ Before changing the configuration above and restarting the daemon, make sure  th
 
 Docker 引擎自身的数据（镜像层、容器可写层、本地命名卷、构建缓存等）默认放在 `/var/lib/docker`。磁盘空间不足或想把这些数据挪到单独挂载的数据盘时，通过 `/etc/docker/daemon.json` 的 `data-root` 指定新目录。以下为远程 Linux 服务器上的操作。
 
-先确认存储后端：`docker info -f '{{.DriverStatus}}'`。若输出含 `io.containerd.snapshotter.v1`，说明使用 containerd image store，其数据目录与 `data-root` 分开，需另行配置；经典 `overlay2` 等驱动才适用下述迁移。
+#### 1. 确认存储后端
 
-查看当前数据目录：
+```bash
+docker info -f '{{.DriverStatus}}'
+```
+
+- 若输出类似 `[[Backing Filesystem extfs] [Supports d_type true] [Using metacopy false] [Native Overlay Diff true] [userxattr false]]`，说明是经典 overlay2 驱动，适用下面的迁移流程。
+- 若输出含 `io.containerd.snapshotter.v1`，则是 containerd image store，其数据目录与 `data-root` 分离，需要单独配置，不适用下述方法。
+- 经典 overlay2 下若 `userxattr false`，表示使用内核命名空间的 `trusted.overlay.*` 扩展属性，必须以 root 执行 rsync（命令带 `sudo`），`-X` 才能把这些属性带过去。
+
+#### 2. 查看当前数据目录
 
 ```bash
 docker info --format '{{.DockerRootDir}}'
@@ -1657,36 +1665,56 @@ docker context ls
 docker --context <名字> info --format '{{.DockerRootDir}}'
 ```
 
-迁移步骤（以迁到 `/data/docker` 为例）：
+#### 3. 停止 Docker 服务
 
-1. 停止 Docker 服务：
+只停 `docker.service` 不够：`docker.socket` 仍在激活，任何对 `/var/run/docker.sock` 的访问都会把 dockerd 重新拉起。必须一条命令同时停两个单元：
 
 ```bash
 sudo systemctl stop docker docker.socket
 ```
 
-2. 建立新目录并复制数据，保留权限与属性（两边末尾的斜杠不能少）：
+验证：
+
+```bash
+systemctl is-active docker docker.socket   # 应均为 inactive
+pgrep -a dockerd || echo "dockerd 已停"
+```
+
+**为什么停服后 `merged/` 里的文件“消失”了**：容器运行时，overlay2 把镜像层（lowerdir）和容器可写层（upperdir，新版为 `diff/`）联合挂载到该层的 `merged/` 目录，在 `merged/` 看到的是挂载视图。停 Docker 时守护进程卸载所有 overlay mount，`merged/` 变回空目录，看起来像文件被删，其实数据仍在 `overlay2/<层ID>/diff/`。停服时还会清掉 `/run/docker`、containerd shim、网络 sandbox、`/var/lib/docker/tmp`、buildkit 临时目录等运行时状态，这些不是业务数据。真正会被删除的情况只有：容器带 `--rm`（`AutoRemove: true`）、执行了 `docker compose down`、或使用 tmpfs 挂载。可提前用 `grep -l '"AutoRemove": *true' /var/lib/docker/containers/*/hostconfig.json` 检查。这也说明最后一次同步必须在 Docker 完全停止之后做——停止过程中源目录持续变化，边停边同步会拿到不一致状态。
+
+#### 4. 同步数据（两种情况）
+
+**情况 A：可以停服务**
+
+停服后直接做一次完整同步：
 
 ```bash
 sudo mkdir -p /data/docker
-sudo rsync -aHAX --numeric-ids --delete --info=progress2 /var/lib/docker/ /data/docker/
+sudo rsync -aHAXP --numeric-ids --delete /var/lib/docker/ /data/docker/
 ```
 
-`-a` 不包含硬链接、ACL 和扩展属性，完整复制 Docker 数据目录必须再加 `-H -A -X`（overlay2 的 opaque/whiteout 语义依赖扩展属性）；`--numeric-ids` 避免两端用户/组名不一致导致属主错乱，`--delete` 删掉源端已不存在的文件。若源、目标在同一文件系统且服务已停止，也可用 `sudo mv /var/lib/docker /data/docker`（更快）。验证成功前请保留旧目录作为回退。
+`-a` 不包含硬链接、ACL 和扩展属性，完整复制 Docker 数据目录必须再加 `-H -A -X`（overlay2 的 opaque/whiteout 语义依赖扩展属性）；`-P` 即 `--partial --progress`，保留断点续传和进度；`--numeric-ids` 避免两端用户/组名不一致导致属主错乱；`--delete` 删掉源端已不存在的文件。若源、目标在同一文件系统且服务已停止，也可用 `sudo mv /var/lib/docker /data/docker`（更快）。验证成功前请保留旧目录作为回退。
 
-若数据量大、不能长时间停服，可先在不中断业务的情况下做 1～2 轮热同步（同样带 `-HAX --numeric-ids --delete`，必要时加 `ionice -c3 -n7 nice -n 10` 降低 IO 影响），把绝大部分数据提前搬过去；最后停服只跑一次增量同步，停机时间就只剩这轮增量加服务重启。热同步不能保证数据一致性，最后的停服同步不能省略。若第一轮热同步用的是 `rsync -aP`（缺 `-H -A -X`），切换前要在停机窗口用 `--ignore-times` 强制重传，或清空目标目录重新同步，否则硬链接与扩展属性可能丢失。
+**情况 B：尽可能减少服务停止时间**
 
-#### 不删除已复制文件、补齐参数再同步
+先在不中断业务的情况下做 1～2 轮热同步，同样带 `-HAX --numeric-ids --delete`（必要时加 `ionice -c3 -n7 nice -n 10` 降低 IO 影响），把绝大部分数据提前搬过去；最后停服只跑一次增量同步，停机时间就只剩这轮增量加服务重启。热同步不能保证数据一致性，最后的停服同步不能省略。
 
-可以保留已复制的文件、不删目录，但不能只在原命令上补 `-HAX` 再跑一遍——那样没用。rsync 默认用“大小 + 修改时间”做快速判断，大小和时间都相同的文件会直接跳过，而跳过的文件不会补 ACL、扩展属性，也不会重建硬链接。必须加 `--ignore-times` 关闭该快速判断，强制所有文件重读重写：
+- 若第一轮热同步用的是 `rsync -aP`（缺 `-H -A -X`），可以不清空目标目录，只需在停服后用 `--ignore-times` 强制重传一次，原地补齐硬链接和属性：
 
-```bash
-sudo rsync -aHAX --numeric-ids --ignore-times --delete --info=progress2 /var/lib/docker/ /data/docker/
-```
+  ```bash
+  sudo rsync -aHAXP --numeric-ids --ignore-times --delete /var/lib/docker/ /data/docker/
+  ```
 
-`--ignore-times` 使 `-H` 能把互为硬链接的文件在目标端重新链起来，`-X -A` 能把属性刷上。代价是重传全部数据，耗时接近第一次全量同步；相比清空目录重做省不了太多时间，好处是不用删目录、不用重建结构。`-P`（`--partial --progress`）可保留用于断点续传，与 `--ignore-times` 不冲突。
+  `--ignore-times` 关闭 rsync 的“大小 + 修改时间”快速判断，强制所有文件重读重写，这样 `-H` 才能把互为硬链接的文件重新链起来，`-X -A` 才能把属性刷上。跳过的文件是不会补属性的。代价是重传全部数据，耗时接近全量；好处是不用删目录、不用重建结构。**这条只在补齐属性时执行一次**，之后不再加 `--ignore-times`。长期加等于每次全量重传，没有意义；只有目标目录被其他工具动过（如 `cp` 未带 `-a`、不支持 xattr 的 tar 恢复）才再用一次修复。
 
-`--delete` 建议保留：第一轮热同步期间源端删除、目标端残留的文件需要清掉。若担心误删，可先加 `-i --dry-run` 查看会删哪些，确认后再正式执行。
+- 常规增量同步（包括最后停服那次、日常热同步、备份）用：
+
+  ```bash
+  sudo rsync -aHAXP --numeric-ids --delete /var/lib/docker/ /data/docker/
+  ```
+
+- `--delete` 建议保留：第一轮热同步期间源端删除、目标端残留的文件需要清掉。担心误删可先加 `-i --dry-run` 查看会删哪些，确认后再正式执行。
+- 若更想要整体进度条而不是逐文件进度，把 `-P` 换成 `--partial --info=progress2`；不必两个都开。
 
 同步后校验是否还有属性差异：
 
@@ -1694,23 +1722,87 @@ sudo rsync -aHAX --numeric-ids --ignore-times --delete --info=progress2 /var/lib
 sudo rsync -aHAX --numeric-ids --delete --dry-run -i /var/lib/docker/ /data/docker/
 ```
 
-无输出即一致；若仍有 `.f..p......` 或 `.f..x......` 这类行，说明权限或 xattr 尚未追平，需继续处理。
+无输出即一致；若仍有 `.f..p......` 或 `.f..x......` 这类行，说明权限或 xattr 尚未追平，需继续处理。若担心内容变化但大小/mtime 未变，可用 `--checksum` 校验，常规同步不需要。
 
-结论：这种做法可行且比删目录重做更安全，但节省的是删目录、重建结构的时间，省不了重传数据的时间。要真正压缩停机时间，仍需提前多轮热同步追数据量，最后一次停服同步只跑增量。
+#### 5. 修改 daemon.json
 
-3. 修改 `/etc/docker/daemon.json`，合并 `data-root` 项（文件已存在时不要覆盖其他键）：
+完整配置示例（已去重镜像地址，只新增 `data-root`）：
 
 ```json
 {
-  "data-root": "/data/docker"
+    "data-root": "/data/docker",
+    "registry-mirrors": [
+        "https://docker.1panel.live",
+        "https://hub.rat.dev/",
+        "https://docker.chenby.cn",
+        "https://docker.m.daocloud.io",
+        "https://docker.1panelproxy.com",
+        "https://docker.hpcloud.cloud",
+        "https://docker.unsee.tech",
+        "http://mirrors.ustc.edu.cn",
+        "http://mirror.azure.cn",
+        "https://dockerpull.org",
+        "https://dockerhub.icu"
+    ]
 }
 ```
 
-4. 启动并验证：
+写入并校验：
+
+```bash
+cp /etc/docker/daemon.json /etc/docker/daemon.json.bak.$(date +%F)
+cat > /etc/docker/daemon.json <<'EOF'
+{
+    "data-root": "/data/docker",
+    "registry-mirrors": [
+        "https://docker.1panel.live",
+        "https://hub.rat.dev/",
+        "https://docker.chenby.cn",
+        "https://docker.m.daocloud.io",
+        "https://docker.1panelproxy.com",
+        "https://docker.hpcloud.cloud",
+        "https://docker.unsee.tech",
+        "http://mirrors.ustc.edu.cn",
+        "http://mirror.azure.cn",
+        "https://dockerpull.org",
+        "https://dockerhub.icu"
+    ]
+}
+EOF
+python3 -m json.tool /etc/docker/daemon.json >/dev/null && echo "JSON OK"
+```
+
+若要在保留原文件其他键的前提下合并并去重：
+
+```bash
+python3 - <<'EOF'
+import json
+p = '/etc/docker/daemon.json'
+d = json.load(open(p))
+seen, out = set(), []
+for u in d.get('registry-mirrors', []):
+    key = u.rstrip('/')
+    if key not in seen:
+        seen.add(key)
+        out.append(u)
+d['registry-mirrors'] = out
+d['data-root'] = '/data/docker'
+json.dump(d, open(p, 'w'), indent=4, ensure_ascii=False)
+EOF
+```
+
+启用了 SELinux 时，启动前还需为新路径打标签：
+
+```bash
+sudo semanage fcontext -a -t container_var_lib_t "/data/docker(/.*)?"
+sudo restorecon -RFv /data/docker
+```
+
+#### 6. 启动并验证
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl start docker
+sudo systemctl start docker docker.socket
 docker info --format '{{.DockerRootDir}}'   # 应输出 /data/docker
 docker ps -a
 docker volume ls
@@ -1718,19 +1810,9 @@ docker volume ls
 
 确认镜像、容器、卷都正常后再删除旧的 `/var/lib/docker`。
 
-注意事项：
+**回滚**：停 Docker → 还原 `daemon.json.bak.*` → `systemctl daemon-reload && systemctl start docker docker.socket`。旧目录一直在，随时可回。
 
-- 该设置只影响 Docker 引擎自身的数据；compose 中的 bind mount（如 `./data:/app/data`）路径不变，无需修改。命名卷（named volume）保存在 `data-root` 下，会随迁移一起搬走。
-- rootless Docker 的配置文件是 `~/.config/docker/daemon.json`，默认数据目录 `~/.local/share/docker`，重启用 `systemctl --user restart docker`。
-- 新目录若位于单独挂载盘，先确认 `/etc/fstab` 能在开机时稳定挂载，否则 Docker 可能无法启动。
-- 启用 SELinux 时需为新路径打标签：
-
-```bash
-sudo semanage fcontext -a -t container_var_lib_t "/data/docker(/.*)?"
-sudo restorecon -RFv /data/docker
-```
-
-- 若 Docker 由 snap 安装或运行在群晖等 NAS 上，路径与配置方式不同（NAS 一般通过套件设置调整），不适用上述方法。
+若 Docker 由 snap 安装或运行在群晖等 NAS 上，路径与配置方式不同（NAS 一般通过套件设置调整），不适用上述方法。
 
 ## Networking 联网
 
