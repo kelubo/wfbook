@@ -1711,7 +1711,7 @@ Bareos系统的使用和监控Web用户界面，不直接支持Bareos系统的�
 ![在这里插入图片描述](https://img-blog.csdn.net/2018100609584011?watermark/2/text/aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L2xhb3RvdTE5NjM=/font/5a6L5L2T/fontsize/400/fill/I0JBQkFCMA==/dissolve/70)
   WebUI支持多Director和多种语言，包括中文。在示例中只有一个Director（localhost-dir），所以默认选择为localhost-dir，如有多个Director，可以通过下拉菜单选择连接的Director。默认语言为英文，如需要使用中文显示，使用语言下拉菜单选择Chinese。
 
-Bareos的中文支持并不完美，其一是它只支持一种中文，所以现在的翻译是简繁体混杂；二是还有部分没翻译或翻译不精确；三是还有部分代码不支持多语言。
+Bareos的中文支持并不完美，其一是它只支持一种中文，所以现在的翻译是简繁体混杂；二是还有部分没翻译或翻译不精确；三是还有部分代码不支持多语言。具体成因与补全翻译、防止升级覆盖的操作见文末《WebUI 中文翻译不完全的排查与修正》。
 
 Bareos系统没有设置默认WebUI管理用户，在使用前必须先设置管理用户。
  使用bconsole添加WebUI管理员账号（profile名字为webui-admin，这是系统为WebUI保留的profile名字）。
@@ -3078,3 +3078,106 @@ If you absolutely must implement a system where you write a different tape each 
 
 - Write a bootstrap file of your backed up data and a bootstrap file  of your catalog backup to a external media like CDROM or USB stick, and  take that with the tape. If this is not possible, try to write those  files to another computer or offsite computer, or send them as email to a friend. If none of that is possible, at least print the bootstrap files and take that offsite with the tape. Having the bootstrap files will  make recovery much easier.
 - It is better not to force Bareos to load a particular tape each day. Instead, let Bareos choose the tape. If you need to know what tape to  mount, you can print a list of recycled and appendable tapes daily, and  select any tape from that list. Bareos may propose a particular tape for use that it considers optimal, but it will accept any valid tape from  the correct pool.
+
+---
+
+## WebUI 中文翻译不完全的排查与修正
+
+官方源安装的 `bareos-webui`，登录页选 Chinese 后仍有大量英文菜单、按钮和提示。这不是安装错误，而是官方包内附带的中文语言包本身未译完。
+
+### 成因
+
+1. **翻译覆盖率不满**：`cn_CN.po` 里大量条目的 `msgstr` 是空的，或标了 `#, fuzzy`。gettext 遇到这两种情况会回退显示英文原文（msgid），于是同一页面中英混排。
+2. **只有一种中文**：官方语言项只有 `cn_CN`（不是 `zh_CN`），社区提交的简繁体混在一起，没有单独的简体/繁体包。
+3. **少量硬编码**：部分界面文字没有包进 `_()` / `translate()`（尤其 JS 里的字符串），补 po 也翻不出来。上游 `localization_update.sh` 只扫 PHP/phtml 加两个 JS 文件。
+4. **版本错配**：WebUI 与语言包版本不一致时，新版新增的 msgid 在旧 po 里不存在，仍显示英文。WebUI 版本必须与 Director 大版本一致。
+
+### 第一步：定位语言文件
+
+不同装法路径不同，用 `find` 确认（包安装后 `.po` 与 `.mo` 通常都在同一目录）：
+
+```bash
+find / -name 'cn_CN.mo' -o -name 'cn_CN.po' 2>/dev/null
+# 常见：/usr/share/bareos-webui/module/Application/language/
+# 或：  /var/www/bareos-webui/module/Application/language/
+```
+
+### 第二步：统计未翻译条目
+
+安装 gettext 工具后查看覆盖率：
+
+```bash
+sudo apt install gettext
+cd <上面找到的 language 目录>
+msgfmt --statistics -o /dev/null cn_CN.po             # 已翻译 / fuzzy / 未翻译条数
+msgattrib --untranslated cn_CN.po | grep -c '^msgid'  # 未翻译条数
+grep -c '^#, fuzzy' cn_CN.po                          # fuzzy 条数
+```
+
+### 第三步：补全翻译
+
+先备份，再编辑 `cn_CN.po`：
+
+```bash
+sudo cp -a cn_CN.po cn_CN.po.orig
+```
+
+- 空的 `msgstr ""` 填入中文；
+- `#, fuzzy` 的行把 `fuzzy` 标记删掉（msgfmt 默认不把 fuzzy 条目编进 mo）。
+
+推荐用 Poedit 打开，按「未翻译条目」筛选，比手工 grep 快。字段格式示例：
+
+```po
+#: module/Application/view/.../index.phtml:12
+msgid "Jobs"
+msgstr "作业"
+```
+
+注意保留 `msgid` 原文不动，只改 `msgstr`；文件编码保持 UTF-8。
+
+### 第四步：编译 .mo 并生效
+
+```bash
+msgfmt -c -o cn_CN.mo cn_CN.po
+sudo systemctl restart php8.1-fpm     # 服务名按实际版本，可用 systemctl list-units '*fpm*' 查
+```
+
+然后清浏览器缓存再登录，语言仍选 Chinese。若用了 OPcache，重启 php-fpm 也会顺带清掉。
+
+### 第五步：防止升级被覆盖（重要）
+
+`cn_CN.mo` 归 `bareos-webui` 包所有，直接改掉，下次 `apt upgrade` 会被官方版本冲掉。用 `dpkg-divert` 接管：
+
+```bash
+# 先让出原路径（原文件被重命名为 .bareos）
+sudo dpkg-divert --add --rename \
+  --divert /usr/share/bareos-webui/module/Application/language/cn_CN.mo.bareos \
+  /usr/share/bareos-webui/module/Application/language/cn_CN.mo
+
+# 再把自编译的版本放到原路径
+sudo cp cn_CN.mo /usr/share/bareos-webui/module/Application/language/cn_CN.mo
+```
+
+以后升级时新版本会写到 `.bareos` 那份，你的文件保留。查看现有 divert：
+
+```bash
+dpkg-divert --list | grep bareos
+```
+
+撤销（恢复官方文件）：
+
+```bash
+sudo dpkg-divert --remove --rename \
+  --divert /usr/share/bareos-webui/module/Application/language/cn_CN.mo.bareos \
+  /usr/share/bareos-webui/module/Application/language/cn_CN.mo
+```
+
+`cn_CN.po` 不影响运行，改完把原文件和自己的版本各留一份即可，无需 divert；如果连 .po 也想保留，对 .po 同样做一次 divert。
+
+### 效果边界
+
+- 菜单、按钮、表头、表单标签这类走 gettext 的文字，补全后可以做到全中文；
+- bconsole 输出的作业日志与状态原文来自 Director，不是 WebUI 翻译范围，仍是英文；
+- 少数未包进 `translate()` 的硬编码文案无法通过改 po 解决。
+
+想从根本上解决，可到官方 POEditor 项目（`poeditor.com/join/project/ELnLNbvQJb`）贡献译文，等下个版本带进来。
