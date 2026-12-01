@@ -106,33 +106,75 @@ On the host system you can run `sudo setsebool container_use_devices=1` to allow
 
 Ollama 通过 Metal API 在 Apple 设备上支持 GPU 加速。
 
-## 多 GPU 并行配置
+## 单模型跨多卡（显存扩容）
 
-如果是多卡还需要配置 GPU 并行，单卡可跳过本步骤。
+只跑一个模型、想让多张卡一起承担时，**通常不需要任何特殊配置**。Ollama 官方 FAQ 对默认行为的描述是：
 
-**强制层分配与负载均衡**
+> When loading a new model, Ollama evaluates the required VRAM for the model against what is currently available. If the model will entirely fit on any single GPU, Ollama will load the model on that GPU. This typically provides the best performance as it reduces the amount of data transferring across the PCI bus during inference. If the model does not fit entirely on one GPU, then it will be spread across all the available GPUs.
 
-- 修改 Ollama 的 systemd 服务配置（路径 `/etc/systemd/system/ollama.service`），添加以下环境变量
+即：**模型能完整装进某一张卡时就只装那张卡**（减少 PCI 总线传输，性能最好）；装不下时才自动摊到所有可见的 GPU 上。
+
+因此"用上两块卡"有两个前提：
+
+1. 让这一个 Ollama 实例同时看见两张卡（`CUDA_VISIBLE_DEVICES` 包含两张卡的编号或 UUID）；
+2. 模型本身足够大，单卡装不下。
+
+### 异构显存的实际能力
+
+以 RTX 4090（24 GB）+ RTX 3060（12 GB）为例，合计约 36 GB 可用显存：
+
+| 模型 | 显存需求（Q4） | 默认行为 |
+| ---- | -------------- | -------- |
+| 32B | 约 19–20 GB | 4090 单卡装得下，只用 4090，3060 闲置 |
+| 32B Q5 / 长上下文 | 约 23–26 GB | 逼近 4090 上限，可考虑强制摊开 |
+| 70B | 约 40 GB | 两卡合计不够，会溢出到内存，速度大幅下降 |
+
+多卡在这里的价值是**显存扩容**——让原本装不下的模型能装下，而不是让单个请求更快。
+
+### 配置
+
+编辑 `/etc/systemd/system/ollama.service`：
 
 ```ini
-[Service] 
-Environment="CUDA_VISIBLE_DEVICES=0,1,2,3,4" 
-Environment="OLLAMA_NUM_GPU=5" # 强制使用 5 张 GPU 分配模型层 根据实际情况修改
-Environment="OLLAMA_SCHED_SPREAD=1" # 启用多卡均衡调度 
-Environment="OLLAMA_KEEP_ALIVE=-1" # 模型常驻显存，避免重复加载
+[Service]
+Environment="CUDA_VISIBLE_DEVICES=0,1"
+Environment="OLLAMA_KEEP_ALIVE=-1"
 ```
 
-- 重启服务生效：
-
 ```bash
-systemctl daemon-reload && systemctl restart ollama
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+ollama run qwen2.5:32b
 ```
 
-- 验证是否生效：
+注意：如果此前按下一节配置过"一卡一模型"的多个实例，需要先停掉它们，否则端口和显卡绑定会冲突。
 
-运行以下命令监控显卡状态，在 ollama 终端运行 ollama 大模型后，进行对话，观察显卡状态：
+### 强制摊开
+
+想让装得下单卡的模型也分摊到多卡时，可加：
+
+```ini
+Environment="OLLAMA_SCHED_SPREAD=1"
+```
+
+`OLLAMA_SCHED_SPREAD` 属于高级覆盖项，最新官方 FAQ 已不再列出，升级后建议实测确认是否仍生效。
+
+**不要使用 `OLLAMA_NUM_GPU`**——它不是有效的环境变量。控制 GPU 层数要通过 Modelfile 的 `PARAMETER num_gpu <层数>` 或 API 请求体中的 `options.num_gpu`，默认值为自动装下全部可容纳的层。
+
+### 性能预期：流水线并行而非张量并行
+
+Ollama 按**层**切分模型，一层只在一张卡上计算，每个 token 都要跨卡传递中间结果。因此：
+
+- 单请求速度基本不会翻倍，主要收益是"能装下"；PCIe 带宽是瓶颈
+- 异构卡（24 GB + 12 GB）可以工作，Ollama 按各卡可用显存决定分配多少层，但小显存卡是短板
+- 追求互不干扰与可预测延迟时，应采用下一节的"一卡一模型"多实例方案
+
+### 验证
 
 ```bash
+ollama ps                                    # PROCESSOR 列查看是否跨卡
+nvidia-smi --query-gpu=index,memory.used --format=csv
+journalctl -u ollama | grep -i gpu           # 日志含每层分配到哪张卡
 watch nvidia-smi
 ```
 
@@ -140,7 +182,7 @@ watch nvidia-smi
 
 ## 不同模型固定到不同显卡（一卡一模型，多实例方案）
 
-上一节的 `OLLAMA_SCHED_SPREAD` 解决的是**把一个大模型摊到多张卡**上，属于"模型并行"。如果需求是**同时运行两个不同的模型，各自独占一张卡、互不抢占显存**（例如 4090 跑 32B 对话模型、3060 跑 7B 小模型），则不能用这个办法。
+上一节解决的是**把一个大模型摊到多张卡**上，属于显存扩容。如果需求是**同时运行两个不同的模型，各自独占一张卡、互不抢占显存**（例如 4090 跑 32B 对话模型、3060 跑 7B 小模型），则不能用这个办法。
 
 需要明确一个前提：**Ollama 没有"按模型名指定显卡"的开关**。模型放到哪张卡由调度器决定，`CUDA_VISIBLE_DEVICES` 只能限制**整个进程**能看见哪些卡。因此唯一可靠的做法是：**启动多个 `ollama serve` 实例，每个实例只绑定一张卡、监听不同端口，再按模型选择端口调用。**
 
