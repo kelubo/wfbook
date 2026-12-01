@@ -1810,7 +1810,59 @@ docker volume ls
 
 确认镜像、容器、卷都正常后再删除旧的 `/var/lib/docker`。
 
-**回滚**：停 Docker → 还原 `daemon.json.bak.*` → `systemctl daemon-reload && systemctl start docker docker.socket`。旧目录一直在，随时可回。
+#### 7. 回滚
+
+适用于切换后容器起不来、数据异常，且旧目录 `/var/lib/docker` 尚未删除的情况。`/data/docker` 先保留不动，便于排查。
+
+1. 停服：
+
+```bash
+sudo systemctl stop docker docker.socket
+```
+
+2. 还原配置。先查出备份文件的实际名字：
+
+```bash
+ls -l /etc/docker/daemon.json.bak.*
+```
+
+把当前配置留底，再还原指定日期的备份：
+
+```bash
+sudo cp /etc/docker/daemon.json /etc/docker/daemon.json.failed.$(date +%F-%H%M)
+sudo cp /etc/docker/daemon.json.bak.2026-12-01 /etc/docker/daemon.json
+python3 -m json.tool /etc/docker/daemon.json >/dev/null && echo "JSON OK"
+```
+
+若当时没建备份文件（例如用 Python 脚本原地合并），则手工移除 `data-root`：
+
+```bash
+python3 - <<'EOF'
+import json
+p = '/etc/docker/daemon.json'
+d = json.load(open(p))
+d.pop('data-root', None)
+json.dump(d, open(p, 'w'), indent=4, ensure_ascii=False)
+EOF
+```
+
+3. 启动并验证：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl start docker docker.socket
+docker info --format '{{.DockerRootDir}}'   # 应回到 /var/lib/docker
+docker ps -a
+docker volume ls
+```
+
+4. 确认两个目录都还在，再决定后续处理：
+
+```bash
+du -sh /var/lib/docker /data/docker
+```
+
+若旧目录 `/var/lib/docker` 已经删除，上述回滚路径失效，只能从备份恢复数据。只要旧目录还在，回滚就是把 daemon 指回去，随时可回。
 
 若 Docker 由 snap 安装或运行在群晖等 NAS 上，路径与配置方式不同（NAS 一般通过套件设置调整），不适用上述方法。
 
