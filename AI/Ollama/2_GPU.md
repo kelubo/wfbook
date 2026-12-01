@@ -125,7 +125,7 @@ Environment="OLLAMA_KEEP_ALIVE=-1" # 模型常驻显存，避免重复加载
 - 重启服务生效：
 
 ```bash
-systemctl daemon-reload && docker restart ollama 
+systemctl daemon-reload && systemctl restart ollama
 ```
 
 - 验证是否生效：
@@ -137,3 +137,128 @@ watch nvidia-smi
 ```
 
 ![](../../Image/v/v2-6af2e1394b6921ffec872a1ba9c88b71_1440w.jpg)
+
+## 不同模型固定到不同显卡（一卡一模型，多实例方案）
+
+上一节的 `OLLAMA_SCHED_SPREAD` 解决的是**把一个大模型摊到多张卡**上，属于"模型并行"。如果需求是**同时运行两个不同的模型，各自独占一张卡、互不抢占显存**（例如 4090 跑 32B 对话模型、3060 跑 7B 小模型），则不能用这个办法。
+
+需要明确一个前提：**Ollama 没有"按模型名指定显卡"的开关**。模型放到哪张卡由调度器决定，`CUDA_VISIBLE_DEVICES` 只能限制**整个进程**能看见哪些卡。因此唯一可靠的做法是：**启动多个 `ollama serve` 实例，每个实例只绑定一张卡、监听不同端口，再按模型选择端口调用。**
+
+### 1. 查看显卡 UUID
+
+```bash
+nvidia-smi -L
+# GPU 0: UUID: GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (NVIDIA GeForce RTX 4090)
+# GPU 1: UUID: GPU-yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy (NVIDIA GeForce RTX 3060)
+```
+
+数字编号可能因驱动重载而变化，长期使用建议用 UUID。
+
+### 2. 显存分配参考
+
+| 显卡 | 典型显存 | 建议模型 | 实例端口 |
+| ---- | -------- | -------- | -------- |
+| RTX 4090 | 24 GB（48 GB 魔改版更佳） | 32B Q4 / 14B Q8 / 70B Q4（部分层 offload） | 11434 |
+| RTX 3060 | 12 GB（8 GB 版需降一档） | 7B Q4 / 14B Q4（12 GB 勉强）/ 1.5B | 11435 |
+
+显存占用约等于"模型权重 + KV cache × 并发数 × 上下文长度"。显存较小的卡建议把 `num_ctx` 设为 4096、`num_parallel` 设为 1，避免 OOM。
+
+### 3. Linux 双实例（systemd）
+
+先停掉默认实例，否则 11434 端口被占用：
+
+```bash
+sudo systemctl stop ollama
+```
+
+新建两个单元文件，例如 `/etc/systemd/system/ollama-4090.service`：
+
+```ini
+[Unit]
+Description=Ollama on RTX 4090
+After=network-online.target
+
+[Service]
+Type=simple
+User=ollama
+Group=ollama
+Environment="CUDA_VISIBLE_DEVICES=GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+Environment="OLLAMA_KEEP_ALIVE=-1"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+ExecStart=/usr/local/bin/ollama serve
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+再新建 `/etc/systemd/system/ollama-3060.service`，把 `CUDA_VISIBLE_DEVICES` 换成 3060 的 UUID、`OLLAMA_HOST` 换成 `127.0.0.1:11435`。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now ollama-4090 ollama-3060
+```
+
+两个实例默认共用 `~/.ollama/models`，模型只需 `pull` 一次；若要彻底隔离可给每个实例设置不同的 `OLLAMA_MODELS` 目录。
+
+临时调试时也可不开 systemd，直接在前台各开一个终端：
+
+```bash
+CUDA_VISIBLE_DEVICES=GPU-4090-UUID OLLAMA_HOST=127.0.0.1:11434 \
+  OLLAMA_KEEP_ALIVE=-1 OLLAMA_MAX_LOADED_MODELS=1 ollama serve
+
+CUDA_VISIBLE_DEVICES=GPU-3060-UUID OLLAMA_HOST=127.0.0.1:11435 \
+  OLLAMA_KEEP_ALIVE=-1 OLLAMA_MAX_LOADED_MODELS=1 ollama serve
+```
+
+### 4. Windows 双实例
+
+先退出托盘中默认运行的 Ollama，再开两个 PowerShell 窗口：
+
+```powershell
+$env:CUDA_VISIBLE_DEVICES="GPU-4090-UUID"
+$env:OLLAMA_HOST="127.0.0.1:11434"
+$env:OLLAMA_KEEP_ALIVE="-1"
+$env:OLLAMA_MAX_LOADED_MODELS="1"
+ollama serve
+```
+
+```powershell
+$env:CUDA_VISIBLE_DEVICES="GPU-3060-UUID"
+$env:OLLAMA_HOST="127.0.0.1:11435"
+$env:OLLAMA_KEEP_ALIVE="-1"
+$env:OLLAMA_MAX_LOADED_MODELS="1"
+ollama serve
+```
+
+环境变量必须在 `ollama serve` **启动之前**设置，进程起来后再改无效。需要长期运行可用 NSSM 或任务计划程序注册为多个服务。
+
+### 5. 调用与验证
+
+```bash
+# 模型目录共享，任意实例 pull 一次即可
+ollama pull qwen2.5:32b
+ollama pull qwen2.5:7b
+
+# 按端口决定模型落在哪张卡
+OLLAMA_HOST=http://127.0.0.1:11434 ollama run qwen2.5:32b
+OLLAMA_HOST=http://127.0.0.1:11435 ollama run qwen2.5:7b
+
+# API 调用同理
+curl http://127.0.0.1:11435/api/chat -d '{"model":"qwen2.5:7b","messages":[...]}'
+```
+
+```bash
+ollama ps        # 查看每个实例加载了哪个模型
+nvidia-smi -l 2  # 逐卡观察显存与利用率，应各跑各的
+```
+
+如果上层应用只有一个入口地址，可在前面加一层 nginx 或自建反向代理，解析请求体中的 `model` 字段转发到对应端口——这是唯一能实现"按模型名自动分卡"的地方。
+
+### 6. 常见误区
+
+- **不要开 `OLLAMA_SCHED_SPREAD=1`**：它把一个模型摊到多卡，与"一卡一模型"的目标相反。
+- **Modelfile 的 `PARAMETER main_gpu`** 只影响单实例内 llama.cpp 的调度起点，作用有限，不要指望靠它分配模型。
+- **AMD 显卡**用 `ROCR_VISIBLE_DEVICES`；**Intel 或混合显卡走 Vulkan** 时用 `GGML_VK_VISIBLE_DEVICES=1` 指定独显索引，必要时用 `OLLAMA_VULKAN=0` 关闭 Vulkan 后端。
+- **模型大于单卡显存**时，只能让该实例看见多张卡并开启 spread，此时它便不参与"一卡一模型"的隔离。
