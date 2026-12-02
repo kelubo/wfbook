@@ -798,6 +798,54 @@ P100 16\,GB & 约 50 tok/s & 约 30 tok/s & 均无法运行 & 无 Tensor 核；3
 
 数据来源：NVIDIA DGX Spark 官网规格页与官方 NVFP4/TensorRT-LLM 基准、GB10 规格资料、llamaperf 社区报告汇总（DGX Spark 99 份、4090 68 份）、LMSYS 70B FP8 实测、2026 年 11 月京东自营页面报价。社区实测的引擎与上下文设置并不统一，仅作量级参考；价格随促销波动，下单以结算页为准。
 
+\section{CPU 与 GPU 的内存架构：能不能共用内存}
+
+经常有读者问：既然 CPU 和 GPU 都在一台机器里，能否让它们共用同一块内存？答案是``能，但要先分清三种含义''。普通 PCIe 显卡只能做到软件层统一寻址，物理显存仍然独立；真正把 CPU 与 GPU 做在同一块板上共享内存，需要 APU/SoC 或超级芯片；服务器还可以通过缓存一致互连，把物理上分开的内存池在逻辑上合为一体。上一节的 DGX Spark 就是第二种方案的一个具体产品。
+
+\begin{enumerate}
+    \item \textbf{软件统一寻址（UVM / CPU 分层卸载）}：CUDA 的统一虚拟内存（UVM）或 llama.cpp 的分层卸载，让 CPU 与 GPU 看到同一套虚拟地址，数据不足时按需从系统内存搬到显存。但物理内存仍各自独立，搬移要走 PCIe。PCIe 4.0 $x8$ 实测约 10--20\,GB/s，而 4090 显存带宽为 1008\,GB/s，相差 50--100 倍。结果是``能加载，但慢得不可用''：社区实测 32\,GB 显存跑 56\,GB 模型只有约 2--3 tok/s。用 \texttt{cudaMemPrefetchAsync} 与 \texttt{cudaMemAdvise} 做显式预取可改善首 token 延迟，但吞吐天花板仍在这条总线上。
+    \item \textbf{物理统一内存（UMA）}：CPU、GPU、NPU 共享同一块物理内存、同一地址空间，不需要拷贝。这才是``把 CPU 和 GPU 定制在一块主板上''的现成形态，只不过做法不是焊一张独立显卡，而是直接把 GPU 单元做进处理器或超级芯片。
+    \item \textbf{缓存一致互连（NVLink-C2C / CXL）}：CPU 与 GPU 各有自己的内存，但硬件维护缓存一致性，GPU 可以直接读写 CPU 内存，带宽远高于 PCIe。这是服务器级方案，兼顾大容量与较低访问延迟。
+\end{enumerate}
+
+\subsection{现成方案一览}
+
+\begin{tabularx}{\textwidth}{|p{2.5cm}|p{2.6cm}|p{2.1cm}|X|}
+\hline
+\multicolumn{1}{|c|}{\textbf{方案}} & \multicolumn{1}{c|}{\textbf{统一内存}} & \multicolumn{1}{c|}{\textbf{带宽}} & \multicolumn{1}{c|}{\textbf{形态与意义}} \\
+\hline
+AMD Ryzen AI Max+ 395（Strix Halo） & 128\,GB LPDDR5X-8000 & 256\,GB/s & 16 核 Zen 5 + Radeon 8060S（40 CU）；Framework Desktop、GMKtec EVO-X2/X3 等迷你主机。70B Q4 约 5 tok/s，120B MoE 约 31--34 tok/s；2026 年 9 月 128\,GB 整机约 3400--4400 美元 \\
+\hline
+AMD Ryzen AI Max+ PRO 495（Ryzen AI Halo） & 192\,GB LPDDR5X-8533，最高 160\,GB 可分给 GPU & 约 256\,GB/s & Radeon 8065S + 55 TOPS NPU；官方称可运行 300B 参数 4bit 模型；EVO-X5 Pro 等 192\,GB 机型约 7000 美元 \\
+\hline
+NVIDIA DGX Spark（GB10） & 128\,GB LPDDR5X & 273\,GB/s & 20 核 Arm，带 CUDA 与 ConnectX-7；国内约 4.7--5.3 万元；70B FP8 约 2.7 tok/s \\
+\hline
+Apple M3/M5 Ultra Mac Studio & 512\,GB & 819 / 1228\,GB/s & 统一内存可全部供 GPU 使用；M3 Ultra 上 70B Q4 约 16--18 tok/s。M3 Ultra 512\,GB 新机 2026 年 3 月停售，M5 Ultra 可订 \\
+\hline
+AMD Instinct MI300A & 128\,GB HBM3 & 5.3\,TB/s & 24 核 Zen 4 + 228 个 CDNA 3 计算单元，服务器 APU；550/760\,W，用于 Frontier、El Capitan 超算 \\
+\hline
+NVIDIA GH200 / GB200 & 96\,GB HBM3e + 480\,GB LPDDR5X & C2C 900\,GB/s & Grace + Hopper/Blackwell 超级芯片；GH200 合计 576\,GB 快速内存，GB200 NVL72 机柜达 13.4\,TB HBM3e \\
+\hline
+CXL 3.0 内存池化 & 机架级共享内存池 & 不适用 & 开放标准，2026--2027 年进入规模商用；面向数据中心，不是桌面 DIY 方案 \\
+\hline
+\end{tabularx}
+
+表中速度取自各厂商资料与 llama.cpp、LM Studio、Level1Techs、ServeTheHome 等社区实测；同一模型在不同引擎与上下文设置下差异很大，仅作量级参考。价格受 2026 年内存涨价影响波动明显，下单前须重新核对。
+
+\subsection{为什么不能把 4090 改成``同板共享''}
+
+4090 的 GDDR6X 颗粒与显存控制器都在 GPU 封装和 PCB 上，不能当作系统内存使用；PCIe 接口只负责传数据，不提供缓存一致性。因此``把 4090 焊到主板上与 CPU 共享内存''在硬件上并不成立。想要同板共享，只能换用上表中的 APU/SoC 或超级芯片，也就是整体换平台，而不是改造现有显卡。
+
+\subsection{对本机 48\,GB 改装 4090 的意义}
+
+\begin{enumerate}
+    \item \textbf{当前配置已在大模型甜点区}：48\,GB 卡跑 70B Q4（约 40\,GB）预计 40--60 tok/s，比上述统一内存主机快数倍到十倍。后者的优势是``装得下''，不是``跑得快''。
+    \item \textbf{不要指望靠 CPU 内存补显存}：70B FP16 约需 140\,GB，用 UVM 或分层卸载虽能启动，但速度只有 2--5 tok/s，属于``能跑不能用''；这不是驱动设置问题，而是 PCIe 带宽的物理天花板。
+    \item \textbf{扩容有两条路}：一是加第二张 48\,GB 4090，得到 96\,GB 总显存，用张量并行经 PCIe/NCCL 协同；二是另配一台 128/192\,GB 统一内存主机，专门做超大模型的加载与验证。两者互补，不必二选一。
+\end{enumerate}
+
+数据来源：AMD 官网 Ryzen AI Max+ 395/PRO 495 规格页与 Ryzen AI Halo 公告、NVIDIA GH200/GB200 官方规格与架构博客、Apple 规格资料与社区实测、CXL 联盟及 2026 年台北电脑展公开资料、llm-tracker 与 Level1Techs 的本地大模型基准、UVM 超额订阅性能研究。新型号迭代很快，具体规格以厂商最新文档为准。
+
 \section{品牌推荐}
 
 \begin{enumerate}
