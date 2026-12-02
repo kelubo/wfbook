@@ -801,6 +801,8 @@ SHOW BINARY LOGS;
 SHOW MASTER STATUS;
 \end{lstlisting}
 
+binlog 堆积导致磁盘写满、以及 \texttt{PURGE} 报 \texttt{No space left on device} 的处理，见第~\ref{sec:disk-full-log-cleanup}~节。
+
 \section{定时备份策略}
 
 建议每天全备，并定期清理过期备份。可结合 cron 任务自动执行。
@@ -1169,6 +1171,129 @@ SELECT * FROM repl_test.t1;
 \begin{lstlisting}
 DROP DATABASE repl_test;
 \end{lstlisting}
+
+\section{磁盘空间耗尽时的日志清理（主从）}
+\label{sec:disk-full-log-cleanup}
+
+主从环境磁盘写满，绝大多数是主库 \texttt{binlog} 或从库 \texttt{relay log} 堆积所致。处理顺序永远是\textbf{先定位、再止血、最后清理}；任何时候都不要直接用 \texttt{rm} 删除 binlog/relay log，也不要用 \texttt{RESET MASTER} ``清日志''——前者会让 \texttt{.index} 与实际文件不一致，后者会清空全部 binlog 并重置 GTID 历史，通常意味着所有从库要重做。
+
+\subsection{定位是谁占的}
+
+\begin{lstlisting}
+df -h
+df -i                      # inode 耗尽同样报 errno 28
+du -sh /var/lib/mysql/* 2>/dev/null | sort -h | tail -20
+lsof +L1 | grep -i mysql   # 已被 rm 但仍被 mysqld 占用的文件
+\end{lstlisting}
+
+数据库侧确认：
+
+\begin{lstlisting}
+SHOW VARIABLES LIKE 'datadir';
+SHOW VARIABLES LIKE 'log_bin';
+SHOW VARIABLES LIKE 'binlog_expire_logs_seconds';  -- 8.0 默认 2592000 秒 = 30 天
+SHOW VARIABLES LIKE 'expire_logs_days';            -- 5.7 默认 0 = 不自动清
+SHOW VARIABLES LIKE 'relay_log_purge';             -- 从库，默认 ON
+SHOW BINARY LOGS;                                  -- 主库
+SHOW REPLICA STATUS\G;                             -- 8.0；5.7 用 SHOW SLAVE STATUS\G
+\end{lstlisting}
+
+从库状态里重点看 \texttt{Source\_Log\_File}、\texttt{Relay\_Source\_Log\_File}、\texttt{Exec\_Source\_Log\_Pos}、\texttt{Replica\_IO\_Running}、\texttt{Replica\_SQL\_Running}、\texttt{Seconds\_Behind\_Source}；5.7 对应旧名 \texttt{Master\_Log\_File}、\texttt{Relay\_Master\_Log\_File}、\texttt{Exec\_Master\_Log\_Pos}、\texttt{Slave\_IO\_Running}、\texttt{Slave\_SQL\_Running}、\texttt{Seconds\_Behind\_Master}。\texttt{Seconds\_Behind\_Source=0} 只说明当前没有待处理事件，不代表 I/O 线程没落后，必须结合文件位点判断。
+
+\subsection{主库 \texttt{PURGE} 报 ``No space left on device'' 的原因}
+
+典型报错：
+
+\begin{lstlisting}
+ERROR 3 (HY000): Error writing file './binlog.index_crash_safe' (OS errno 28 - No space left on device)
+\end{lstlisting}
+
+这不是 \texttt{PURGE} 逻辑失败：8.0 在更新 \texttt{binlog.index} 前会先写一份 crash-safe 临时索引再做原子替换，磁盘对 \texttt{mysql} 用户已无可用空间时连这个几 KB 的临时文件都写不出来。只要先腾出一点空间，原样重跑同一条 \texttt{PURGE} 即可。
+
+\subsection{紧急止血与腾空间}
+
+先停写入，避免 binlog 继续增长：
+
+\begin{lstlisting}
+SET GLOBAL super_read_only = ON;   -- 5.7.20+/8.0；用完 OFF
+-- 或：FLUSH TABLES WITH READ LOCK;  用完 UNLOCK TABLES;
+\end{lstlisting}
+
+再按优先级腾空间，\textbf{都不要动数据库文件}：
+
+\begin{enumerate}
+  \item 系统日志与旧备份：\verb|sudo journalctl --vacuum-size=200M|，确认后删除 \texttt{/var/log} 下已轮转的旧 \texttt{*.gz} 和 \texttt{/backup} 下过期备份。Docker 环境可看 \texttt{docker system df}，但不要随手 \texttt{docker system prune --volumes}，那会删掉数据库卷。
+  \item 慢查询/general log：先关再清，否则清完立刻又写回来。
+  \begin{lstlisting}
+SET GLOBAL slow_query_log = 'OFF';
+SET GLOBAL general_log = 'OFF';
+  \end{lstlisting}
+  \begin{lstlisting}
+sudo truncate -s 0 /var/log/mysql/mysql-slow.log
+sudo truncate -s 0 /var/log/mysql/general.log
+  \end{lstlisting}
+  \item ext4 默认给 root 预留 5\%，\texttt{mysql} 用户用不到；确认文件系统后可调小，事后可调回：
+  \begin{lstlisting}
+df -T
+sudo tune2fs -m 1 /dev/xxx    # 默认 5%，调回用 -m 5；仅 ext2/3/4
+  \end{lstlisting}
+\end{enumerate}
+
+\subsection{重跑 \texttt{PURGE}}
+
+从库正常连接时 \texttt{PURGE} 是安全的：它不会删除某个正在连接的从库正在读的文件及之后的文件；但若从库断开过，删掉它尚未读取的文件就会让复制断掉。做法是取\textbf{所有从库里最早的 binlog 文件}（8.0 取 \texttt{Source\_Log\_File} 与 \texttt{Relay\_Source\_Log\_File} 的最小值，5.7 取 \texttt{Master\_Log\_File} 与 \texttt{Relay\_Master\_Log\_File} 的最小值），只清它之前的：
+
+\begin{lstlisting}
+PURGE BINARY LOGS TO 'mysql-bin.000123';
+-- 保留 mysql-bin.000123 本身及之后的，只删更早的
+-- 也可按时间：PURGE BINARY LOGS BEFORE '2026-11-25 00:00:00';
+\end{lstlisting}
+
+清完配置自动过期，避免复发：
+
+\begin{lstlisting}
+[mysqld]
+binlog_expire_logs_seconds = 604800   -- 8.0：7 天，须 >= 从库最大可能延迟
+-- expire_logs_days = 7               -- 5.7 用这个
+\end{lstlisting}
+
+在线临时生效可用 \verb|SET GLOBAL binlog_expire_logs_seconds = 604800;|。8.0 默认 30 天，5.7 默认 \texttt{expire\_logs\_days=0}（不自动清）；两个变量同时非零时 \texttt{binlog\_expire\_logs\_seconds} 优先。
+
+\subsection{从库：relay log 堆积}
+
+正常情况下 SQL/applier 线程执行完会自动删除 relay log（\texttt{relay\_log\_purge=ON}）。只有从库停止或严重落后时才会堆积。先停线程并记录位点：
+
+\begin{lstlisting}
+STOP REPLICA;                       -- 8.0.22+；5.7 用 STOP SLAVE
+SHOW REPLICA STATUS\G;              -- 记下 Relay_Source_Log_File 和 Exec_Source_Log_Pos
+\end{lstlisting}
+
+然后按复制方式二选一：
+
+\begin{description}[leftmargin=3cm]
+  \item[GTID 复制（\texttt{SOURCE\_AUTO\_POSITION=1}）]
+  \begin{lstlisting}
+RESET REPLICA;    -- 5.7 用 RESET SLAVE；删除全部 relay log，保留连接参数与 GTID 状态
+START REPLICA;    -- 按 GTID 自动定位重新拉取
+  \end{lstlisting}
+  \item[文件位点复制（\texttt{SOURCE\_AUTO\_POSITION=0}）]
+  \begin{lstlisting}
+CHANGE MASTER TO
+  MASTER_LOG_FILE='刚才记下的 Relay_Source_Log_File',
+  MASTER_LOG_POS=刚才记下的 Exec_Source_Log_Pos;
+START REPLICA;
+  \end{lstlisting}
+\end{description}
+
+第二条能清日志的依据是：\textbf{两个复制线程都停止、且没有指定 \texttt{RELAY\_LOG\_FILE}/\texttt{RELAY\_LOG\_POS} 时，\texttt{CHANGE MASTER TO} 会删除全部旧 relay log}，随后 I/O 线程从主库按位点重拉。\texttt{RESET REPLICA} 同样会删除\textbf{全部} relay log（包括尚未执行的），只是保留连接参数；\texttt{RESET REPLICA ALL} 会连连接参数一起清掉，不要用。\footnote{MySQL 8.0 手册 \texttt{PURGE BINARY LOGS Statement}、\texttt{RESET REPLICA Statement}、\texttt{CHANGE MASTER TO Statement}。}
+
+两种做法的前提都是\textbf{主库仍保留从当前应用位点开始的 binlog}；若已被 purge，复制会报找不到日志或 GTID 缺失，只能重新全量初始化从库。
+
+\subsection{最后手段与红线}
+
+若连几 MB 都腾不出，只能\textbf{从最旧的 binlog 开始}手工删几个已确认无从库/备份需要的文件，立即腾出空间，再编辑 \texttt{binlog.index}（纯文本，一行一个文件名）删掉对应几行，然后马上执行 \texttt{PURGE BINARY LOGS TO '目标文件'} 让 MySQL 重建索引；之后用 \texttt{SHOW BINARY LOGS;} 与 \texttt{ls} 核对一致。
+
+\textbf{红线：}不删当前正在写的 binlog、不 \texttt{rm} 全部 binlog、不 \texttt{RESET MASTER}、不 truncate binlog 文件、不直接 \texttt{rm} relay log。
 
 \section{主备数据同步与切换}
 \label{sec:master-standby-failover}
