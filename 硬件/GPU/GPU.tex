@@ -846,6 +846,21 @@ CXL 3.0 内存池化 & 机架级共享内存池 & 不适用 & 开放标准，202
 
 数据来源：AMD 官网 Ryzen AI Max+ 395/PRO 495 规格页与 Ryzen AI Halo 公告、NVIDIA GH200/GB200 官方规格与架构博客、Apple 规格资料与社区实测、CXL 联盟及 2026 年台北电脑展公开资料、llm-tracker 与 Level1Techs 的本地大模型基准、UVM 超额订阅性能研究。新型号迭代很快，具体规格以厂商最新文档为准。
 
+\subsection{定制一块统一内存板：技术可行性分级}
+
+如果进一步追问``能不能自己定制一块 CPU 与 GPU 共用内存的板子''，答案是可以，但难度跨度极大。按可行性从高到低可分为四级。
+
+\begin{enumerate}
+    \item \textbf{现成 SoC 主板改造（难度低）}：Strix Halo 平台并不存在``单独买 CPU、再挑主板''的市场。Ryzen AI Max+ 395 是 FP11 BGA 封装，2077 颗球、37.5$\times$45\,mm，CPU、GPU 与 LPDDR5X 全部焊在板上；所谓``主板''就是厂商做好的整板。Framework Desktop Mainboard 以 Mini-ITX 单板形式出售，128\,GB 版约 \$3,149，192\,GB 的 PRO 495 版约 \$6,469（2026 年 11 月单板价）。可以定制机箱、散热、I/O、电源与存储，但内存容量和 SoC 在买板时已定死，日后不能升级。
+    \item \textbf{SoM + 自绘载板（难度中，推荐）}：真正可落地的``自己画板''路线，是把最难的 256-bit LPDDR5X 布线连同 SoC 一起买成模块，只画外围载板。NVIDIA Jetson AGX Thor T5000 模块为 100$\times$87\,mm、699 针 B2B 接口，集成 14 核 Arm Neoverse-V3AE、2560 核 Blackwell GPU 与 128\,GB 256-bit LPDDR5X（273\,GB/s），功耗 40--130\,W。NVIDIA 提供参考载板设计，EMAC 等厂商也出售载板（如 AGX302，92$\times$108\,mm，双 NVMe、10GbE）。需要自己设计的只是电源时序、PCIe、USB、以太网、M.2、显示与散热接口。代价是 Arm64/JetPack 生态而非 x86/Windows，273\,GB/s 带宽也决定了稠密 70B 不会快。
+    \item \textbf{从零设计 SoC + LPDDR5X（难度极高）}：若坚持从 FP11 SoC 开始画板，需要面对芯片来源、PCB 与固件三重门槛。Strix Halo 只有 tray/OEM 供货，没有零售与公开设计资料；PCB 需 10--12 层 HDI、盲埋孔、mil 级等长与阻抗控制、fly-by 拓扑和多电源域上电时序；AGESA/UEFI 与内存训练闭源，bring-up 只能依赖 JTAG、X 光与 BGA 返修设备。128\,GB 要用 8 颗 x32 组织的高密度 LPDDR5X 颗粒（单颗 16\,GB），192\,GB 还需更高密度颗粒，板子做完容量即定型。这属于 ODM/NRE 项目，可作为规格书委托主板厂报价，而不是个人动手项目。
+    \item \textbf{超级芯片载板（不可行）}：GH200、GB200 一类是液冷服务器级模块，接口、供电、散热与固件均为私有方案，没有面向第三方的公开载板设计资料，个人与小团队不必考虑。
+\end{enumerate}
+
+一个常见误区是把 CXL 3.0 扩展卡当成捷径。它给 CPU 增加的是可池化内存，GPU 并不会因此获得缓存一致的共享内存，而且主要面向数据中心，不能等同于自制统一内存主板。
+
+对本书项目的结论是：若目的是获得一台 128/192\,GB 统一内存机器，直接买 Framework Desktop 主板或 DGX Spark，不要画板；若目的是真正做一块自己的板且要留在 CUDA 生态，Jetson AGX Thor 模块加自绘载板是唯一现实方案；若目的是替代 4090 做家用高吞吐推理，定制板并不划算，现有 48\,GB 4090 在 70B Q4 上仍快数倍。本节只讨论技术可行性，具体选型仍以实际需求和供货为准。
+
 \section{品牌推荐}
 
 \begin{enumerate}
