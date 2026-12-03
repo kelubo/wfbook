@@ -543,6 +543,181 @@ RFC2833把按键当成独立的数据包传，与声音完全分开。核查表E
 四个专题串起来，覆盖了项目里最容易出现争议的四类问题：编码（听不听得清）、NAT（有没有声音）、
 按键（交不交互得了）、状态码（问题出在谁家）。对应核查表的检查项依次是E3、D4与D5、E4、F4与F5。
 
+\chapter{AI接入后的外呼与呼入流程}
+
+前面两章讲的是SIP协议本身，以及如何判断客户的电话系统能否接入。本章往前走一步：假定链路已经接通，
+看AI平台接管话务之后，一通外呼与一通呼入分别如何跑完。这两条流程决定项目的实际效果，
+也是把前面所有技术准备串起来的那条主线。
+
+\section{AI平台在链路中的位置}
+
+AI平台并不直接连到运营商，而是作为一台SIP终端接在\textbf{对端设备}上。对端设备可以是语音网关、IP-PBX或SBC，
+取决于项目走的是哪个改造场景；但AI平台这一侧的行为与对端是哪种设备无关。两个方向走的是同一条链路，
+区别只在INVITE由谁发出——这正是前面强调"必须先拿到SIP对端地址"的原因。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	box/.style={draw=black!60,rounded corners,minimum height=1.1cm,font=\small,align=center},
+	arrout/.style={->,draw=blue!70!black,thick},
+	arrin/.style={->,draw=green!50!black,thick},
+]
+\node[box,fill=blue!10,minimum width=2.7cm] (ai) at (0,0) {AI外呼平台};
+\node[font=\scriptsize] at (0,-0.75) {ASR / TTS / 话术引擎};
+\node[box,fill=gray!10,minimum width=2.8cm] (gw) at (5,0) {SIP对端设备};
+\node[font=\scriptsize] at (5,-0.75) {SBC / 网关 / IP-PBX};
+\node[box,fill=gray!10,minimum width=2.7cm] (tel) at (10,0) {运营商与话机};
+\node[font=\scriptsize] at (10,-0.75) {PSTN};
+\draw[arrout] (1.45,0.35) -- node[above,font=\scriptsize]{外呼：主动拨出} (3.5,0.35);
+\draw[arrin] (3.5,-0.2) -- node[below,font=\scriptsize]{呼入：接听来话} (1.45,-0.2);
+\draw[arrout] (6.45,0.35) -- (8.6,0.35);
+\draw[arrin] (8.6,-0.2) -- (6.45,-0.2);
+\node[font=\scriptsize,text=gray] at (2.5,1.0) {SIP信令 + RTP媒体};
+\node[font=\scriptsize,text=gray] at (7.5,1.0) {运营商线路};
+\end{tikzpicture}
+\caption{AI平台经SIP对端接入，外呼与呼入方向相反}
+\label{fig:ai_link}
+\end{figure}
+
+\section{外呼流程：AI主动拨出}
+
+外呼是项目最主要的用法。它与普通电话最大的差别出现在接通\textbf{之后}：平台不是等人说话，
+而是先判断接的是不是真人，再进入多轮机器对话。图~\ref{fig:outbound_flow}给出完整接续过程。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	bxstep/.style={draw=blue!60!black,fill=blue!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxdec/.style={draw=orange!70!black,fill=orange!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxend/.style={draw=gray!60,fill=gray!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxbranch/.style={draw=red!60!black,fill=red!10,rounded corners,minimum width=3.0cm,minimum height=0.72cm,font=\scriptsize,align=center},
+	bxxar/.style={->,draw=gray!70,thick},
+]
+\node[bxstep] (a) at (0,0) {取号并发出INVITE（主叫为报备号码）};
+\node[bxstep] (b) at (0,-1.4) {对方振铃，回180 Ringing};
+\node[bxstep] (c) at (0,-2.8) {200 OK接通，RTP媒体通道建立};
+\node[bxdec] (d) at (0,-4.3) {AMD接通检测：真人或答录机};
+\node[bxbranch] (e) at (5,-4.3) {答录机或空号\\挂断或留言\\不计有效接通};
+\node[bxstep] (f) at (0,-6.2) {真人：进入对话循环};
+\node[bxend] (g) at (0,-7.6) {BYE，释放线路，写CDR};
+\draw[bxxar] (a.south) -- (b.north);
+\draw[bxxar] (b.south) -- (c.north);
+\draw[bxxar] (c.south) -- (d.north);
+\draw[bxxar] (d.east) -- node[above,font=\scriptsize]{非真人} (e.west);
+\draw[bxxar] (d.south) -- node[right,font=\scriptsize]{真人} (f.north);
+\draw[bxxar] (f.south) -- (g.north);
+\end{tikzpicture}
+\caption{外呼接续与接通检测流程}
+\label{fig:outbound_flow}
+\end{figure}
+
+按时间顺序拆开看：
+
+\begin{enumerate}[label=\arabic*.]
+\item \textbf{取号并发起。}平台从名单中取一个号码，构造INVITE。主叫号码（From）必须是运营商报备过的号码，
+否则对方看到陌生号不接，或被运营商直接拦截。
+
+\item \textbf{振铃等待。}对方回\texttt{180 Ringing}。这一阶段要设超时：久振不接就主动发CANCEL，把线路释放给下一通。
+前面说"接通率看200不看180"，指的就是这里。
+
+\item \textbf{接通与AMD检测。}\texttt{200 OK}只说明电话那头"有东西接了"，可能是真人、答录机、语音信箱或传真。
+平台要听最初几秒的音频特征判断：真人说话有正常的语句起始与能量起伏，答录机则是一段固定留言。
+判成答录机就播一段预设留言后挂断，\textbf{不计入有效接通}；误判成真人，AI会对着语音信箱自说自话，
+白占一条线路还污染统计数据。
+
+\item \textbf{对话循环。}这是AI真正干活的部分，内部是一条实时流水线：
+\begin{center}\small
+\code{对方说话} $\to$ \code{RTP音频} $\to$ \code{ASR转文字} $\to$ \code{对话引擎决策} $\to$
+\code{生成回复} $\to$ \code{TTS合成语音} $\to$ \code{RTP播放回去}
+\end{center}
+循环里有两个必须处理好的细节：\textbf{打断}（barge-in）——用户中途开口时AI要立刻停播，否则两边抢话；
+\textbf{静音超时}——用户长时间不说话要主动收尾或重播，不能一直挂住线路。
+
+\item \textbf{按键与转人工。}遇到"按1转人工"，按键走RFC2833的DTMF事件，而不是音频里的音调。
+需要转人工时用SIP REFER把这一通转给坐席，媒体流随之改向；REFER能否使用取决于对端设备是否支持
+（对应核查表E5）。
+
+\item \textbf{结束记账。}任一方发BYE，线路释放——回到反复强调的"挂断后3秒回idle"。同时写一条CDR：
+主被叫、接通与否、时长、录音、转写文本与结果标签。这既是业务数据，也是合规凭据。
+\end{enumerate}
+
+\section{呼入流程：客户主动拨入}
+
+呼入是反过来的一通：客户打电话进来，AI平台是被叫方。流程上少了AMD（拨号的是真人），
+多了一步DID识别与路由。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	bxstep/.style={draw=green!60!black,fill=green!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxdec/.style={draw=orange!70!black,fill=orange!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxend/.style={draw=gray!60,fill=gray!10,rounded corners,minimum width=5.6cm,minimum height=0.72cm,font=\small,align=center},
+	bxbranch/.style={draw=blue!60!black,fill=blue!10,rounded corners,minimum width=3.4cm,minimum height=0.72cm,font=\scriptsize,align=center},
+	bxxar/.style={->,draw=gray!70,thick},
+]
+\node[bxstep] (a) at (0,0) {客户拨打企业DID号码};
+\node[bxstep] (b) at (0,-1.4) {运营商经对端送来INVITE};
+\node[bxstep] (c) at (0,-2.8) {按DID匹配业务，回200 OK接通};
+\node[bxdec] (d) at (0,-4.3) {TTS欢迎语并收集诉求};
+\node[bxdec] (e) at (0,-5.8) {判断能否自动处理};
+\node[bxbranch] (f) at (-3.4,-7.3) {能：自动应答或办理\\随后BYE};
+\node[bxbranch] (g) at (3.4,-7.3) {不能：REFER转人工坐席};
+\draw[bxxar] (a.south) -- (b.north);
+\draw[bxxar] (b.south) -- (c.north);
+\draw[bxxar] (c.south) -- (d.north);
+\draw[bxxar] (d.south) -- (e.north);
+\draw[bxxar] (e.south west) -- (f.north);
+\draw[bxxar] (e.south east) -- (g.north);
+\end{tikzpicture}
+\caption{呼入接续与自动分流流程}
+\label{fig:inbound_flow}
+\end{figure}
+
+几个要点：
+
+\begin{itemize}
+\item \textbf{平台是被叫方。}INVITE由客户那端发出，平台只需应答：回100 Trying、180 Ringing、200 OK，
+再收到ACK。因为没有AMD这一步（打电话的是真人），接通即可开始对话。
+
+\item \textbf{DID决定业务。}同一个号码可能对应多条业务线，平台看被叫号码（DID）匹配到对应话术与流程。
+因此号码资源和路由要在核查阶段就问清楚。
+
+\item \textbf{收集诉求的两种方式。}按键菜单走DTMF（RFC2833），语音说明走ASR，两者可并存——
+"请说出姓名，或按1转人工"。
+
+\item \textbf{转人工带上下文。}用REFER把呼叫转给坐席时，把已收集的号码、诉求与转写文本一并作为屏幕弹出信息交给坐席，
+避免客户重复讲一遍。
+
+\item \textbf{结束记账。}与外呼一样，BYE后生成CDR与录音。
+\end{itemize}
+
+\section{外呼与呼入对照}
+
+\begin{table}[htbp]
+\centering
+\caption{外呼与呼入的关键差异}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+维度 & 外呼（AI主动拨出） & 呼入（客户主动拨入） \\
+\midrule
+INVITE发起方 & 平台发出，是对端 & 客户发出，平台应答 \\
+主叫号码 & 必须是报备号码，否则被拦或不接 & 是客户号码，平台可识别并展示 \\
+特有环节 & AMD接通检测、超时CANCEL、批量并发 & DID路由、欢迎语、按键或语音菜单 \\
+转人工时机 & 多在话术里提示"按1转人工" & 自动处理失败或客户主动要求 \\
+并发关注点 & 同时跑几路受外线数限制 & 同时进来几路受DID与坐席数限制 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+两个方向共用同一套底座：SIP信令、G.711编码、NAT与RTP端口映射、RFC2833按键、REFER转接、
+以及"200 OK才算接通、挂断要释放线路"这些判据，对外呼呼入都成立，只是发生时站在链路的哪一端不同。
+
+对应到核查表：外呼重点看B组（号码报备）、C组（并发）与E5（是否支持REFER）；
+呼入重点确认DID路由、E4（DTMF方式）以及坐席侧如何接收转接。
+
 \chapter{判断方法：五层排查}
 
 五层排查的顺序是由粗到细、由便宜到昂贵。实际项目里，往往前两层就能筛掉大部分"看似可以、实际不可行"的客户。
