@@ -718,6 +718,133 @@ INVITE发起方 & 平台发出，是对端 & 客户发出，平台应答 \\
 对应到核查表：外呼重点看B组（号码报备）、C组（并发）与E5（是否支持REFER）；
 呼入重点确认DID路由、E4（DTMF方式）以及坐席侧如何接收转接。
 
+\section{各场景接上AI后的通话流程}
+\label{sec:scene_call_flows}
+
+前面三节讲的是"链路接通以后"的通用接续。现在把上一章的五个场景代进去，看一通电话实际怎么跑。
+同一套SIP骨架不变：INVITE建立会话、200 OK才算接通、RTP传媒体、BYE释放线路。
+变化只在三处：\textbf{AI的SIP对端是谁、号码落在谁手里、出局与入局在哪一跳完成}。
+
+\subsection{五场景链路对照}
+
+\begin{table}[htbp]
+\centering
+\caption{五场景与AI对接后的通话路径对照}
+\label{tab:scene_call_paths}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{2.6cm}YYP{1.9cm}}
+\toprule
+\textbf{场景} & \textbf{AI的SIP对端} & \textbf{外呼路径} & \textbf{呼入路径} & \textbf{并发瓶颈} \\
+\midrule
+A 加网关 & 语音网关（FXO或E1） & AI $\to$ 网关 $\to$ 运营商 $\to$ 被叫 & 客户 $\to$ 运营商 $\to$ 网关 $\to$ AI & 网关端口或E1时隙 \\
+\addlinespace
+B IP-PBX & PBX的Trunk或分机 & AI $\to$ PBX $\to$ 出局中继 $\to$ 被叫 & 客户 $\to$ PBX按DID $\to$ AI & PBX的Trunk许可 \\
+\addlinespace
+C 云呼叫中心 & 云平台SBC或API & AI $\to$ 云SBC $\to$ 运营商 $\to$ 被叫 & 客户 $\to$ 云号码 $\to$ 云SBC $\to$ AI & 云账号并发数 \\
+\addlinespace
+D 新申请线路 & 运营商SBC & AI $\to$ 运营商SBC $\to$ 被叫 & 客户 $\to$ 报备号码 $\to$ 运营商SBC $\to$ AI & 中继并发数 \\
+\addlinespace
+E 程控交换机 & 交换机外线侧串接网关 & AI $\to$ 网关 $\to$ 交换机外线口 $\to$ 运营商 $\to$ 被叫 & 运营商 $\to$ 网关 $\to$ AI；转人工再送交换机 & 外线数，与人工争抢 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	flowbox/.style={draw=black!55,rounded corners,minimum height=0.62cm,font=\scriptsize,align=center},
+	aibox/.style={flowbox,fill=blue!10,minimum width=1.7cm},
+	peerbox/.style={flowbox,fill=gray!10,minimum width=3.1cm},
+	telbox/.style={flowbox,fill=gray!10,minimum width=1.7cm},
+	endbox/.style={flowbox,fill=green!10,minimum width=1.2cm},
+	flowar/.style={->,draw=blue!70!black,thick}
+]
+\foreach \y/\scene/\peertext in {
+	0/A/语音网关（FXO或E1）,
+	-1.1/B/IP-PBX,
+	-2.2/C/云平台SBC,
+	-3.3/D/运营商SBC,
+	-4.4/E/交换机外线侧网关
+}{
+	\node[font=\scriptsize] at (-3.0,\y) {\scene};
+	\node[aibox] at (-1.5,\y) {AI平台};
+	\node[peerbox] at (1.5,\y) {\peertext};
+	\node[telbox] at (4.2,\y) {运营商};
+	\node[endbox] at (5.9,\y) {被叫};
+	\draw[flowar] (-0.6,\y) -- (0.0,\y);
+	\draw[flowar] (3.1,\y) -- (3.3,\y);
+	\draw[flowar] (5.1,\y) -- (5.25,\y);
+}
+\end{tikzpicture}
+\caption{五场景与AI对接的链路位置（外呼方向）}
+\label{fig:scene_link_paths}
+\end{figure}
+
+\subsection{场景A：网关出局，模拟话机只是旁路}
+
+\textbf{外呼。}AI注册或对等连接到网关的SIP侧，发出INVITE（主叫为报备号码）。
+网关收到后从FXO口占用一条模拟外线，或占用一个E1时隙，把呼叫送到运营商，再转被叫。
+200 OK之后RTP在AI与网关之间跑，网关负责编码转换与线路信号。
+若网关带FXS口接了原模拟话机，\textbf{AI这一通不经过那台话机}，它只是并接在外线上；
+现场要防的是话机摘机抢线，导致AI占用失败。
+
+\textbf{呼入。}客户拨打该外线号码，网关FXO口检测到振铃，向AI发SIP INVITE，AI接听后按端口或DID匹配业务。
+若同时接了FXS话机，必须配置来话路由：直接送AI、先送话机再转AI，或两者同时振铃。
+默认建议AI优先，避免人工误接后客户以为已经办完事。
+
+\textbf{关键。}挂机检测、极性反转与忙音决定了线路能否可靠释放；并发数等于FXO端口数或E1时隙数，
+与是否接了模拟话机无关。
+
+\subsection{场景B：PBX替你出局}
+
+\textbf{外呼。}AI用分机或Trunk账号注册到IP-PBX，把INVITE交给PBX；PBX按拨号计划选出局中继
+（SIP中继、模拟外线或E1），再送运营商到被叫。前一节说的"模拟话机 + FXS网关"只是把话机接成PBX分机，
+\textbf{AI不经过这台网关}。主叫号码由PBX改写，必须使用报备号，否则会被运营商拦或对方不接。
+
+\textbf{呼入。}客户拨DID，运营商把来话送到PBX，PBX按DID或IVR转到AI分机，AI接听；
+需要转人工时用SIP REFER回到PBX坐席，并把已收集的诉求随屏幕弹出交给坐席。
+
+\textbf{关键。}对端是PBX而不是网关。要确认PBX允许第三方SIP终端接入、开放了Trunk许可，
+且拨号计划允许AI的号段出局。
+
+\subsection{场景C：云平台替你出局}
+
+\textbf{外呼。}AI通过云平台开放的SIP互联或API发起呼叫，云SBC负责路由、主叫号码与录音，再送运营商到被叫。
+号码、报备与合规材料都在云平台。若采用"只做转接"那条路，AI只做初筛，接通后用REFER转回云坐席，
+媒体流随之改向，AI不承载整通电话。
+
+\textbf{呼入。}客户拨打云号码，云SBC按配置把INVITE送到AI，或先走云IVR再转AI；转人工在云平台内部完成。
+
+\textbf{关键。}能力受云平台限制，必须确认是否开放SIP对等、是否允许号码改指，
+否则只能退到"AI初筛 + 转接"模式。
+
+\subsection{场景D：运营商直接把中继给AI}
+
+\textbf{外呼。}AI直接持有运营商SIP中继账号，向运营商SBC发INVITE，经PSTN到被叫。
+客户侧没有网关、没有PBX，也没有要改的原有系统。
+
+\textbf{呼入。}客户拨打报备号码，运营商SBC直接把INVITE送到AI，AI按DID匹配业务并接听。
+
+\textbf{关键。}这是最干净的链路：没有中间设备，故障点最少。
+代价是号码实名报备与外呼用途报备必须合规，并发等于中继并发数，线路费用由商务明确。
+
+\subsection{场景E：老交换机借道出局}
+
+\textbf{路线一（借道外线）。}外呼时，AI经SIP把INVITE送到网关，网关从FXO口占用程控交换机的外线口，
+交换机按自己的出局规则占用运营商外线，再转被叫。员工桌面完全无感，但AI与人工共用外线，存在争抢。
+呼入时，因为网关串在运营商与交换机之间，来话先到网关，网关发SIP INVITE给AI；
+若AI不接或需要转人工，网关用另一FXO口占用交换机外线口，把来话送入交换机，由总机或分机接听。
+
+\textbf{路线二（打通内部分机）。}若业务要求AI给员工分机拨号，需交换机支持DID或按呼入号码尾号转分机；
+否则AI要先拨总机，再用RFC2833发DTMF转分机，体验取决于交换机的IVR能力与按键可靠性。
+做不到时就走"双轨并存"：AI用独立线路，转人工时拨打员工手机或公司总机——\textbf{不打通内部分机，只打通人}。
+
+\textbf{关键。}挂机信号、外线占用方式与DTMF可靠性决定这条链路稳不稳；
+这也是为什么场景E的现场核查必须实测挂机检测与忙音，而不能只看设备型号。
+
+一句话记忆：\textbf{A是网关替你出局，B是PBX替你出局，C是云替你出局，D是运营商直接把中继给你，
+E是老交换机借道出局；AI这侧永远只做三件事——发/接INVITE、跑ASR/TTS对话、BYE写CDR。}
+
 \chapter{判断方法：五层排查}
 
 五层排查的顺序是由粗到细、由便宜到昂贵。实际项目里，往往前两层就能筛掉大部分"看似可以、实际不可行"的客户。
