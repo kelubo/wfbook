@@ -12,6 +12,7 @@
 *.fls
 *.fdb_latexmk
 *.pdfsync
+*.pdf
 *.dvi
 *.ps
 *.nav

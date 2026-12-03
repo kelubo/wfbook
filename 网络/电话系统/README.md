@@ -41,7 +41,7 @@ xelatex SIP.tex
 xelatex SIP.tex   # 跑两遍生成目录
 ```
 
-要求：0 错误、0 缺字。编译产物 `SIP.pdf` 随文档一同入库，便于直接查看。
+要求：0 错误、0 缺字。PDF 为编译产物，不入库（仓库根 `.gitignore` 已加 `*.pdf`）。
 
 ## 与其他主题的关系
 
