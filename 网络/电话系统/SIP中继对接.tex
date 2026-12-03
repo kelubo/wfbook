@@ -1,6 +1,8 @@
 % =================================================
 % 文件: SIP中继对接.tex
 % 主题: AI智能外呼项目中的SIP中继识别与改造
+% 说明: 最终交付版本。内容与 SIP中继对接.md 保持同步，
+%       并包含 SIP 协议基础章节。
 % =================================================
 
 \documentclass[12pt,UTF8]{ctexbook}
@@ -27,6 +29,7 @@
 \usepackage{array}
 \usepackage{enumitem}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage{xcolor}
 \usepackage{graphicx}
 \usepackage[perpage]{footmisc}
@@ -119,6 +122,153 @@ AI外呼平台要的是第二种：\textbf{客户的电话系统能被SIP对端�
 
 正确的做法是\textbf{不看结论看证据}：看接入形态、看设备型号、看配置页面、看信令回包。下面几章按这个顺序展开。
 
+在展开排查方法之前，先用一个独立章节把SIP本身讲清楚。后面提到的INVITE、200 OK、SDP、RTP端口段、RFC2833等术语，
+都出自这一层协议机制。
+
+\chapter{SIP协议基础}
+
+SIP（Session Initiation Protocol，会话发起协议，RFC 3261）是\textbf{应用层信令协议}。一句话概括：它是"电话世界的HTTP"——
+负责谁与谁通话、如何找到对方、通话何时开始与结束，但它\textbf{本身不传声音}。声音走的是另一条路：RTP
+（Real-time Transport Protocol）。理解这一点，就能解释现场最常见的疑问：为什么"有公网IP、网关也配好了"仍然打不通电话。
+
+\section{信令面与媒体面}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{控制面 · SIP}\\[4pt]
+UDP/TCP 5060，文本协议，只管建立、修改、结束会话\\[4pt]
+AI平台 SBC $\longleftrightarrow$ 网关 / PBX\\[8pt]
+\textbf{媒体面 · RTP}\\[4pt]
+G.711语音，动态端口段，双向实时传输\\[4pt]
+AI平台 SBC $\longleftrightarrow$ 网关 / PBX
+}}
+\end{center}
+
+公网IP只解决网络层的"别人能找到我"。SIP层还需要有一个服务在5060端口上应答INVITE——这个服务就是AI外呼平台的SBC、
+运营商SIP中继，或第三方SIP服务商。网关只是其中一端的用户代理，没有对端就发不出任何一通电话。
+
+SIP地址写成\code{sip:100@192.168.1.10:5060}这类形式：前半段是号码或用户名，后半段是域名或IP与端口。
+
+\section{一次呼叫的完整流程}
+
+记住"INVITE $\to$ 振铃 $\to$ 接听 $\to$ ACK $\to$ 说话 $\to$ BYE"这条主线，就不会乱：
+
+\begin{table}[htbp]
+\centering
+\caption{一通呼叫的信令流程}
+\label{tab:call_flow}
+\begin{tabularx}{\textwidth}{P{2.6cm}P{4.2cm}Y}
+\toprule
+\textbf{方向} & \textbf{消息} & \textbf{含义} \\
+\midrule
+主叫 $\to$ 代理 $\to$ 被叫 & INVITE（含SDP offer） & 请求建立通话，附带自己支持的编解码列表 \\
+\addlinespace
+代理 $\to$ 主叫 & 100 Trying & 已收到请求，正在处理 \\
+\addlinespace
+被叫 $\to$ 主叫 & 180 Ringing & 对方正在振铃，尚未接听 \\
+\addlinespace
+被叫 $\to$ 主叫 & 200 OK（含SDP answer） & 对方已接听，媒体协商完成 \\
+\addlinespace
+主叫 $\to$ 被叫 & ACK & 对200 OK的确认，通话至此建立 \\
+\addlinespace
+双向 & RTP语音流 & 媒体通常直连，不经过SIP代理服务器 \\
+\addlinespace
+任意一方 $\to$ 对方 & BYE & 请求结束通话 \\
+\addlinespace
+对方 $\to$ 发起方 & 200 OK & 确认结束 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+几个实操判据：
+
+\begin{itemize}[leftmargin=2em]
+	\item \textbf{接通率看200 OK，不看180 Ringing}。振铃不等于接通，AI外呼统计接通率的判据是收到200 OK；
+	\item \textbf{ACK不可省}。没有ACK，通话建立不起来；
+	\item \textbf{BYE可由任意一方发出}。前文反复强调的"挂断后3秒回\code{idle}"，本质就是网关要正确识别对方发来的BYE，或模拟线上的忙音与极性反转，然后把线路释放。
+\end{itemize}
+
+状态码与HTTP是同一套思路：$1xx$进行中、$2xx$成功、$3xx$重定向、$4xx$请求出错（\texttt{401}要认证、
+\texttt{403}禁止、\texttt{404}找不到号码、\texttt{486}对方忙）、$5xx$服务端故障、$6xx$全局失败。
+
+\section{常用方法}
+
+除上表中的四个方法外，项目中还会遇到：
+
+\begin{table}[htbp]
+\centering
+\caption{SIP常用方法}
+\label{tab:sip_methods}
+\begin{tabularx}{\textwidth}{P{2.4cm}Y}
+\toprule
+\textbf{方法} & \textbf{用途} \\
+\midrule
+INVITE & 发起呼叫，携带SDP offer \\
+\addlinespace
+ACK & 确认200 OK，完成呼叫建立 \\
+\addlinespace
+BYE & 结束通话 \\
+\addlinespace
+REGISTER & 登记"号码在某IP上"，注册认证方式必需 \\
+\addlinespace
+OPTIONS & 探活，核查表F3用 \code{sipsak} 发的就是它 \\
+\addlinespace
+CANCEL & 取消尚未接听的呼叫 \\
+\addlinespace
+REFER & 转接，AI初筛后转人工依靠此方法 \\
+\addlinespace
+INFO & 传递DTMF按键等信息 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{SDP媒体协商}
+
+INVITE与200 OK里携带的SDP（Session Description Protocol）是媒体协商单：主叫给出自己支持的编解码列表（offer），
+被叫挑一个回（answer）。协商结果决定双方用什么编码通话。
+
+前文要求"编解码只留PCMA"，就是让offer里只有G.711A，避免被协商到G.729这类需要授权、且会让AI识别率下降的编码。
+SDP里的关键行是\code{m=audio ... RTP/AVP 8}，其中8即PCMA。
+
+\section{网络中的三类角色}
+
+\begin{table}[htbp]
+\centering
+\caption{SIP网络角色与项目设备对照}
+\label{tab:sip_roles}
+\begin{tabularx}{\textwidth}{P{3.2cm}P{3.6cm}Y}
+\toprule
+\textbf{角色} & \textbf{职责} & \textbf{项目中的对应设备} \\
+\midrule
+用户代理UA & 发起与接收呼叫，既发请求也回请求 & AI平台、话机、语音网关、PBX \\
+\addlinespace
+注册/代理服务器 & 登记号码位置，路由与转发请求 & 运营商或平台的SIP服务器 \\
+\addlinespace
+SBC / B2BUA & 隔离内外网、NAT穿越、安全与并发管理 & 平台SBC、IP-PBX \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{注册服务器}记的是"号码8001现在在192.168.1.50上"，对应注册认证方式。\textbf{IP对等}则是另一种模式——双方互加白名单信任，
+不注册，省掉有效期、保活与掉线重注册的麻烦。\textbf{代理服务器}只转发信令；\textbf{SBC / B2BUA}会真正"掐断再重连"两段会话，
+价值在于隐藏内网拓扑与做媒体代理。云呼叫中心的SBC通常就在这一位置。
+
+\section{认证、NAT与DTMF}
+
+把SIP放到实际网络里，有三个最容易踩的坑：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{NAT}。SIP消息里写的是内网IP，跨NAT后对端照这个地址回RTP就会跑进黑洞，表现为"能接通但没声音"或"单向音频"。
+	解决靠SIP ALG、\code{rport}、STUN/TURN，或让SBC做媒体代理。这也是核查表要求\textbf{RTP端口段整段映射}的原因——只开5060只能通信令，媒体通不了；
+	\item \textbf{DTMF按键}。若按带内（in-band）方式把按键当音频传，会被G.7xx编码压缩变形，AI外呼里"按1转人工"就会失效，
+	所以必须走\textbf{RFC2833}，把按键作为专门的RTP事件传；
+	\item \textbf{分层理解}。一次通话有三层：一条请求加响应叫\textbf{事务（transaction）}；INVITE/200 OK/ACK建立的长期关系叫
+	\textbf{对话（dialog）}；真正跑RTP的那段叫\textbf{会话（session）}。BYE结束的是dialog，不是只挂一次媒体。
+\end{enumerate}
+
+回到本书的主题：判断客户是不是SIP中继，本质就是在问——\textbf{对方的5060端口上有没有一个愿意接纳第三方的SIP对端（UA/SBC），
+它背后有没有真实号码和落地线路，以及它愿不愿意让第三方接进来}。三者缺一，上述流程就跑不起来。
+
 \chapter{判断方法：五层排查}
 
 五层排查的顺序是由粗到细、由便宜到昂贵。实际项目里，往往前两层就能筛掉大部分"看似可以、实际不可行"的客户。
@@ -129,7 +279,7 @@ AI外呼平台要的是第二种：\textbf{客户的电话系统能被SIP对端�
 
 \begin{table}[htbp]
 \centering
-\caption{四种接入形态及初步结论}
+\caption{五种接入形态及初步结论}
 \label{tab:access_type}
 \begin{tabularx}{\textwidth}{P{3.6cm}P{4.6cm}Y}
 \toprule
@@ -139,12 +289,50 @@ AI外呼平台要的是第二种：\textbf{客户的电话系统能被SIP对端�
 \addlinespace
 运营商IMS/SIP专线 & 有运营商提供的SIP账号（号码+密码），或指向运营商SBC的IP专线，通常配在企业网关里 & 是SIP，但要分清这条SIP是给谁的；若被企业PBX独占，需PBX再分出可用中继 \\
 \addlinespace
-企业自建IP-PBX或软交换 & 机房有机架式设备，Web管理界面，存在"中继/Trunk/外线/SIP对端"配置页 & 大概率可对接，重点是中继资源与许可余量 \\
+企业自建IP-PBX或软交换 & 机房有机架式设备，Web管理界面，存在"中继/Trunk/外线/SIP对端"配置页 & 大概率可对接，重点看它背后接的运营商外线与许可余量 \\
+\addlinespace
+企业自建模拟PBX（程控交换机） & 机房见老式机柜，各工位靠电话线（RJ11）拉过来，无机架式IP设备 & 本质是模拟线汇聚，\textbf{不是SIP中继}，但可以改造，见第\ref{sec:scene_e}节 \\
 \addlinespace
 云呼叫中心/云总机 & 无本地设备，坐席用网页或软电话，号码由云平台提供 & 多数不开放SIP裸接入，只给API或坐席SDK，需单独评估 \\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\subsection{注意区分两类"中继"}
+
+表里的"中继"一词，实际指两个完全不同的东西，混在一起谈很容易得出错误结论：
+
+\begin{table}[htbp]
+\centering
+\caption{两类"中继"的区别}
+\label{tab:two_trunks}
+\begin{tabularx}{\textwidth}{P{4.2cm}P{2.2cm}Y}
+\toprule
+\textbf{类型} & \textbf{方向} & \textbf{作用与提供者} \\
+\midrule
+PBX对内的SIP中继能力 & 对AI平台 & 决定AI平台\textbf{能不能接入}发起呼叫；由PBX自身提供（靠配置与许可） \\
+\addlinespace
+PBX对外的运营商外线 & 对PSTN & 决定\textbf{有没有真实号码}、呼叫能不能打到公网手机；由运营商提供（模拟线、E1/PRI、SIP Trunk三种之一） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+关键点：\textbf{企业IP-PBX本身不产生电话号码}。它只是一台交换机，所有对公网的号码资源都来自它背后接的运营商外线。
+因此看到"客户有IP-PBX"不能直接判定可用，必须再问一句：\textbf{这台PBX后面接的是哪类外线、有几条、号码是什么、是否已经实名报备}。
+
+由此得到三种情况：
+
+\begin{itemize}[leftmargin=2em]
+	\item \textbf{PBX后面已接运营商SIP中继或E1}：号码齐全，PBX只需再开一条SIP Trunk给AI平台，把呼叫路由到已有外线上，
+	主叫沿用现有号码，可直接落地；
+	\item \textbf{PBX后面只接模拟线或E1}：号码也有，只是入口是模拟接口。此时有两条路：走PBX的SIP中继接入，由PBX把呼叫转到
+	模拟外线（PBX充当网关）；或直接加FXO/E1网关绕过PBX；
+	\item \textbf{PBX一条外线都没接}（纯内部分机，只做内部互打）：没有对公网号码，AI外呼根本打不出去，必须先向运营商申请线路。
+\end{itemize}
+
+另有一个容易忽略的限制：运营商SIP中继通常限制可注册的终端数或IP地址。若PBX已占用该中继，从PBX再分一条给AI平台
+\textbf{不额外消耗运营商的会话数}（会话只算PBX到运营商这一段）；但若AI平台\textbf{直连运营商SIP}（绕过PBX），
+就要确认该中继允许多少注册终端、允许多少并发。
 
 常见的IP-PBX与软交换包括：Asterisk、FreeSWITCH、3CX、Avaya、Cisco CUCM、华为U1900系列、Yeastar、方位、星网锐捷等。
 这些设备在架构上都支持SIP对端，判断的重点不在"能不能"，而在"给不给"和"够不够"。
@@ -160,7 +348,7 @@ AI外呼平台要的是第二种：\textbf{客户的电话系统能被SIP对端�
 
 \subsection{是否支持第三方SIP终端接入}
 
-判断依据：管理界面里能否新建"通用SIP中继"而非只能选厂商预设的几种对端模板。能新建通用中继，
+判断依据：管理界面里能否新建"通用SIP中继"，而非只能选厂商预设的几种对端模板。能新建通用中继，
 并且能自定义目标地址、端口、认证方式、编解码表，才算真正开放。
 
 \subsection{并发与许可}
@@ -188,8 +376,11 @@ AI外呼平台要的是第二种：\textbf{客户的电话系统能被SIP对端�
 \textbf{核查项} & \textbf{典型问题} & \textbf{影响} \\
 \midrule
 外线数量 & 运营商只给了2条中继 & AI外呼并发上限被锁死，项目无法验收 \\
+\addlinespace
 当前并发占用 & 现有人工坐席白天占满 & AI外呼只能在夜间时段跑，业务受限 \\
+\addlinespace
 可扩容余量 & 运营商合同已满额，加线需重新签约 & 工期从数天变成数周 \\
+\addlinespace
 使用限制条款 & 合同禁止二次接入、禁止自动外呼 & 合规红线，可能直接否掉项目 \\
 \bottomrule
 \end{tabularx}
@@ -286,8 +477,41 @@ IP对等（IP-based Trunk） & 按IP白名单信任，无需REGISTER & 配置最
 
 \chapter{改造路径}
 
-如果判断结论是"不是SIP中继"，按客户现状分四类处理。四条路的改动量与工期差别很大，
-优先级从高到低依次为：借用现有IP-PBX、加语音网关、换线路、走API或转接。
+如果判断结论是"不是SIP中继"，按客户现状分五类处理。各路线的改动量与工期差别很大，总体优先级为：
+借用现有IP-PBX、加语音网关、程控交换机场景改造、换线路、走API或转接。
+
+\begin{quote}
+本章所有场景均\textbf{不考虑电话路数是否足够}——线路不足属于扩容问题，可另行加线或加中继，不影响接入方案的选型。
+见第\ref{sec:capacity}节。
+\end{quote}
+
+\section{五个场景速览}
+
+先看这张表，能快速判断客户属于哪一类。详细做法见后续各节。
+
+\begin{table}[htbp]
+\centering
+\caption{五个场景速览}
+\label{tab:scenes}
+\begin{tabularx}{\textwidth}{P{2.8cm}P{5.4cm}Y}
+\toprule
+\textbf{场景} & \textbf{客户长什么样} & \textbf{怎么改 / 改动量} \\
+\midrule
+A 加网关 & 有电话线，班台上是电话机，但机房没有像样的交换机（或只有简单的配线架） & 在电话线与AI平台之间加一台语音网关，把模拟线转成SIP；小，1--3天 \\
+\addlinespace
+B IP-PBX开Trunk & 机房有IP-PBX（能插网线的程控设备），工位是IP话机 & 在PBX上开一条SIP Trunk给AI平台，纯配置；最小，无需硬件 \\
+\addlinespace
+C 云呼叫中心 & 没有本地设备，坐席在网页或软件里接电话，号码由云平台供给 & 走平台API、号码改指，或只让AI做初筛后转接；中，取决于云平台 \\
+\addlinespace
+D 新申请线路 & 一条电话线都没有，或客户不愿动老系统 & 向运营商新申请SIP中继或E1，只给AI平台用；中，需等运营商 \\
+\addlinespace
+E 程控交换机改造 & 机房有老式程控交换机，工位全是模拟话机，靠电话线拉到桌上 & 在交换机外线口外侧串一台网关，借现有线路给AI用；中，要现场调挂机信号 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+一句话概括选择逻辑：有机房设备、能插网线 $\to$ 走B（开Trunk）或E（串网关）；只有电话线、没有设备 $\to$ 走A（加网关）；
+什么都没有 $\to$ 走D（新申请）；坐席在云端 $\to$ 走C（看平台能力）。
 
 \section{场景A：纯模拟线或E1数字中继}
 
@@ -330,16 +554,303 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 	\item 编解码支持G.711，且可关闭不需要的压缩编码。
 \end{itemize}
 
-\subsection{优缺点}
-
 \textbf{优点}：不改运营商合同、不动客户现有电话系统，落地最快，通常1--3天可完成安装调试。
 
 \textbf{缺点}：网关本身是单点，需考虑冗余（双电源、备机）；FXO网关对挂机检测敏感，
 现场的极性反转、忙音频率必须实测，否则会出现"外线不释放、呼叫占线"的经典故障。
 
+\subsection{一个必须先明确的前提：SIP对端是"服务"，不是一个IP}
+
+网关的SIP侧需要配置的是\textbf{对端服务地址}，即AI外呼平台的SBC地址（或平台指定的SIP服务器）。
+\textbf{只有一条运营商的宽带、一个公网IP，并不能直接对接}：公网IP只是网络层的可达，SIP层还需要有一个服务在5060端口上应答INVITE。
+
+所以场景A的前置条件是以下三者之一：
+
+\begin{table}[htbp]
+\centering
+\caption{SIP对端服务的三种来源}
+\label{tab:sip_peer_source}
+\begin{tabularx}{\textwidth}{P{3.6cm}Y Y}
+\toprule
+\textbf{来源} & \textbf{提供什么} & \textbf{适用} \\
+\midrule
+AI外呼平台（本项目默认） & 平台SBC的SIP地址/域名、端口、编解码要求；若走IP对等还需告知其出口IP以便互相加白 & 正常路径，绝大多数项目走这条 \\
+\addlinespace
+第三方SIP服务商 & SIP服务器地址 + 账号密码（或IP对等），以及号码资源 & 平台不提供接入、需要自建接入层时 \\
+\addlinespace
+运营商 & 运营商SIP中继的SBC地址 + 账号，以及号码 & 客户自己向运营商申请线路、由网关直连运营商 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{常见的误解}：以为"网关有公网IP就能用"。实际上网关有公网IP只解决了"别人能找到我"；还需要有
+"一个愿意接我呼叫的SIP服务平台"。如果手上只有一个公网IP、没有平台地址，网关配好了也发不出任何一通电话，
+此时应向AI外呼平台索要SIP接入参数。
+
+\subsection{网关SIP配置六步}
+
+网关在这一段做两侧翻译：一侧是电话线的"话机"，另一侧是AI平台的"SIP对端"。配置本质就是把两侧各自配好，再把两者连起来。
+
+\subsubsection{第0步：先定三件事}
+
+\begin{table}[htbp]
+\centering
+\caption{配置前必须先确定的三项}
+\begin{tabularx}{\textwidth}{P{3.2cm}P{4.4cm}Y}
+\toprule
+\textbf{项目} & \textbf{说明} & \textbf{为什么必须先定} \\
+\midrule
+认证方式 & IP对等（白名单）还是注册认证（账号密码） & 决定后面填什么，不能中途改 \\
+\addlinespace
+网关IP规划 & 网关是否需要公网IP，或放内网做端口映射 & 决定平台侧能否连进来 \\
+\addlinespace
+编解码 & 统一G.711A（PCMA，国内用A律） & 国内运营商基本都是A律，选错会有杂音或打不通 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{建议优先用IP对等}：注册认证要处理有效期、NAT保活、掉线重注册，问题多且难排查；IP对等只要两边互加白名单。
+
+\subsubsection{第1步：网络与基础设置}
+
+在网关的"网络设置"里：
+
+\begin{itemize}[leftmargin=2em]
+	\item \textbf{静态IP}：不要用DHCP，否则重启换IP，平台白名单失效；
+	\item \textbf{NTP时间同步}：必须配，日志时间不准没法排查；
+	\item \textbf{关闭不需要的服务}：HTTP管理端口如非必要不对外，改了端口且限内网访问。
+\end{itemize}
+
+\subsubsection{第2步：配置FXO口（面向运营商模拟线这一侧）}
+
+这一步与SIP无关，但决定模拟线能不能正确挂断：
+
+\begin{table}[htbp]
+\centering
+\caption{FXO端口关键参数}
+\begin{tabularx}{\textwidth}{P{3.2cm}P{4.4cm}Y}
+\toprule
+\textbf{参数} & \textbf{典型值} & \textbf{说明} \\
+\midrule
+挂机检测方式 & 忙音检测（Busy Tone）或极性反转（Polarity Reversal） & 必须现场实测。国内多数线路用忙音检测，也有用极性反转的 \\
+\addlinespace
+忙音频率 & 450Hz & 国内标准，DTMF与外线忙音不同，要分别配 \\
+\addlinespace
+忙音周期 & 通0.35s / 断0.35s & 听到"嘟—嘟—嘟"时线路才判定对方挂机 \\
+\addlinespace
+拨号方式 & 音频（DTMF） & 不要选脉冲（老式转盘电话才用） \\
+\addlinespace
+来电显示类型 & FSK / DTMF，按运营商 & 配错会显示不出来电号码（对外呼影响不大，但影响排查） \\
+\addlinespace
+增益 & 默认0，按需 $\pm$3dB & 有回声或声音太小时调，AI识别效果对增益很敏感 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{关键提醒}：挂机检测配错最典型的故障是"外线不释放、一直占线"——对方挂了，网关以为没挂，线路被一直占着，
+后续呼叫全部失败。上线前一定要用真机拨测并挂断，观察网关日志里线路是否回到\code{idle}。
+
+\subsubsection{第3步：配置SIP中继（核心）}
+
+IP对等方式的典型配置：
+
+\begin{table}[htbp]
+\centering
+\caption{IP对等方式的SIP中继参数}
+\begin{tabularx}{\textwidth}{P{3.4cm}P{4.2cm}Y}
+\toprule
+\textbf{参数} & \textbf{值} & \textbf{说明} \\
+\midrule
+中继名称 & \code{ai-outbound}（自定） & 便于后续识别 \\
+\addlinespace
+对端地址 / 目标SIP服务器 & AI平台SBC的地址（IP或域名） & 由平台侧提供 \\
+\addlinespace
+对端端口 & 5060（UDP） & 平台多数用UDP 5060 \\
+\addlinespace
+认证方式 & 无 / IP认证 & 不填账号密码 \\
+\addlinespace
+本端监听端口 & 5060 & 网关自己监听的端口 \\
+\addlinespace
+允许接入的IP & 平台SBC的IP & 网关侧白名单，部分型号在"安全/ACL"里加 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+注册认证方式：额外需要SIP账号、认证用户名、密码、注册服务器地址（由平台侧提供），并配置注册有效期
+（1800秒常见，部分平台要求300）与OPTIONS心跳保活（30--60秒）。
+
+编解码在这一层最易出错。在"SIP设置 $\to$ 编解码/Codec"里只保留G.711A：
+
+\begin{verbatim}
+首选：PCMA (G.711A)   ← 国内必选
+次选：PCMU (G.711U)   ← 备用
+禁用：G.729、G.723、iLBC、GSM 等
+\end{verbatim}
+
+G.729需要授权，平台侧多半没有；其他压缩编码还会引入转码延迟，AI识别率会明显下降。只留G.711A能规避很多"有杂音、听不清"的问题。
+
+DTMF传输方式设为RFC2833（RFC4733）。AI外呼中常有按键交互需求（如"按1转人工"），配成带内（in-band）会被编解码压坏，导致按键无效。
+
+\subsubsection{第4步：配置路由}
+
+这是"呼叫从AI平台进来后从哪个FXO口出去"的规则。各品牌叫法不同（FreePBX叫outbound route，Yeastar叫"路由/中继组"，
+Grandstream叫"呼叫路由"）：
+
+\begin{table}[htbp]
+\centering
+\caption{SIP到FXO的路由规则}
+\begin{tabularx}{\textwidth}{P{3.4cm}Y}
+\toprule
+\textbf{规则项} & \textbf{配置} \\
+\midrule
+主叫来源 & 来自 \code{ai-outbound} 这个SIP中继 \\
+\addlinespace
+被叫形态 & 任意被叫号码（匹配所有，如 \code{\_X.} 或 \code{.*}） \\
+\addlinespace
+目标 & FXO端口组（Port Group），轮询或顺序 \\
+\addlinespace
+主叫号码（From/CLI） & 透传，或指定线路的固定号码 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+两个关键点：
+
+\begin{itemize}[leftmargin=2em]
+	\item \textbf{主叫号码必须正确透传}。网关若不发主叫号码，或发的不是线路报备过的号码，运营商侧可能直接拒绝（403），
+	或接通后被叫看不清来源。主叫必须用运营商报备过的号码；
+	\item \textbf{被叫号码不要额外加前缀}。AI平台发出的就是完整号码（如 \code{13800001234}），网关原样透传给运营商即可，
+	不要中间加9之类的出局前缀，除非运营商明确要求。
+\end{itemize}
+
+\subsubsection{第5步：平台侧同步配置}
+
+\begin{itemize}[leftmargin=2em]
+	\item 对端 = 网关公网IP / 端口5060；
+	\item 编解码G.711A；
+	\item 若网关在内网，平台侧填端口映射后的公网地址。
+\end{itemize}
+
+网关在内网时，路由器上必须做：SIP 5060（UDP）静态映射到网关内网IP；RTP端口段（依网关型号，常见10000--20000
+或5000--10000）整段映射，不能只映射一小段。
+
+\subsubsection{第6步：验证}
+
+\begin{table}[htbp]
+\centering
+\caption{场景A的验证步骤}
+\begin{tabularx}{\textwidth}{P{2.6cm}P{5.6cm}Y}
+\toprule
+\textbf{步骤} & \textbf{操作} & \textbf{通过标准} \\
+\midrule
+探活 & \code{sipsak -s sip:100@<网关IP> -v} & 回 \texttt{200 OK} \\
+\addlinespace
+试呼 & 从AI平台发起INVITE & 回 \texttt{100 $\to$ 180 $\to$ 200}，SDP里 \code{m=audio ... RTP/AVP 8}（8 = PCMA） \\
+\addlinespace
+通话 & 真实拨打自己的手机 & 能听到、无杂音、无回声 \\
+\addlinespace
+挂断 & 对方挂机 & 网关日志里FXO口3秒内回到 \code{idle}（最关键） \\
+\addlinespace
+并发 & 同时发起N路 & N路都通，无486 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{最小配置清单（现场可直接照抄）}
+
+\begin{verbatim}
+【FXO 端口】
+  挂机检测 = 忙音检测（现场实测）
+  忙音频率 = 450Hz，通断 0.35/0.35
+  增益 = 0dB（按需调）
+【SIP 中继】
+  对端地址 = <平台SBC地址>
+  端口 = 5060/UDP
+  认证 = IP 对等（白名单）
+  Codec = 仅 PCMA(G.711A)
+  DTMF = RFC2833
+【路由】
+  来源 = ai-outbound
+  被叫 = 任意
+  目标 = FXO 端口组
+  主叫 = 透传已报备号码
+【网络】
+  网关静态 IP、NTP 同步
+  RTP 端口段整段映射
+\end{verbatim}
+
+\subsection{三个最高频的坑}
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{只映射了5060，没映射RTP端口段}：表现为"能接通但没声音"或"单向音频"；
+	\item \textbf{挂机检测配错}：表现为"打一通电话后线路一直被占"；
+	\item \textbf{Codec保留了G.729且被优先协商}：表现为"接通了，但AI听不清或延迟很大"。
+\end{enumerate}
+
+\subsection{FXO与E1网关的配置差异}
+
+场景A的两种线路在网关配置上侧重点完全不同，不能照搬：
+
+\begin{table}[htbp]
+\centering
+\caption{FXO与E1网关配置差异}
+\label{tab:fxo_e1}
+\begin{tabularx}{\textwidth}{P{2.4cm}Y Y}
+\toprule
+\textbf{对比项} & \textbf{FXO网关（模拟线）} & \textbf{E1网关（数字中继）} \\
+\midrule
+线路接入 & RJ11电话线，每线一端口 & 同轴或120$\Omega$双绞，一条E1承载30路话路 \\
+\addlinespace
+核心配置 & \textbf{挂机检测}（忙音/极性反转）、增益 & \textbf{信令类型}（PRI/SS7/R2）、CRC、线路编码（HDB3）、时钟同步 \\
+\addlinespace
+并发 & 并发 = 物理外线数，受限于买了几条线 & 并发 $\le$ 30路，取决于开通的时隙数 \\
+\addlinespace
+主叫号码 & 由线路的来电显示提供，需按线路配FSK/DTMF & 由信令消息携带（PRI的Calling Party Number），需与运营商核对号码格式 \\
+\addlinespace
+常见故障 & 外线不释放、回声、来电显示缺失 & 信令不通（告警LOS/RAI）、时隙错位、时钟滑码 \\
+\addlinespace
+调试难度 & 低，现场可逐条线拨测 & 中高，需看信令跟踪，通常需运营商配合对端联调 \\
+\addlinespace
+时钟 & 无 & \textbf{必须由运营商侧提供时钟源}（网关设为从时钟），时钟配错会出现断续、杂音 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+E1网关没有"忙音检测"这类参数，因为挂机由信令消息（DISCONNECT）表达，不靠听音。反过来，E1的信令类型一旦配错
+（该PRI的却配成R2），整条中继都起不来，且报错信息通常很隐晦，建议由熟悉该运营商制式的工程师配置。
+
 \section{场景B：企业IP-PBX未开SIP中继}
 
 如果客户已有IP-PBX，只是没给第三方开放接口，这是最省成本的路径——纯配置，无硬件。
+
+\subsection{前提：PBX后面必须有对外的运营商线路}
+
+这一点必须先说清楚，否则很容易做成"配置全对、电话打不出去"。IP-PBX本身只是一台内部交换机，
+\textbf{它不产生号码、也不产生线路}。要让AI外呼打到客户手机上，PBX的背后必须已经具备对PSTN的出口，即下列三种之一：
+
+\begin{table}[htbp]
+\centering
+\caption{PBX背后线路与场景B可行性}
+\begin{tabularx}{\textwidth}{P{4.4cm}P{3.2cm}Y}
+\toprule
+\textbf{PBX背后接的线路} & \textbf{号码有没有} & \textbf{场景B是否可行} \\
+\midrule
+运营商SIP中继（SIP Trunk） & 有，运营商分配 & 可行，PBX再开一条Trunk给AI平台即可，主叫沿用现有号码 \\
+\addlinespace
+E1/PRI数字中继 & 有，运营商分配 & 可行，PBX把SIP呼叫转到E1出局 \\
+\addlinespace
+模拟外线（FXO） & 有，但线路数通常很少 & 技术可行，但并发被线路数锁死，实际应改走场景A加网关 \\
+\addlinespace
+\textbf{一条外线都没有}（纯内部分机） & \textbf{没有} & \textbf{不可行}，必须先申请线路，见场景D \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+判断方法很简单：去PBX的"中继/Trunk/外线"页面看已配置的对端。全是内部分机号段、没有指向运营商的对端，说明没有对外线路；
+有指向运营商SBC或IP的Trunk，或有E1板卡或FXO板卡，说明线路具备。
+
+\textbf{必须先问的一句话}：这台PBX现在能正常打出市话和手机吗？能打通，说明线路具备；打不通或只能内部互打，
+说明线路缺失，场景B不适用。
 
 \subsection{配置步骤}
 
@@ -351,10 +862,46 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 	\item 核实\textbf{并发许可}，不足则扩容或加线路。
 \end{enumerate}
 
+\subsection{主叫号码的处理（场景B特有的坑）}
+
+场景A里网关是把线路的号码原样透传，比较简单；场景B里号码要经过PBX这一跳，容易在PBX上被改写：
+
+\begin{itemize}[leftmargin=2em]
+	\item PBX的\textbf{出局路由}必须把主叫号码改写成运营商报备过的号码，不能是分机号（如8001），否则运营商侧会拒绝或标记为异常呼叫；
+	\item 如果客户有多条外线、号码不同，要确认AI外呼固定用哪个号码，并在路由上写死，不要随机选线；
+	\item 部分PBX默认对外部呼叫不做主叫透传（出于隐私考虑），必须在Trunk或路由上显式开启。
+\end{itemize}
+
 \subsection{风险提示}
 
 依赖PBX厂商配合。部分国产PBX对第三方SIP对端支持较差，尤其在需要转码、透传主叫号码、
 或跨NAT时，容易出现"能注册但打不通""能打通但单通"的问题，通常需要厂商工程师在场调试。
+
+\subsection{场景B与场景A的取舍}
+
+\begin{table}[htbp]
+\centering
+\caption{场景A与场景B取舍对照}
+\begin{tabularx}{\textwidth}{P{3.4cm}Y Y}
+\toprule
+\textbf{对比项} & \textbf{场景A（加网关）} & \textbf{场景B（PBX开Trunk）} \\
+\midrule
+是否需要硬件 & 需要（FXO或E1网关） & 不需要，纯配置 \\
+\addlinespace
+成本 & 网关采购费用 & 可能需PBX许可扩容费用 \\
+\addlinespace
+前提 & 有模拟线或E1，且能接线到网关 & PBX已接运营商线路，且厂商开放第三方SIP对端 \\
+\addlinespace
+对既有电话系统的影响 & 无，并行接入 & 需改PBX配置，有影响面 \\
+\addlinespace
+落地速度 & 1--3天 & 取决于厂商配合，1天到数周不等 \\
+\addlinespace
+风险 & 网关单点、挂机检测调优 & 厂商锁定、主叫改写、许可不足 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+如果客户既没有空闲的PBX中继许可、又不想厂商介入，那么即使有PBX，也建议退回场景A加网关，反而更可控。
 
 \section{场景C：云呼叫中心或SaaS话务}
 
@@ -368,7 +915,7 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 \toprule
 \textbf{优先级} & \textbf{方案} & \textbf{做法} & \textbf{适用条件} \\
 \midrule
-一 & 走平台开放能力 & 申请云平台的SIP互联或有SIP能力的号码托管，直接接AI平台 & 平台开放了SIP对接或号码可由客户自行指向 \\
+一 & 走平台开放能力 & 申请云平台的SIP互联，或有SIP能力的号码托管，直接接AI平台 & 平台开放了SIP对接，或号码可由客户自行指向 \\
 \addlinespace
 二 & 号码改指 & 让运营商侧把号码的SIP接入指向AI平台，云平台并行或弃用 & 客户对号码有控制权，且原平台合同允许 \\
 \addlinespace
@@ -382,7 +929,7 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 
 \section{场景D：完全没有电话系统}
 
-客户没有座机、没有PBX，只有手机。这种客户反而最简单——直接申请一条SIP中继线路给AI平台用。
+客户没有座机、没有PBX，只有手机。这种客户反而最简单——直接申请一条SIP中继线路给AI平台用：
 
 \begin{enumerate}[label=\arabic*.,leftmargin=2em]
 	\item 向运营商申请\textbf{SIP中继产品}（电信、联通均有企业级SIP中继），或向第三方SIP服务商申请；
@@ -392,6 +939,210 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 \end{enumerate}
 
 这是最干净的方案：客户不需要拥有自己的电话系统，AI平台直接持有线路。代价是线路费用由谁承担需要商务明确。
+
+\section{场景E：模拟电话 + 自建程控交换机，且要求不换原有系统}
+\label{sec:scene_e}
+
+这是国内传统企业里最常见、也最容易被轻视的一种形态：机房一台老式程控交换机，各工位全是\textbf{模拟电话机 + 电话线}，
+员工桌上的电话照常用，客户不希望动它。
+
+\subsection{先明确结论}
+
+程控交换机（模拟PBX）\textbf{不提供SIP接口}，不能像场景B那样开一条Trunk就完事。但它也不是死路——
+它的所有外线都汇聚在机房，改造的着眼点就在这个汇聚点上。而且"保留原有电话系统不变"这个要求是\textbf{完全可满足的}：
+改造只发生在交换机与外界之间，员工桌上的电话机、内部拨号习惯都不受影响。
+
+\subsection{两条完全不同的路线}
+
+这里必须先做一个关键区分，否则很容易把简单问题做复杂：
+
+\begin{table}[htbp]
+\centering
+\caption{场景E的两条路线}
+\begin{tabularx}{\textwidth}{P{3.6cm}P{3.2cm}Y}
+\toprule
+\textbf{路线} & \textbf{打给谁} & \textbf{能否复用现有号码 / 速度} \\
+\midrule
+路线一：只借道外线 & 外部客户 & 可以，主叫用客户报备过的号码；快，1--3天 \\
+\addlinespace
+路线二：改造内部分机 & 内部员工的分机 & 不涉及；中，需要动模拟侧 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+绝大多数AI外呼项目的需求都是\textbf{路线一}：AI打电话给外部客户。只有在"AI要接听客户回电并转给内部分机"
+或"AI要给员工分机做外呼"这类需求下，才涉及路线二。
+
+\subsection{路线一：AI外呼借道现有线路出局}
+
+\textbf{核心思路}：在程控交换机的\textbf{外线口}与\textbf{运营商线路}之间串接一台语音网关，网关的SIP侧接AI平台，
+FXO侧接交换机的外线口。这样AI和交换机共用同一批运营商外线。
+
+\textbf{方案1：串接在交换机外侧（推荐）}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+运营商模拟线 $\to$ [FXO口] 语音网关 [FXO口] $\to$ 程控交换机外线口 $\to$ 各工位模拟电话\\[4pt]
+\hspace{4cm} $\to$ SIP $\to$ AI外呼平台
+}}
+\end{center}
+
+注意这台网关是\textbf{双面FXO}（一侧接运营商线、一侧接交换机外线口），或者用两台单面网关背靠背。好处是：交换机不用做任何配置；
+员工完全无感；AI和人工共用线路，线路不够时再扩容。
+
+\textbf{方案2：交换机外线口改接到网关，运营商线也进网关}
+
+FXS口在这里"模拟成一条外线"，对交换机来说还是那条老线路。
+
+\textbf{方案3：完全不借交换机，独立申请线路}
+
+如果客户同意新拉线路（或运营商能提供SIP中继），那就彻底绕开程控交换机：申请运营商SIP中继直接接AI平台（即场景D），
+或新拉几条模拟线只接语音网关、只给AI平台用。\textbf{这条路线最省事}，业务上也可控，代价是需要新增线路费用，且要重新做号码报备。
+
+\begin{table}[htbp]
+\centering
+\caption{场景E三条路的取舍}
+\begin{tabularx}{\textwidth}{P{3.4cm}Y Y}
+\toprule
+\textbf{维度} & \textbf{方案1/2（借道交换机）} & \textbf{方案3（独立线路）} \\
+\midrule
+复用现有号码 & 可以 & 不能，需要新号码 \\
+\addlinespace
+号码报备 & 复用既有报备 & 需重新报备 \\
+\addlinespace
+新增线路费用 & 无 & 有 \\
+\addlinespace
+与人工话务争抢 & 会争抢外线，需协调时段 & 完全隔离 \\
+\addlinespace
+实施复杂度 & 中，要现场摸清外线口与振铃/挂机行为 & 低 \\
+\addlinespace
+员工感知 & 无 & 无（另有一套号） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+如果客户坚决要求"保留原系统、不加新号码"，选方案1或2；如果客户更在意AI外呼不影响人工话务，选方案3。
+
+\subsection{路线二：需要打通内部分机时}
+
+如果业务要求AI能给员工分机拨号，或客户回电后AI要转接到某台模拟话机，那么仅靠外线串接是不够的——
+因为交换机的\textbf{内线侧是模拟的}，AI无法直接寻址分机。三种做法按推荐度排序：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{改造成IP-PBX}（最彻底，但违背"不改原系统"）。把程控交换机换成IP-PBX，工位话机换成IP话机或保留模拟话机加FXS网关。
+	工程量最大，通常只在客户本来就有升级计划时才采纳；
+	\item \textbf{在交换机上开"分机映射"}（折中）。若交换机支持外线接入的DID或按"呼入号码尾号"转分机，可让网关把AI的呼叫送入交换机某条外线口，
+	再由交换机按规则转到对应工位。限制：多数老式程控机只支持"拨总机后转分机"，AI需要会发DTMF按键（正好是RFC2833），
+	实际体验取决于交换机的IVR能力与AI的按键可靠性；
+	\item \textbf{双轨并存：AI侧单独一套，人工侧不动}（最务实）。AI外呼完全走独立线路，对外拨打用新号码；客户回电到新号码由AI平台自己接；
+	如果必须转人工，AI通过公网拨打员工手机号或公司总机号码转接。这条路的本质是\textbf{不打通内部分机，只打通人}，
+	绝大多数AI外呼场景都能用它闭环，且完全不碰程控交换机。
+\end{enumerate}
+
+\subsection{关于"先联系运营商能否提供SIP业务"}
+
+这个思路方向是对的，但要分清两件事：
+
+\begin{table}[htbp]
+\centering
+\caption{向运营商申请SIP的三种问法}
+\begin{tabularx}{\textwidth}{P{4.6cm}P{4.4cm}Y}
+\toprule
+\textbf{向运营商申请什么} & \textbf{得到什么} & \textbf{对本场景是否有用} \\
+\midrule
+把现有模拟线改成SIP中继 & 号码不变，接入方式从模拟变SIP，运营商给SBC地址+账号 & 有用，但需动交换机的外线接入方式，与"不改原系统"存在张力 \\
+\addlinespace
+新申请一条SIP中继（独立号码） & 新号码 + SIP接入 & \textbf{最实用}，直接给AI平台用，完全不动老系统 \\
+\addlinespace
+只问"你们支持SIP吗" & 销售口径的"支持" & 意义不大，必须落到具体产品、接入方式、能否保留原号码 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{建议的问法}（比"你们支持SIP吗"有效得多）：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item 我们现有N条模拟外线、号码是XXX，能否\textbf{原号不变}转为SIP中继接入？转换期间是否有停机？
+	\item 转为SIP后，运营商给出的\textbf{接入参数}是什么（SBC地址、认证方式、编码要求）？
+	\item 该SIP中继\textbf{是否允许接入第三方语音平台}（不是只能接运营商自己的设备）？
+	\item 这条中继允许多少\textbf{并发路数}、可扩容到多少？
+	\item 号码用于\textbf{自动外呼/AI外呼}是否需要额外报备或受限制？
+\end{enumerate}
+
+\textbf{"保留原有电话系统不变"这件事，运营商通常不能直接承诺}——因为改造点在交换机这一侧，运营商只管到"线"这一层。
+真正能保证"系统不变"的是\textbf{在交换机外侧串接网关}（方案1/2），而不是靠运营商改造。所以正确的做法是：
+
+\begin{quote}
+\textbf{先向运营商确认线路能不能变、能不能加，再决定改造点放在运营商侧还是本地网关侧。}
+\end{quote}
+
+如果运营商能原号转SIP：本地加一台FXS网关把SIP转回模拟，喂给老交换机的原外线口，员工无感。
+如果运营商只能新开线路：走方案3，AI独立一套号码，不碰交换机。
+
+\subsection{场景E的实施步骤}
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{摸清交换机}：型号、外线口数量与类型、当前是否还有空闲外线口、是否支持DID或IVR转分机；
+	\item \textbf{确认运营商侧}：按上面5个问题问清，明确是"原号转SIP"还是"新开线路"；
+	\item \textbf{选路线}：路线一（借道外线）还是路线二（打通分机），再选具体方案；
+	\item \textbf{准备网关}：双面FXO网关或FXS网关，型号按外线数与并发选；
+	\item \textbf{现场调FXO参数}：挂机检测、忙音周期、增益——这一步在程控交换机场景尤其关键，因为交换机自己的挂机信号与运营商线路可能不同，必须分别对齐；
+	\item \textbf{联调验证}：AI呼出 $\to$ 被叫手机接通 $\to$ 挂断 $\to$ 交换机侧外线释放；
+	\item \textbf{协调时段}：AI与人工共用外线时，约定AI外呼的时段与并发上限，避免占满线导致人工打不出去。
+\end{enumerate}
+
+\subsection{场景E的最大风险}
+
+\textbf{挂机信号不匹配}。串接后，网关要同时理解两边的挂机语义：运营商侧是忙音或极性反转，交换机侧可能是另一种。
+如果交换机发的是短促的"咔嗒"脉冲或特定频率的忙音，网关识别不了就会一直占线。\textbf{上线前必须现场用真机做
+"拨出—接通—挂断"的完整循环测试，并观察网关与交换机的日志。}
+
+其次是\textbf{外线争抢}。共用外线时，AI任务跑起来把线占满，人工坐席就打不出去，会直接引发内部矛盾。
+建议在方案上就明确：要么约定时段，要么给AI单独分配几条线。
+
+\section{线路不够怎么办：扩容的思路}
+\label{sec:capacity}
+
+前面各场景都假设"线路够用"，实际项目里线路不足是常态——尤其AI外呼要求满载并发，往往比客户现有线路多一个数量级。
+这一节专门讲扩容，\textbf{接入方案本身不受影响，只是换线路、加线路、加网关端口}。
+
+\subsection{先算清需求}
+
+更实用的算法：按\textbf{峰值同时通话数}确定。如果计划"20路同时打"，就是要20条可用话路，不是20个员工、也不是20条线轮流用。
+人工坐席常有2:1甚至3:1的收敛，AI外呼\textbf{不能收敛}。
+
+\subsection{四条扩容路径}
+
+\begin{table}[htbp]
+\centering
+\caption{四条扩容路径}
+\label{tab:capacity}
+\begin{tabularx}{\textwidth}{P{3.0cm}P{4.2cm}Y}
+\toprule
+\textbf{路径} & \textbf{做法} & \textbf{优点 / 限制} \\
+\midrule
+加模拟线 & 向运营商增加模拟外线 + 相应FXO端口 & 简单、单价低；每条线1路并发，20路就是20条物理线，规模上限低 \\
+\addlinespace
+加E1数字中继 & 一条E1 = 30路话路，加一条即可翻倍 & 单条即30路，性价比最高；需交换机有E1板卡或专门E1网关 \\
+\addlinespace
+改SIP中继 & 申请运营商SIP中继，路数按需开 & 扩容最灵活；需网络可达、需SBC/网关承接 \\
+\addlinespace
+混合 & 小并发用模拟线，大并发用E1/SIP & 兼顾成本；管理稍复杂 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{给场景E（程控交换机）的扩容建议}
+
+如果客户现有外线明显不够（比如只有4条，而AI需要20路），\textbf{强行走"借道交换机"是不划算的}：
+要么把交换机外线扩到20条（物理线、板卡、网关端口全部扩），要么就只能跑很低的并发。
+
+此时建议\textbf{改走独立线路}：新申请1条E1（30路）或SIP中继（按需开20--30路），这条线路\textbf{只给AI平台}，
+不经过程控交换机；人工话务仍走原有模拟线，互不干扰。这样既满足了"保留原有系统不变"，又解决了并发问题，
+是本项目里最推荐的组合。
+
+\textbf{提醒}：扩容的瓶颈往往不在线路，而在三个地方——运营商侧的号码与中继资源是否可加、客户机房是否有空间接新设备、
+网关/交换机的端口与许可是否够。这三项要在报价前问清，不能等实施时才发现。
 
 \chapter{项目推进清单}
 
@@ -454,6 +1205,171 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 \end{tabularx}
 \end{table}
 
+\section{现场核查表（可打印携带）}
+\label{sec:checklist}
+
+到客户现场时直接按本表逐项打勾。本表是前两节的精简合并版，供现场使用；核对完成后在末尾的结论页填写判定与建议路线。
+
+\begin{table}[htbp]
+\centering
+\caption{A. 现有电话系统}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+A1 & 对外线路类型 & $\square$ 模拟线 $\square$ E1/PRI $\square$ 运营商SIP \\
+A2 & 工位连接方式 & $\square$ IP话机+IP-PBX $\square$ 模拟话机+程控交换机 $\square$ 模拟话机直连运营商 $\square$ 无座机 $\square$ 混合 \\
+A3 & 设备品牌型号 & \\
+A4 & 软件/固件版本 & \\
+A5 & 机房是否见机架式IP设备 & $\square$ 是 $\square$ 否 \\
+A6 & 现有外线数量 & \_\_\_\_\_\_ 条 \\
+A7 & 是否还有空闲外线口 / 空闲分机口 & $\square$ 外线 \_\_\_\_\_\_ 个 $\square$ 分机 \_\_\_\_\_\_ 个 $\square$ 无 \\
+A8 & 现在能正常打市话和手机吗 & $\square$ 能 $\square$ 不能 \\
+A9 & 是否已用满运营商合同额度 & $\square$ 是 $\square$ 否 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{B. 号码与线路}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+B1 & 对外号码（主叫） & \\
+B2 & 号码归属（单位/运营商） & \\
+B3 & 是否已实名报备 & $\square$ 是 $\square$ 否 \\
+B4 & 报备的是哪个号码 & \\
+B5 & 运营商名称与客户经理 & \\
+B6 & 合同是否允许自动外呼 & $\square$ 允许 $\square$ 禁止 $\square$ 未明确 \\
+B7 & 是否有外呼时段/频次限制 & $\square$ 有 $\square$ 无 \\
+B8 & 是否有二次接入限制 & $\square$ 有 $\square$ 无 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{C. 中继与并发}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+C1 & 当前同时通话峰值 & \_\_\_\_\_\_ 路 \\
+C2 & 现有人工坐席数 & \_\_\_\_\_\_ 人 \\
+C3 & 项目要求AI并发 & \_\_\_\_\_\_ 路 \\
+C4 & 现有中继/外线能否承载 & $\square$ 能 $\square$ 不能 \\
+C5 & PBX中继许可余量 & \_\_\_\_\_\_ 路 \\
+C6 & 可扩容上限 & \_\_\_\_\_\_ 路 \\
+C7 & 扩容通道（加线/E1/SIP） & $\square$ 模拟线 $\square$ E1 $\square$ SIP $\square$ 不确定 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{D. 网络}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+D1 & 是否可提供公网IP & $\square$ 有 $\square$ 无 \\
+D2 & 公网IP数量 & \_\_\_\_\_\_ 个 \\
+D3 & 设备在公网还是内网 & $\square$ 公网 $\square$ 内网 \\
+D4 & 5060/UDP是否放行 & $\square$ 是 $\square$ 否 \\
+D5 & RTP端口段 & \_\_\_\_\_\_ --- \_\_\_\_\_\_ \\
+D6 & RTP端口段是否可整段映射 & $\square$ 是 $\square$ 否 \\
+D7 & 防火墙是否可调整 & $\square$ 是 $\square$ 否 \\
+D8 & 是否有SIP ALG（建议关闭） & $\square$ 有 $\square$ 无 $\square$ 不确定 \\
+D9 & NTP是否可用 & $\square$ 是 $\square$ 否 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{E. SIP能力与技术参数}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+E1 & 是否支持通用SIP中继（非仅自家设备） & $\square$ 支持 $\square$ 不支持 $\square$ 不确定 \\
+E2 & 可自定义对端地址与端口 & $\square$ 可 $\square$ 不可 \\
+E3 & 认证方式 & $\square$ IP对等 $\square$ 注册认证 \\
+E4 & 支持的编解码 & $\square$ G.711A $\square$ G.711U $\square$ G.729 $\square$ Opus $\square$ 其他 \\
+E5 & 是否可只保留G.711 & $\square$ 可 $\square$ 不可 \\
+E6 & DTMF方式 & $\square$ RFC2833 $\square$ in-band $\square$ 可切换 \\
+E7 & 是否支持SIP REFER（转接） & $\square$ 支持 $\square$ 不支持 $\square$ 不确定 \\
+E8 & 是否支持OPTIONS探测 & $\square$ 支持 $\square$ 不支持 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{F. 现场实测}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{4.4cm}P{3.4cm}Y}
+\toprule
+\textbf{\#} & \textbf{测试项} & \textbf{命令/方法} & \textbf{结果} \\
+\midrule
+F1 & 网络可达（ping） & \code{ping <设备IP>} & $\square$ 通 $\square$ 不通 \\
+F2 & SIP端口可达 & \code{telnet <设备IP> 5060} & $\square$ 通 $\square$ 不通 \\
+F3 & OPTIONS探活 & \code{sipsak -s sip:100@<IP> -v} & $\square$ 200 OK $\square$ 其他 \\
+F4 & INVITE试呼 & \code{sipp} & 回包：\_\_\_\_\_\_\_\_\_\_\_\_ \\
+F5 & SDP编解码 & 抓包看SDP & 实际编码：\_\_\_\_\_\_\_\_\_\_ \\
+F6 & 真实拨打手机 & 拨测 & $\square$ 通 $\square$ 通但杂音 $\square$ 单向 $\square$ 不通 \\
+F7 & 挂断后线路是否释放 & 观察日志 & $\square$ 3秒内idle $\square$ 未释放 \\
+F8 & 并发测试 & 同时N路 & N=\_\_\_\_，成功\_\_\_\_路 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{G. 配套与配合}
+\begin{tabularx}{\textwidth}{P{1.0cm}P{5.0cm}Y}
+\toprule
+\textbf{\#} & \textbf{核查项} & \textbf{结果} \\
+\midrule
+G1 & 电话系统厂商 & \\
+G2 & 厂商是否可配合调试 & $\square$ 可 $\square$ 需付费 $\square$ 不配合 \\
+G3 & 厂商联系人/电话 & \\
+G4 & 客户IT能否配合改防火墙 & $\square$ 能 $\square$ 不能 \\
+G5 & 是否需要采购语音网关 & $\square$ 需要 $\square$ 不需要 \\
+G6 & 网关是否有安装位置与电源 & $\square$ 有 $\square$ 无 \\
+G7 & 若需新线路，费用由谁承担 & \\
+G8 & 期望上线时间 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{H. 结论}
+
+\textbf{接入形态判定}：\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\\
+
+\textbf{建议改造路线}：
+
+\begin{itemize}[leftmargin=2em]
+	\item $\square$ 场景A　加语音网关（FXO / E1）
+	\item $\square$ 场景B　IP-PBX开SIP Trunk
+	\item $\square$ 场景C　云呼叫中心（平台对接 / 改指号码 / 仅转接）
+	\item $\square$ 场景D　新申请SIP中继线路
+	\item $\square$ 场景E　模拟程控交换机，外侧串接网关 / 改走独立线路
+\end{itemize}
+
+\textbf{阻塞项}（需先解决才能推进）：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+	\item \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+	\item \_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+\end{enumerate}
+
+\textbf{预估工期}：\_\_\_\_\_\_\_\_\_\_ 天　　\textbf{预估硬件}：\_\_\_\_\_\_\_\_\_\_\_\_\_\_\\
+
+\textbf{下一步动作}：\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_
+
 \chapter{结论}
 
 判断客户是否具备SIP中继，关键不是问，而是看三点：
@@ -470,8 +1386,17 @@ E1/PRI & E1网关 & Yeastar TG系列、Grandstream GXW450x、三汇SMG系列 & �
 	\item 客户已有IP-PBX：在PBX上开一条SIP Trunk，纯配置，成本最低；
 	\item 客户是模拟线或E1：加语音网关转SIP，改动最小，1--3天可落地；
 	\item 客户是云呼叫中心：优先谈平台开放能力，其次改指号码，最后考虑只做AI初筛加转接；
+	\item 客户是模拟程控交换机 + 全模拟分机：不换原系统也能做，在交换机外侧串接网关借道外线；
+	若并发要求高，改走独立线路更划算；
 	\item 客户无电话系统：直接申请SIP中继线路，最干净。
 \end{enumerate}
+
+关于"先联系运营商能否提供SIP业务"，思路正确，但要注意：运营商只能承诺到"线"这一层，
+\textbf{"保留原有电话系统不变"要靠在交换机外侧串接网关来实现，不能指望运营商改造}。正确顺序是——
+先向运营商确认能否原号转SIP、能否新开线路，再决定改造点放在运营商侧还是本地网关侧。
+
+扩容（线路不够）是独立问题，与接入方案不冲突：小并发加模拟线，大并发上E1（一条30路）或SIP中继（按需开路数）；
+AI与人工共用外线时，优先考虑给AI单独线路，避免争抢。
 
 最后提醒两点，它们不属于技术范畴，但决定项目成败：\textbf{运营商合同是否允许自动外呼}，
 以及\textbf{主叫号码是否已报备}。技术方案做得再漂亮，封号这一关过不去，项目一样归零。
