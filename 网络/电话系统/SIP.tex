@@ -418,6 +418,131 @@ SBC / B2BUA & 隔离内外网、NAT穿越、安全与并发管理 & 平台SBC、
 回到本书的主题：判断客户是不是SIP中继，本质就是在问——\textbf{对方的5060端口上有没有一个愿意接纳第三方的SIP对端（UA/SBC），
 它背后有没有真实号码和落地线路，以及它愿不愿意让第三方接进来}。三者缺一，上述流程就跑不起来。
 
+\section{四个进阶专题：现场问题定位}
+
+前面几节给出了结论，本节讲清"为什么"，四个专题分别对应项目里最容易出现争议的四类问题：编码决定听不听得清，
+NAT决定有没有声音，按键决定交不交互得了，状态码决定问题出在谁家。
+
+\subsection{专题一：编解码由双方协商决定}
+
+编码不是一方说了算，而是"报菜单"：主叫在INVITE里附上自己支持的编码列表（offer），被叫从清单里挑一个回在200 OK里（answer），
+双方都同意才开始传声音。图~\ref{fig:sdp_offer}画的是这个过程。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	party/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=2.8cm,minimum height=0.8cm,font=\small},
+	offer/.style={->,draw=blue!70!black,thick,font=\scriptsize},
+	ans/.style={->,draw=green!50!black,thick,font=\scriptsize},
+	med/.style={<->,draw=green!50!black,very thick,font=\scriptsize},
+]
+\node[party] (A) at (0,0) {主叫（网关）};
+\node[party] (B) at (10,0) {被叫（平台）};
+\draw[offer] (0.3,-1.0) -- node[above,align=center] {INVITE + SDP offer\\我支持：8 PCMA / 0 PCMU / 18 G729} (9.7,-1.0);
+\draw[ans] (9.7,-2.8) -- node[above,align=center] {200 OK + SDP answer\\我只接受：8 (PCMA)} (0.3,-2.8);
+\draw[med] (0.3,-4.2) -- node[above] {RTP语音流：双方统一用G.711A} (9.7,-4.2);
+\end{tikzpicture}
+\caption{SDP媒体协商：offer报菜单，answer定编码}
+\label{fig:sdp_offer}
+\end{figure}
+
+清单里的数字是编码的国际编号，两端都认：8是PCMA（G.711A），0是PCMU，18是G.729。前文要求"编解码只留PCMA"，
+道理就在这张图上——若offer里还留着G.729且被对方选中，声音要压缩再解压，既需授权又拉低AI识别率。
+\textbf{把offer裁剪到只剩8，是强制对方用G.711的唯一办法。}
+
+\subsection{专题二：NAT为什么"接通了却没声音"}
+
+这是现场最高频的怪故障。图~\ref{fig:nat_audio}画出了它的成因：网关在内网，5060做了映射，INVITE能到达平台、电话能接通；
+但SDP里写的是网关的内网地址，平台照这个地址回送语音，声音就掉进NAT黑洞。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	dev/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=2.6cm,minimum height=0.9cm,font=\small,align=center},
+	sig/.style={->,draw=blue!70!black,thick},
+	bad/.style={->,draw=red!70!black,thick,font=\scriptsize},
+	note/.style={rounded corners,font=\scriptsize,align=center},
+]
+\node[dev] (G) at (0,0) {语音网关\\内网192.168.1.10};
+\node[dev] (N) at (5,0) {路由器/NAT\\5060已映射};
+\node[dev] (S) at (10,0) {AI平台SBC\\公网};
+\draw[sig] (1.4,0) -- (3.6,0);
+\draw[sig] (6.4,0) -- (8.6,0);
+\node[font=\scriptsize,text=blue!70!black] at (5,0.75) {信令通了：INVITE经5060映射到达平台};
+\node[note,draw=orange!60!black,fill=orange!10] at (5,-1.5) {但SDP里写：声音发到192.168.1.10:10000};
+\draw[bad] (8.6,-3.0) -- node[above] {平台按内网地址回送语音} (1.4,-3.0);
+\node[font=\scriptsize,text=red!70!black] at (5,-3.45) {声音进不来：掉进NAT黑洞};
+\node[note,draw=green!60!black,fill=green!10] at (5,-4.5) {结果：单向音频。只映射5060不够，RTP端口段须整段映射};
+\end{tikzpicture}
+\caption{NAT导致单向音频的成因}
+\label{fig:nat_audio}
+\end{figure}
+
+解决有三条路：让SBC做媒体代理（声音也绕它一圈，最省事）、用\code{rport}或STUN/TURN让网关发现自己暴露在公网的地址和端口、
+或在路由器上把\textbf{RTP端口段整段映射}出去。最后这条是现场最常见的做法，也是核查表D4要问清"网关用哪一段端口、能否整段映射"的原因——
+只映射一小段，语音流可能落在没映射的端口上。
+
+\subsection{专题三：按键传错了会失效}
+
+AI外呼常要"按1转人工"，按键传错，前面全白打。按键有两种传法，图~\ref{fig:dtmf_compare}对比了两者。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	hb/.style={draw=red!60!black,fill=red!20,rounded corners,minimum width=5.2cm,minimum height=0.9cm,font=\small},
+	hg/.style={draw=green!60!black,fill=green!20,rounded corners,minimum width=5.2cm,minimum height=0.9cm,font=\small},
+	cb/.style={draw=red!60!black,fill=red!10,rounded corners,minimum width=5.2cm,minimum height=0.8cm,font=\scriptsize,align=center},
+	cg/.style={draw=green!60!black,fill=green!10,rounded corners,minimum width=5.2cm,minimum height=0.8cm,font=\scriptsize,align=center},
+]
+\node[hb] at (-2.9,0) {带内in-band（错误）};
+\node[hg] at (2.9,0) {RFC2833（正确）};
+\node[cb] at (-2.9,-1.3) {按键变成声音音调，混进话音};
+\node[cg] at (2.9,-1.3) {按键是独立数据包，不混进话音};
+\node[cb] at (-2.9,-2.5) {编码压缩 $\to$ 音调变形 $\to$ 识别失效};
+\node[cg] at (2.9,-2.5) {专门事件通道 $\to$ 原样送达 $\to$ 准确};
+\end{tikzpicture}
+\caption{按键的两种传输方式}
+\label{fig:dtmf_compare}
+\end{figure}
+
+带内方式把按键伪装成声音，一旦走编码压缩就可能变形，表现为"按键偶尔没反应"——通话本身正常，所以很难排查。
+RFC2833把按键当成独立的数据包传，与声音完全分开。核查表E4那一问不是走形式：设备若只支持带内，就得改配置，否则AI的按键菜单时灵时不灵。
+
+\subsection{专题四：状态码定位"问题出在谁家"}
+
+发出INVITE后对方回的数字，就是"卡在哪一步"的直接答案。抓包看到回码，再按码找责任方，不必到处猜。
+
+\begin{table}[htbp]
+\centering
+\caption{常见状态码与排障定位}
+\label{tab:status_debug}
+\begin{tabularx}{\textwidth}{P{2.8cm}P{4.0cm}Y}
+\toprule
+\textbf{回码} & \textbf{含义} & \textbf{现场处理方向} \\
+\midrule
+401 / 407 & 需要认证 & 账号密码没配或填错，向平台或运营商索取 \\
+\addlinespace
+403 & 禁止 & 主叫号码未报备，或本端IP不在对方白名单 \\
+\addlinespace
+404 & 号码不存在 & 被叫号码或路由前缀配错，核对平台要求的号码格式 \\
+\addlinespace
+486 & 对方忙 & 线路占满，属扩容问题而非故障 \\
+\addlinespace
+180 & 振铃 & 人还没接，不算接通 \\
+\addlinespace
+200 OK & 接听 & 这才是接通率统计的依据 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+其中\texttt{403}最常见也最容易被误判成技术问题：配置全对，就是不许你打——正对应核查表B组的合规红线。
+\texttt{486}说明线路不够，不是设备坏了。而\texttt{180}与\texttt{200}的区别决定接通率数据真实不真实。
+
+四个专题串起来，覆盖了项目里最容易出现争议的四类问题：编码（听不听得清）、NAT（有没有声音）、
+按键（交不交互得了）、状态码（问题出在谁家）。对应核查表的检查项依次是E3、D4与D5、E4、F4与F5。
+
 \chapter{判断方法：五层排查}
 
 五层排查的顺序是由粗到细、由便宜到昂贵。实际项目里，往往前两层就能筛掉大部分"看似可以、实际不可行"的客户。
