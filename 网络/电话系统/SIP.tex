@@ -145,6 +145,128 @@ SIP（Session Initiation Protocol，会话发起协议，RFC 3261）是\textbf{�
 负责谁与谁通话、如何找到对方、通话何时开始与结束，但它\textbf{本身不传声音}。声音走的是另一条路：RTP
 （Real-time Transport Protocol）。理解这一点，就能解释现场最常见的疑问：为什么"有公网IP、网关也配好了"仍然打不通电话。
 
+\section{从零理解SIP}
+
+前面是"听懂"，这一节用四张图把它变成"看懂"。按顺序看完这四张图，就能从"打电话"一路走到"客户现场判断"，
+不必先记术语。图后再展开细节，作为查阅用。
+
+\textbf{第一张图：一通电话其实是两件事。}左边是你，右边是对方。上面那条蓝线负责把人找到、让对方接起来、说完挂断，
+叫\textbf{信令}；下面那条绿线才是你真正说的话，叫\textbf{媒体}。SIP只管上面那条，它自己一个字都不传。
+这就解释了反复强调的一点：公网IP只解决"网上能找到这台机器"，但蓝线那头必须有一个程序愿意在5060端口应答你的请求。
+没有这个对端，网关配得再对也发不出一通电话。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	who/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=1.5cm,minimum height=0.9cm,font=\small},
+	sig/.style={->,draw=blue!70!black,thick},
+	med/.style={->,draw=green!50!black,thick},
+]
+\node[who] (me) at (0,0) {你};
+\node[who] (you) at (10,0) {对方};
+\draw[sig] (0.9,0.4) -- node[above,align=center] {信令（SIP）\\找人、约定、挂断} (9.1,0.4);
+\draw[med] (0.9,-0.4) -- node[below] {媒体（RTP）：真正的话音} (9.1,-0.4);
+\end{tikzpicture}
+\caption{一通电话的两条路径：SIP只管上面那条}
+\label{fig:two_paths}
+\end{figure}
+
+\textbf{第二张图：SIP地址跟电子邮件地址写法一样。}@前面是"谁"（账号或号码），@后面是"在哪台设备上"。
+SIP里\code{5060}是默认端口，相当于门牌号；号码后面也可以是手机或外线号。这一层只是寻址格式，
+真正通话时同一个号码背后的声音走的是另一条RTP通路。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	lbl/.style={font=\small,anchor=east},
+	mailbox/.style={draw=blue!60!black,fill=blue!10,rounded corners,minimum height=0.8cm,font=\small},
+	sipbox/.style={draw=green!60!black,fill=green!10,rounded corners,minimum height=0.8cm,font=\small},
+]
+\node[lbl] at (-0.3,1.0) {电子邮件};
+\node[mailbox,minimum width=3.4cm] at (1.7,1.0) {zhangsan};
+\node[font=\Large] at (3.7,1.0) {@};
+\node[mailbox,minimum width=4.4cm] at (6.3,1.0) {example.com};
+\node[lbl] at (-0.3,-0.2) {SIP地址};
+\node[sipbox,minimum width=3.4cm] at (1.7,-0.2) {sip:8001};
+\node[font=\Large] at (3.7,-0.2) {@};
+\node[sipbox,minimum width=4.4cm] at (6.3,-0.2) {192.168.1.10:5060};
+\node[font=\scriptsize,text=gray] at (1.7,1.55) {用户名};
+\node[font=\scriptsize,text=gray] at (6.3,1.55) {邮件服务器};
+\node[font=\scriptsize,text=gray] at (1.7,-0.75) {号码};
+\node[font=\scriptsize,text=gray] at (6.3,-0.75) {设备地址与端口};
+\end{tikzpicture}
+\caption{SIP地址与电子邮件地址结构相同}
+\label{fig:addr_compare}
+\end{figure}
+
+\textbf{第三张图：一通电话怎么走完。}图~\ref{fig:call_seq}按时间顺序画出每一条消息，箭头指向接收方，
+因此一眼就能看出请求由谁发起：INVITE由主叫发出，100 Trying、180 Ringing、200 OK由被叫返回，
+ACK再由主叫确认，RTP语音双向流动，BYE可由任一方发出。记住"邀请$\to$响铃$\to$接听$\to$说话$\to$挂断"这条主线就不会乱。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	party/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=2.6cm,minimum height=0.7cm,font=\small},
+	life/.style={draw=gray!50,dashed,thin},
+	req/.style={->,draw=blue!70!black,thick,font=\scriptsize},
+	med/.style={<->,draw=green!50!black,very thick,font=\scriptsize},
+]
+\node[party] (A) at (0,0) {主叫（发起方）};
+\node[party] (B) at (9,0) {被叫};
+\draw[life] (A.south) -- (0,-9.7);
+\draw[life] (B.south) -- (9,-9.7);
+
+\draw[req] (0.2,-1.0) -- node[above,align=center] {INVITE（含SDP offer）} (8.8,-1.0);
+\node[anchor=west,font=\scriptsize,text=blue!70!black] at (0.2,-0.85) {请求由主叫发起};
+
+\draw[req] (8.8,-2.3) -- node[above] {100 Trying} (0.2,-2.3);
+\draw[req] (8.8,-3.6) -- node[above] {180 Ringing} (0.2,-3.6);
+\draw[req] (8.8,-4.9) -- node[above,align=center] {200 OK（含SDP answer）} (0.2,-4.9);
+\draw[req] (0.2,-6.2) -- node[above] {ACK} (8.8,-6.2);
+
+\draw[med] (0.2,-7.4) -- node[above] {RTP 语音流（双向）} (8.8,-7.4);
+
+\draw[req] (8.8,-8.6) -- node[above] {BYE} (0.2,-8.6);
+\draw[req] (0.2,-9.5) -- node[above] {200 OK} (8.8,-9.5);
+\end{tikzpicture}
+\caption{一通呼叫的信令时序（箭头指向接收方）}
+\label{fig:call_seq}
+\end{figure}
+
+这里有三个判据不能弄错：\textbf{接通率看200 OK，不看180 Ringing}（振铃不等于接通）；
+\textbf{ACK不可省}（没有它通话建立不起来）；\textbf{BYE可由任意一方发出}，前文反复强调的"挂断后3秒回\code{idle}"，
+本质就是网关要正确识别对方发来的BYE，或模拟线上的忙音与极性反转，然后把线路释放。
+状态码与HTTP是同一套思路：$1xx$进行中、$2xx$成功、$4xx$请求出错（\texttt{403}禁止、\texttt{486}对方忙）、$5xx$服务端故障。
+
+\textbf{第四张图：网络里只有三种角色。}UA是端点，既能发请求也能回请求；注册服务器是通讯录，记着"8001现在在哪台设备上"；
+SBC是门口的保安，掐断两段会话再接起来，藏起内网结构、管并发与安全。对照项目里的设备，一眼就知道客户那台机器属于哪一类。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	role/.style={rounded corners,minimum width=13.5cm,minimum height=1.5cm,align=left,font=\small},
+]
+\node[role,fill=blue!10,draw=blue!60!black] at (0,2.6)
+{\textbf{UA（用户代理）}：对话的端点，既能发请求也能回请求\\
+项目里：AI外呼平台、语音网关、IP话机、PBX};
+\node[role,fill=green!10,draw=green!60!black] at (0,0.7)
+{\textbf{注册/代理服务器}：通讯录，记着"8001现在在哪台设备上"\\
+对应注册认证方式};
+\node[role,fill=orange!10,draw=orange!60!black] at (0,-1.2)
+{\textbf{SBC / B2BUA}：门口的保安，掐断两段会话再接起来\\
+项目里：云呼叫中心入口、运营商SIP中继入口};
+\end{tikzpicture}
+\caption{SIP网络中的三种角色及项目中的对应设备}
+\label{fig:roles}
+\end{figure}
+
+把四张图串起来，就回到本书的主题：判断客户是不是SIP中继，本质只在问三件事——
+\textbf{对方的5060端口上有没有一个愿意应答INVITE的SIP对端}（有UA或SBC在，才谈得上对接）；
+\textbf{它背后有没有真实号码、能落到电话网上}（PBX自己不产号码，号码来自运营商线路）；
+\textbf{它愿不愿意让第三方接进来}（IP白名单还是账号密码、合同允许不允许）。三者缺一，前面那套流程就跑不起来。
+
 \section{信令面与媒体面}
 
 \begin{center}
@@ -178,39 +300,7 @@ SIP地址 & \code{sip:8001@192.168.1.10:5060} $\to$ 号码 @ 设备地址 \\
 
 \section{一次呼叫的完整流程}
 
-记住"INVITE $\to$ 振铃 $\to$ 接听 $\to$ ACK $\to$ 说话 $\to$ BYE"这条主线，就不会乱。
-图~\ref{fig:call_seq}按时间顺序画出了每一条消息，箭头指向接收方，因此一眼就能看出请求由谁发起：
-
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[
-	>=stealth,
-	party/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=2.6cm,minimum height=0.7cm,font=\small},
-	life/.style={draw=gray!50,dashed,thin},
-	req/.style={->,draw=blue!70!black,thick,font=\scriptsize},
-	med/.style={<->,draw=green!50!black,very thick,font=\scriptsize},
-]
-\node[party] (A) at (0,0) {主叫（发起方）};
-\node[party] (B) at (9,0) {被叫};
-\draw[life] (A.south) -- (0,-9.7);
-\draw[life] (B.south) -- (9,-9.7);
-
-\draw[req] (0.2,-1.0) -- node[above,align=center] {INVITE（含SDP offer）} (8.8,-1.0);
-\node[anchor=west,font=\scriptsize,text=blue!70!black] at (0.2,-0.85) {请求由主叫发起};
-
-\draw[req] (8.8,-2.3) -- node[above] {100 Trying} (0.2,-2.3);
-\draw[req] (8.8,-3.6) -- node[above] {180 Ringing} (0.2,-3.6);
-\draw[req] (8.8,-4.9) -- node[above,align=center] {200 OK（含SDP answer）} (0.2,-4.9);
-\draw[req] (0.2,-6.2) -- node[above] {ACK} (8.8,-6.2);
-
-\draw[med] (0.2,-7.4) -- node[above] {RTP 语音流（双向）} (8.8,-7.4);
-
-\draw[req] (8.8,-8.6) -- node[above] {BYE} (0.2,-8.6);
-\draw[req] (0.2,-9.5) -- node[above] {200 OK} (8.8,-9.5);
-\end{tikzpicture}
-\caption{一通呼叫的信令时序（箭头指向接收方）}
-\label{fig:call_seq}
-\end{figure}
+时序图已在"从零理解SIP"一节给出（图~\ref{fig:call_seq}），这里用表格把每条消息的含义逐条列清，便于查阅：
 
 \begin{table}[htbp]
 \centering
