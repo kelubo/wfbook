@@ -32,6 +32,7 @@
 \usepackage{amssymb}
 \usepackage{xcolor}
 \usepackage{graphicx}
+\usepackage{tikz}
 \usepackage[perpage]{footmisc}
 \usepackage{titletoc}
 \usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
@@ -50,7 +51,7 @@
 
 \title{\heiti\zihao{0} AI智能外呼项目\\[6pt]\zihao{2} SIP中继的识别与改造}
 \author{WangFei}
-\date{\today}
+\date{2026年12月3日}
 
 \begin{document}
 
@@ -151,7 +152,39 @@ SIP地址写成\code{sip:100@192.168.1.10:5060}这类形式：前半段是号码
 
 \section{一次呼叫的完整流程}
 
-记住"INVITE $\to$ 振铃 $\to$ 接听 $\to$ ACK $\to$ 说话 $\to$ BYE"这条主线，就不会乱：
+记住"INVITE $\to$ 振铃 $\to$ 接听 $\to$ ACK $\to$ 说话 $\to$ BYE"这条主线，就不会乱。
+图~\ref{fig:call_seq}按时间顺序画出了每一条消息，箭头指向接收方，因此一眼就能看出请求由谁发起：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+	>=stealth,
+	party/.style={draw=black!60,fill=gray!10,rounded corners,minimum width=2.6cm,minimum height=0.7cm,font=\small},
+	life/.style={draw=gray!50,dashed,thin},
+	req/.style={->,draw=blue!70!black,thick,font=\scriptsize},
+	med/.style={<->,draw=green!50!black,very thick,font=\scriptsize},
+]
+\node[party] (A) at (0,0) {主叫（发起方）};
+\node[party] (B) at (9,0) {被叫};
+\draw[life] (A.south) -- (0,-9.7);
+\draw[life] (B.south) -- (9,-9.7);
+
+\draw[req] (0.2,-1.0) -- node[above,align=center] {INVITE（含SDP offer）} (8.8,-1.0);
+\node[anchor=west,font=\scriptsize,text=blue!70!black] at (0.2,-0.85) {请求由主叫发起};
+
+\draw[req] (8.8,-2.3) -- node[above] {100 Trying} (0.2,-2.3);
+\draw[req] (8.8,-3.6) -- node[above] {180 Ringing} (0.2,-3.6);
+\draw[req] (8.8,-4.9) -- node[above,align=center] {200 OK（含SDP answer）} (0.2,-4.9);
+\draw[req] (0.2,-6.2) -- node[above] {ACK} (8.8,-6.2);
+
+\draw[med] (0.2,-7.4) -- node[above] {RTP 语音流（双向）} (8.8,-7.4);
+
+\draw[req] (8.8,-8.6) -- node[above] {BYE} (0.2,-8.6);
+\draw[req] (0.2,-9.5) -- node[above] {200 OK} (8.8,-9.5);
+\end{tikzpicture}
+\caption{一通呼叫的信令时序（箭头指向接收方）}
+\label{fig:call_seq}
+\end{figure}
 
 \begin{table}[htbp]
 \centering
