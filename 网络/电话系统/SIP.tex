@@ -267,6 +267,37 @@ SBC是门口的保安，掐断两段会话再接起来，藏起内网结构、�
 \textbf{它背后有没有真实号码、能落到电话网上}（PBX自己不产号码，号码来自运营商线路）；
 \textbf{它愿不愿意让第三方接进来}（IP白名单还是账号密码、合同允许不允许）。三者缺一，前面那套流程就跑不起来。
 
+\subsection{与传统电话的简化对比}
+\label{subsec:pstn_vs_sip}
+
+\begin{table}[htbp]
+\centering
+\caption{传统电话（PSTN）与SIP网络电话的简化对比}
+\label{tab:pstn_vs_sip}
+\begin{tabularx}{\textwidth}{P{2.2cm}YY}
+\toprule
+\textbf{维度} & \textbf{传统电话（PSTN）} & \textbf{SIP网络电话} \\
+\midrule
+控制信令 & 核心网常用SS7/ISUP，接入侧为DSS1、R2、DTMF等 & SIP负责会话控制，SDP负责媒体协商 \\
+\addlinespace
+接入方式 & 模拟用户线、E1/T1数字中继 & 宽带/IP，经SIP注册或对等互联接入 \\
+\addlinespace
+可扩展性 & 电路交换，按线路/时隙扩容，周期长 & 分组交换，逻辑扩容快，仍受中继许可与带宽约束 \\
+\addlinespace
+成本 & 长途与跨地域成本较高，开通周期长 & 长途与跨地域成本较低，但有号码、中继、平台与安全成本 \\
+\addlinespace
+功能 & 语音为主，含转移、三方、来电显示等补充业务 & 语音、视频、会议、即时消息等，取决于终端与平台实现 \\
+\addlinespace
+对AI接入 & 需网关转SIP，或走云API/CTI & AI可直接作为SIP UA，或通过云API对接 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+上表是简化对比，实际接入侧信令比表中更复杂：PSTN用户线本身没有SS7，SS7/ISUP主要跑在运营商交换机之间；
+SIP也不等于"免费电话"，公网部署必须考虑注册盗打、NAT/SIP ALG与QoS。
+对AI项目而言，PSTN内部用SS7还是ISUP并不重要，AI关心的是自己这一侧有没有可控制的SIP对端或云API——
+网关把SIP转成模拟/E1之后，PSTN内部信令就是黑盒。
+
 \section{信令面与媒体面}
 
 \begin{center}
