@@ -1,0 +1,101 @@
+% 恒星演化图说：一张恒星一生示意图的照录与核查
+% 图片来源：用户提供的一张恒星演化示意图（2026-12-08）
+% 存放位置：D:/Git/wfbook/杂七杂八/天文/
+
+\documentclass[12pt,UTF8,oneside]{ctexbook}
+
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\xeCJKsetup{AutoFallBack=true}
+\setCJKmainfont{SimSun}
+\setCJKsansfont{SimHei}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+\ctexset{
+	chapter/name={第,章},
+	chapter/number={\arabic{chapter}},
+	section/format=\Large\bfseries\CJKfamily{hei}
+}
+
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+\newcommand{\astropic}[2]{%
+	\begin{center}
+		\includegraphics[width=#1]{Images/#2}
+	\end{center}}
+
+\title{\heiti\zihao{1} 恒星演化图说\\[0.4em]\zihao{3} 一张示意图的照录与核查}
+\author{WangFei}
+\date{2026年12月8日}
+
+\begin{document}
+
+\maketitle
+
+\chapter*{缘起}
+
+本册收录用户提供的一张恒星演化示意图。图以"孕育、青年、老年、死亡、残骸"五个阶段为经，以恒星质量大小分出的两条路径为纬，勾勒恒星从星云诞生到留下致密残骸的一生。本文先照录图中文字与图形，再联网核查其科学表述；凡有简化或未标之处，随文指出，不作强断。
+
+\tableofcontents
+
+\chapter{原图}
+
+\astropic{0.92\textwidth}{恒星演化示意图.png}
+
+\chapter{图中文字照录}
+
+图右侧以黄色大字自上而下标注五个阶段：\textbf{孕育、青年、老年、死亡、残骸}。
+
+两条分支的文字节点如下：
+
+\begin{itemize}
+	\item 共同起点：\textbf{原始星云}（白色空心箭头分别指向左右两支）。
+	\item 左支：\textbf{大质量星} $\to$ \textbf{红超巨星} $\to$ \textbf{超新星} $\to$ 分出 \textbf{黑洞} 与 \textbf{中子星}。
+	\item 右支：\textbf{普通星（太阳）} $\to$ \textbf{红巨星} $\to$ \textbf{行星状星云} $\to$ \textbf{白矮星}。
+\end{itemize}
+
+各节点的图形样式：原始星云为红紫色环状星云；大质量星为蓝白色圆球；普通星为黄色圆球；红超巨星为橙色大圆球；红巨星为红色圆球；超新星为白色星芒；行星状星云为青绿色云团；黑洞为蓝色吸积盘漩涡；中子星为黄色球体带两极喷流；白矮星为白色小球。
+
+\chapter{科学核查}
+
+\section{质量是分水岭}
+
+恒星一生如何收场，取决于它的质量。以约 \textbf{8 倍太阳质量}（$8\,M_\odot$）为界：小于等于此值的中小质量恒星（含太阳）走图中右支，最终成为白矮星；大于此值的大质量恒星走图中左支，核心聚变一路推进到铁核，继而超新星爆发，留下中子星或黑洞。图中两条分支的划分与这一界限一致。\footnote{中国物理学会期刊网《恒星物理的发展》《一文带你走进恒星的一生》，科普中国相关资料。}
+
+\section{右支：太阳这样的普通星}
+
+太阳已在主序阶段燃烧约 46 亿年，其核心氢燃料约还可维持 50 亿年。氢耗尽后膨胀为红巨星，届时半径可超过地球轨道；此后外壳抛射成为行星状星云，裸露出碳氧内核，因质量不足无法点燃碳聚变，最终由电子简并压支撑，收缩成地球大小的白矮星。白矮星存在质量上限，即钱德拉塞卡极限 $1.44\,M_\odot$。\footnote{中国物理学会期刊网《一文带你走进恒星的一生》；湖北科普网《恒星演化》。}
+
+\section{左支：大质量星}
+
+大质量恒星氢燃料耗尽后，核心依次点燃碳、氧、硅，直至生成铁核；铁核聚变不再释放能量，核心在引力下骤然坍缩并反弹，引发超新星爆发，把大部分物质抛向星际空间。爆发是否留下中子星还是黑洞，取决于坍缩后核心的剩余质量：低于奥本海默--沃尔科夫极限（约 2--3 倍太阳质量）由中子简并压支撑，成为半径约 10--15 公里的中子星；超过此限则继续坍缩为黑洞。\footnote{科普中国《恒星演化深度解析：八倍太阳质量至关重要》；中国科学院高能物理研究所《相对论天体物理》。}
+
+\section{五阶段标签与图示简处}
+
+图中"孕育"对应星云中恒星的形成，"青年"对应主序星，"老年"对应巨星阶段，"死亡"对应行星状星云或超新星爆发，"残骸"对应白矮星、中子星、黑洞等致密天体——这一五段划分与专业科普的表述基本吻合。\footnote{中国物理学会期刊网《恒星物理的发展》：恒星一生经历孕育期、童年期、青年期、老年期和死亡等过程。}
+
+需注意两处简化：其一，图省略了"原恒星"这一中间阶段，由原始星云直接指向主序星；其二，图中未标出 8 倍太阳质量这一分界数值及两类致密星的质量上限。因此本图宜作科普示意看，不作精确演化图使用。
+
+\chapter*{资料来源}
+\begin{itemize}
+	\item 中国物理学会期刊网：《恒星物理的发展》（介绍赫罗图、太阳演化轨迹及恒星一生五阶段）。
+	\item 中国物理学会期刊网：《一文带你走进恒星的一生：从诞生至消亡的宇宙旅程》（红巨星、行星状星云、白矮星与钱德拉塞卡极限 1.44 $M_\odot$）。
+	\item 科普中国：《恒星演化深度解析：八倍太阳质量至关重要》（8 $M_\odot$ 分界、奥本海默--沃尔科夫极限、中子星与黑洞）。
+	\item 中国科学院高能物理研究所：《相对论天体物理》（恒星级黑洞源自大于约 8 $M_\odot$ 恒星的晚期超新星爆发）。
+	\item 湖北科普网：《恒星演化》（红超巨星与红巨星的形成差异、白矮星质量上限）。
+\end{itemize}
+
+\end{document}
