@@ -1,0 +1,115 @@
+% 安徽特色小吃：四帧图录与说明
+% 图片来源：用户提供的四张截图（2026-12-08）
+% 存放位置：D:/Git/wfbook/杂七杂八/美食/
+
+\documentclass[12pt,UTF8,oneside]{ctexbook}
+
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\xeCJKsetup{AutoFallBack=true}
+\setCJKmainfont{SimSun}
+\setCJKsansfont{SimHei}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+\ctexset{
+	chapter/name={第,章},
+	chapter/number={\arabic{chapter}},
+	section/format=\Large\bfseries\CJKfamily{hei}
+}
+
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% 图片统一设定宽度。
+\newcommand{\foodpic}[2]{%
+	\begin{center}
+		\includegraphics[width=#1]{Images/#2}
+	\end{center}}
+
+% 说明牌/卡片文字照录环境。
+\newenvironment{cardtext}{\begin{quote}\kaishu\zihao{4}}{\end{quote}}
+
+\title{\heiti\zihao{1} 安徽特色小吃\\[0.4em]\zihao{3} 四帧图录与说明}
+\author{WangFei}
+\date{2026年12月8日}
+
+\begin{document}
+
+\maketitle
+
+\chapter*{缘起}
+
+本册收录用户提供的四张安徽小吃图片。前三张为糕点、豆制品，第四组（说明卡与实物）同指一物——芜湖香菜。各图先记其可见形态，再附核查所得的背景；凡不能确证的，一律标明"待核实"，不作强断。
+
+\tableofcontents
+
+\chapter{金黄色方形米糕（名称待核实）}
+
+\foodpic{0.72\textwidth}{01_糯米方糕.png}
+
+\textbf{画面所见。} 竹盘上叠放三块方形糕体，色泽黄亮，表面油润而略带半透明感；断面细密、质地软糯，可见零星黑芝麻。
+
+\textbf{判断。} 形制属糯米/米粉类蒸制糕点。与黄山地区的蜜晶糕（糯米、芝麻为主，成品"色泽晶莹、香甜软糯"，端午节走亲访友的传统礼品）、淮南寿县糍糕（糯米压制定型后油炸至金黄）、安庆太湖状元糕（籼米糯米磨粉加芝麻蒸制的方块米糕）均有相似之处，但仅凭图片不足以断定是哪一种，故先以"金黄色方形米糕"存档，名称待核实。
+
+\chapter{蒜蓉豆腐皮（千张）}
+
+\foodpic{0.78\textwidth}{02_蒜蓉豆腐皮.png}
+
+\textbf{画面所见。} 白盘中为切成宽条、折叠码放的豆腐皮（又称千张、百叶），边缘可见层层褶皱的蜂窝状纹理；上撒一撮蒜末，盘底有浅色汤汁，属清汤或白灼吃法。
+
+\textbf{背景。} 豆腐皮是淮南的地方特产，尤以八公山所产著称。淮南牛肉汤的传统配料即为八公山豆腐皮、红薯粉丝、绿豆饼，佐以葱蒜香菜；当地亦有"千张抹青椒蒜泥、卷老油条"的早餐吃法。图中这一盘蒜蓉豆腐皮与上述食材同源，是豆制品清鲜本味的体现。
+
+\chapter{芜湖香菜（芝麻香菜、五香菜）}
+
+本节由两张图组成：一为商品说明卡，一为腌制成品。
+
+\section{说明卡原文照录}
+
+\foodpic{0.88\textwidth}{03_香菜名称说明.png}
+
+\begin{cardtext}
+香菜名称说明
+
+产品制作原料为【小白菜】不是"芫荽"！不是烫火锅拌凉菜的那种"香菜"外地的亲们请勿错误理解产品名称的含义!!!宝贝标题主图以及详情页提及的"香菜"二字不是指芫荽!它是安徽芜湖、马鞍山、宣城一带的特色酱腌菜!其制作原料是以小白菜腌制的，加以辣椒、香辛料、熟芝麻、菜籽油腌制的一款酱菜。本地人习惯称它为《香菜》亦或者《芝麻香菜》、《五香菜》等!
+\end{cardtext}
+
+\section{实物形态}
+
+\foodpic{0.72\textwidth}{04_芜湖香菜.png}
+
+蓝印花布衬底的白瓷盘中，是拌制好的酱腌菜：细长菜丝黄绿相间，杂以红色辣椒碎，油润有光泽。与说明卡所述"小白菜腌制、加辣椒香辛料熟芝麻菜籽油"相符。
+
+\section{核查与补充}
+
+\begin{itemize}
+	\item \textbf{名称辨析。} 芜湖人称的"香菜"确非芫荽（\emph{Coriandrum sativum}），而是以高杆白菜（小白菜）腌制的酱腌菜，又称"芝麻香菜""五香菜"。外地人易生误解，说明卡所述无误。
+	\item \textbf{产地。} 主产于芜湖、马鞍山、宣城一带，尤以芜湖繁昌区荻港镇所产著称；裕溪口香菜亦有名。
+	\item \textbf{工艺。} 以高杆白菜为主料，配细盐、五香粉、碎蒜瓣、辣椒粉、炒熟芝麻、熟菜油，经晾晒、清洗、切削、脱水、盐腌、调味、密封等工序制成，口感鲜香嫩脆、微辣微甜、爽口开胃。
+	\item \textbf{非遗。} "荻港香菜制作技艺"于 2022 年列入安徽省第六批省级非物质文化遗产代表性项目名录。
+	\item \textbf{食用。} 佐粥、泡饭、拌面、下酒皆宜，是芜湖人冬日与年节餐桌上的家乡小菜。
+\end{itemize}
+
+\chapter*{资料来源}
+
+\begin{itemize}
+	\item 芜湖市人民政府：《全省首个食品小作坊市级地方标准在芜立项》（芜湖香菜为地方特色酱腌菜，荻港、裕溪口较为出名）。
+	\item 腾讯新闻 2026-12-03：《中餐申遗成功！跟着世界级中餐吃芜湖》（荻港香菜制作技艺、五香菜别名、省级非遗）。
+	\item 腾讯新闻 2026-11-26：《入冬了，芜湖人开始惦记那一口"宣"》（香菜与芫荽之辨、高杆白腌制工序、2022 年省级非遗）。
+	\item 新民晚报：《品尝香菜时便是归乡日》（芜湖香菜以高杆白菜为主料及配料工艺）。
+	\item 百度百科：蜜晶糕、糍糕、芝麻香菜等条目（用于图一形制比对与图四背景）。
+	\item 淮南牛肉汤制作技艺相关介绍（八公山豆腐皮、千张、蒜花的传统配料）。
+\end{itemize}
+
+\end{document}
