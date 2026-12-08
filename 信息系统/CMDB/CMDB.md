@@ -260,3 +260,32 @@ CMDB 存“是什么、连着谁”；资产系统存“值多少钱、怎么审
 
 一句话：重复的是数据副本，不重复的是维护责任。真正要防的不是“存副本”，而是“两边都能改”。
 
+### 现有系统字段归属实例（基于 cmdb-init.sql）
+
+现有库共 33 张表，实际是三样东西混在一起：设备台账、知识产权管理、行政通知。严格说它还不是完整的固定资产系统——只有保修和报废，没有原值、折旧字段。
+
+按表归属：
+
+| 表 | 归属 | 判断依据 |
+|---|---|---|
+| `machine_room_management` / `building` / `cabinet_management` | CMDB | 机房→楼层房间→机柜，位置层级和关系 |
+| `server_management` | CMDB（剔除凭据字段） | 服务器 CI；`host` 字段是宿主机关系线索 |
+| `devices` | 拆分 | 配置字段归 CMDB，资产字段归固定资产 |
+| `network_management` / `vlan_management` | CMDB | 网段、VLAN 本身是 CI |
+| `os` / `os_type` | CMDB | 系统类型字典，属模型层 |
+| `projects` | CMDB | 项目即业务服务 CI；测试/正式环境的 IP、端口、域名是部署关系 |
+| `employees` | CMDB（取最小子集） | 人员 CI；入职/离职日期属 HR |
+| `hard_disk` / `memory_management` | 拆分 | 规格、序列号、状态归 CMDB；报废字段归资产 |
+| `patent_info` / `patent_pay` / `agency_info` / `copyright_*` / `paper_info` | 第三类 | 知识产权系统，与 CMDB 和资产无关 |
+| `email_info` / `email_log` / `work_plan` | 第三类 | 行政通知系统 |
+| `sys_*` + `rel_*` | 独立新建 | 权限体系，不共用 |
+
+`devices` 表逐字段拆分（最典型的混合表）：
+
+- 归 CMDB：`device_id`、`device_name`、`model`、`type`、`vendor`（身份与型号）；`used`、`department`、`responsible_person`、`location`（用途与归属关系）；`ip_address`、`mac_address`、`device_serial_number`（网络与标识）；`usage_status`、`activation_time`、`os_installation_time`（状态与生命周期）；`hard_disk_serial_number`、`memory_number`、`total_slots`、`used_slots`、`router`、`operating_system`（部件与软件关系）。
+- 归固定资产：`info_code`（信息资产编号）、`company`（权属/供应商）、`warranty_start_date`、`warranty_end_date`（保修）、`scrap_reason`、`scrap_date`（报废审批）。
+
+`server_management` 注意事项：`B_username`、`B_password` 是明文 BMC 凭据，两边都不该放，应移到密钥管理系统；`quick_service_code`、`expiration_date` 属维保信息，归资产侧。
+
+结论：现有库 CMDB 底子不错，机房、机柜、服务器、网段、VLAN、项目、人员及关系线索都在，主要缺统一 CI ID 和关系表；`devices` 与部件表必须逐字段拆，这是“像资产系统”的根源；知识产权那批表应单独成系统。
+
