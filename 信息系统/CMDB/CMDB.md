@@ -158,5 +158,16 @@ CMDB 是配置数据的权威源，但不能成为单点故障。其他系统应
 
 当前阶段进一步明确为：**先做一个纯粹的 CMDB，暂不接入固定资产、动环等其他业务系统**。系统只负责配置项、关系、模型、变更历史与对外接口；后期通过 API 或只读数据库视图供其他系统对接。
 
-原型文件位于 `D:/Git/CMDB/prototype/pure-cmdb.html`，包含四个视图：配置视图、关系视图、模型视图、接口视图。资产属性和动环遥测均已从原型中移除，仅在接口设计中预留扩展能力。
+原型文件位于 `D:/Git/CMDB/prototype/pure-cmdb-v2.html`，包含五个视图：配置视图、关系视图、模型视图、表映射视图、接口视图。资产属性和动环遥测均已从原型中移除，仅在接口设计中预留扩展能力。
+
+增强版原型参考了 `D:/Git/CMDB/deployment/mysql-init/cmdb-init.sql`。现有库是按资源类型分表的结构，可作为 CMDB 数据源的表包括：`machine_room_management`（机房）、`cabinet_management`（机柜）、`server_management`（服务器）、`devices`（设备）、`network_management`（网段）、`vlan_management`（VLAN）、`projects`（项目）、`employees` / `sys_user`（人员）、`sys_master`（类型字典）、`hard_disk` / `memory_management`（部件）。
+
+当前库表与纯 CMDB 的主要差距：
+
+1. 缺统一 CI 主键：现有表各自使用 `id`、`device_id`、`hostname` 等标识，跨表无法稳定引用。
+2. 缺 `ci_relation` 关系表：机房→机柜靠 `machine_room_id`，设备位置靠 `location` 文本，无法做图查询与影响分析。
+3. 缺 `ci_change_log`：只有 `create_time` / `update_time`，无法回答“上次变更前后差在哪”。
+4. 类型层级未统一：`sys_master.parent_id` 已有层级能力，但还没有映射为统一 CI 类型树。
+
+改造建议：现有业务表尽量不改字段，新增 `ci_registry`（统一 CI 主键注册表）、`ci_relation`（关系表）、`ci_change_log`（变更历史）三张表，再通过 API 或只读库表视图对外供数。
 
