@@ -121,6 +121,45 @@ PATH="$PATH:/home/user/bin"
 export PATH
 ```
 
+##### 命令哈希缓存（hash 表）
+
+bash 会把执行过的命令的**绝对路径**缓存到内存的 hash 表里，下次执行同名命令时直接用缓存路径，不再重新搜索 `PATH`。这是为了加快查找，但带来一个反直觉的现象：
+
+**改了 `PATH` 或新装了软件，命令却仍在运行旧版本。**
+
+典型场景：系统原本有 `/opt/jdk1.8/bin/javac`，后来装了 JDK 25 并把它的 `bin` 放到 `PATH` 最前面。此时：
+
+```bash
+echo "$PATH"          # JDK 25 的路径确实在最前面
+type -a javac         # 列出的第一个也是 JDK 25 的 javac
+javac -version        # 却仍显示 1.8
+```
+
+`type -a` 按当前 `PATH` 列出所有候选，而实际执行走的是 hash 表里的旧路径，两者不一致。
+
+诊断与处理：
+
+```bash
+type javac       # 若显示 "javac is hashed (/opt/.../javac)" 即命中缓存
+hash -t javac    # 只看 javac 的缓存路径
+hash -r          # 清空整个 hash 表（最常用）
+hash -d javac    # 只清除 javac 这一条（bash 4+）
+```
+
+`hash -r` 之后命令重新按 `PATH` 搜索，通常立即生效。更彻底的办法是**关掉终端重开一个会话**——hash 表是进程内的，新 shell 自然没有旧缓存。
+
+三个概念的区分：
+
+| 概念 | 作用 | 相关命令 |
+|---|---|---|
+| `PATH` 环境变量 | 决定去哪些目录**按顺序**找命令 | `echo $PATH`、`export PATH=...` |
+| hash 表 | 缓存「命令名 → 绝对路径」映射，绕过 `PATH` 搜索 | `hash`、`hash -r` |
+| alternatives | 系统级命令软链接（如 `/usr/bin/java`） | `update-alternatives` |
+
+排查「命令版本不对」时，按 `type -a <cmd>` → `hash -t <cmd>` → `ls -l <实际路径>` 的顺序看，一次就能定位是 `PATH` 顺序、hash 缓存还是软链接指向的问题，不必反复猜版本。
+
+> 实战教训：某次 JDK 从 1.8 切到 25 的打包排错中，先后误判为「编译器版本太低」「JDK 25 不支持 `--release 17`」「25 只装了 JRE」，最终才发现是 hash 缓存。前三个判断都指向版本，真实原因却是路径缓存——**先查路径，再查版本**。
+
 ##### $?
 
 当一个命令发生错误并退回时，返回一个非 0 的退出状态；当成功时，返回一个 0 。
