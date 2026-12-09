@@ -6,9 +6,27 @@
 
 \documentclass[12pt,UTF8]{ctexbook}
 
-\input{../../../common/page}
+% 页面设置（原 \input{../../../common/page} 路径在本目录中不存在，改为内联）
+\usepackage[a4paper,twoside]{geometry}
+\geometry{
+	left=25mm,
+	right=20mm,
+	top=25mm,
+	bottom=25.4mm,
+	headsep=1cm,
+	footskip=1cm,
+	bindingoffset=10mm
+}
+
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
 
 \xeCJKsetup{AutoFallBack=true}
+% 等宽字体选用含 box-drawing 制表符的 DejaVu Sans Mono，避免目录树 │├─└ 缺字
+\setmonofont{DejaVu Sans Mono}[AutoFallBack=true]
 \setCJKfamilyfont{hei}{SimHei}
 \setCJKfamilyfont{kai}{KaiTi}
 
@@ -33,7 +51,7 @@
 
 \title{\heiti\zihao{0} LDAP 轻量级目录访问协议入门指南}
 \author{WangFei}
-\date{\today}
+\date{2026年7月25日}
 
 \begin{document}
 
@@ -739,6 +757,223 @@ ldapsearch -x -b 'ou=groups,dc=example,dc=com' '(cn=开发组)'
 # 验证用户身份
 ldapwhoami -x -D 'cn=张三,ou=users,dc=example,dc=com' -W
 \end{verbatim}
+
+\chapter{LDAP 与 HR / 业务系统集成方案}
+\label{chap:ldap_integration}
+
+前面各章介绍了 LDAP 服务器本身的安装、配置与运维。本章讨论 LDAP 在真实企业环境中的定位：它如何与人力资源（HR）系统分工，如何作为统一身份源支撑多个业务系统的认证与授权。
+
+\section{集成总体架构}
+\label{sec:integration_arch}
+
+当企业存在多个业务系统时，若每个系统各自维护一套用户名与密码，会带来账号不同步、密码策略不一致、离职账号回收遗漏等问题。以 LDAP 为统一身份源、配合单点登录（SSO）层，可以彻底解决这类问题。
+
+典型的四层架构如下：
+
+\begin{verbatim}
+HR 系统 ──写入──> OpenLDAP ──读取──> SSO 认证中心 ──OIDC──> 业务系统 A/B/C
+(唯一写入方)       (用户/组/状态)     (LDAP Federation)      (只读 token)
+\end{verbatim}
+
+各层职责：
+
+\begin{itemize}
+    \item \textbf{HR 系统}：人员主数据的权威源，负责入职、转正、调岗、离职等人事业务流程，是 LDAP 的唯一写入方。
+    \item \textbf{OpenLDAP}：统一目录服务，保存账号、组织单元、用户组与账号状态，供各系统查询与认证。
+    \item \textbf{SSO 认证中心}：如 Keycloak，通过 LDAP Federation 只读接入 LDAP，对外提供 OIDC / OAuth2 / SAML 等标准协议。
+    \item \textbf{业务系统}：退化为认证消费者，只需信任 SSO 签发的令牌，不再各自存储密码。
+\end{itemize}
+
+该架构与本书《CMDB》分册中"LDAP 与轻量 HR 系统的选择"一节保持一致：LDAP 管身份与认证，回答"能否登录、属于哪个组"；HR 系统管人力资源业务，回答"这个人是谁、何时入职、现在什么状态"。两者是分层配合，而非二选一。
+
+\section{职责边界与数据分层}
+\label{sec:role_boundary}
+
+集成成败的关键在于划清"什么数据进 LDAP、什么留在业务系统"。
+
+\begin{table}[htbp]
+    \centering
+    \caption{数据分层归属}
+    \begin{tabularx}{\textwidth}{|l|X|}
+        \hline
+        \textbf{归属} & \textbf{数据内容} \\
+        \hline
+        LDAP & 用户名（工号）、姓名、邮箱、手机、部门、岗位、密码哈希、用户组、账号状态 \\
+        \hline
+        HR 系统 & 人员档案、入职申请与审批、合同、薪资、绩效、假勤、招聘等人事业务数据 \\
+        \hline
+        业务系统 & 订单、业务记录、用户偏好等，仅以工号作为外键关联 LDAP 用户 \\
+        \hline
+    \end{tabularx}
+\end{table}
+
+三条必须遵守的原则：
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{HR 是唯一写入源}。只有 HR 系统能写 LDAP；业务系统与 SSO 中心均只读，SSO 的 Edit Mode 应设为 \texttt{READ\_ONLY}。
+    \item \textbf{用工号做唯一主键}。用户标识必须使用不可变的工号（如 \texttt{uid}），不要用姓名或邮箱做关联键——姓名会重名，邮箱会变更。
+    \item \textbf{离职禁用而非删除}。用户条目应移入停用组织单元并保留，否则业务系统中的历史记录会变成无法关联的孤儿数据。
+\end{enumerate}
+
+需要说明的是，薪资、合同、绩效等敏感数据既不适合 LDAP 的目录模型，也不应暴露给所有业务系统，必须留在 HR 系统内部。LDAP 不替代 HR 系统，它只承担身份与认证这一层职责。
+
+\section{目录结构与服务账号设计}
+\label{sec:dir_and_service_account}
+
+面向集成场景的目录结构，相较第\ref{chap:ldap_structure}章的基础设计，需要增加停用单元与服务账号单元：
+
+\begin{verbatim}
+dc=example,dc=com
+├── ou=People           # 在职员工
+├── ou=Disabled         # 离职账号（保留，不删除）
+├── ou=Groups           # 岗位 / 部门组，如 cn=dev-team
+└── ou=ServiceAccounts  # cn=hr-writer（读写）、cn=sso-bind（只读）
+\end{verbatim}
+
+员工条目属性映射：
+
+\begin{table}[htbp]
+    \centering
+    \caption{HR 字段与 LDAP 属性映射}
+    \begin{tabularx}{\textwidth}{|l|l|X|}
+        \hline
+        \textbf{HR 字段} & \textbf{LDAP 属性} & \textbf{说明} \\
+        \hline
+        工号 & \texttt{uid} / \texttt{employeeNumber} & 不可变主键 \\
+        \hline
+        姓名 & \texttt{cn} / \texttt{sn} & \\
+        \hline
+        邮箱、手机 & \texttt{mail} / \texttt{mobile} & \\
+        \hline
+        部门、岗位 & \texttt{departmentNumber} / \texttt{ou} & 用于组映射与授权 \\
+        \hline
+        初始密码 & \texttt{userPassword} & 以 SSHA 等哈希形式存储 \\
+        \hline
+    \end{tabularx}
+\end{table}
+
+服务账号遵循最小权限原则：HR 写入账号仅对 \texttt{ou=People} 与 \texttt{ou=Disabled} 有写权限；SSO 只读账号仅有搜索与 bind 认证权限，不能修改任何条目。
+
+\section{HR 系统写入 LDAP}
+\label{sec:hr_write_ldap}
+
+HR 系统在入职、转正、调岗、离职四个业务节点触发对 LDAP 的写入。以 Java / Spring 技术栈为例，可使用 Spring LDAP 的 \texttt{LdapTemplate}：
+
+\begin{verbatim}
+// 入职：创建条目
+Name dn = LdapNameBuilder.newInstance("ou=People").add("uid", emp.getJobNo()).build();
+DirContextAdapter ctx = new DirContextAdapter(dn);
+ctx.setAttributeValues("objectClass",
+    new String[]{"top", "person", "organizationalPerson", "inetOrgPerson"});
+ctx.setAttributeValue("cn", emp.getName());
+ctx.setAttributeValue("sn", emp.getSurname());
+ctx.setAttributeValue("uid", emp.getJobNo());
+ctx.setAttributeValue("mail", emp.getEmail());
+ctx.setAttributeValue("userPassword", "{SSHA}" + sshaHash(emp.getInitPassword()));
+ldapTemplate.bind(ctx);
+
+// 调岗：修改部门属性并调整用户组
+DirContextOperations u = ldapTemplate.lookupContext(dn);
+u.setAttributeValue("departmentNumber", newDept);
+ldapTemplate.modifyAttributes(u);
+\end{verbatim}
+
+写入失败必须有重试机制，并落本地流水表用于对账。HR 到 LDAP、LDAP 到 SSO 是两级最终一致，不能在代码里假设事务原子性——HR 系统的事务提交成功，不代表 LDAP 与业务系统已经同步完成。
+
+\section{业务系统接入统一认证}
+\label{sec:sso_integration}
+
+业务系统不再自行处理登录，而是接入 SSO 中心提供的 OIDC 协议。以 Keycloak + Spring Security 为例：
+
+\begin{verbatim}
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: web-app-a
+            client-secret: ${KC_SECRET}
+            authorization-grant-type: authorization_code
+            scope: openid,profile,email
+        provider:
+          keycloak:
+            issuer-uri: https://sso.example.com/realms/company
+      resourceserver:
+        jwt:
+          issuer-uri: https://sso.example.com/realms/company
+\end{verbatim}
+
+业务系统从令牌中取得用户身份，以工号关联本地业务数据：
+
+\begin{verbatim}
+@GetMapping("/me")
+Map<String,Object> me(@AuthenticationPrincipal Jwt jwt) {
+    return Map.of("uid", jwt.getClaimAsString("preferred_username"),
+                  "roles", jwt.getClaimAsStringList("groups"));
+}
+\end{verbatim}
+
+本地用户表退化为"工号 $\leftrightarrow$ 业务数据"的映射表，密码字段彻底删除。角色与权限可由 LDAP 组通过 SSO 的 Group Mapper 映射为令牌中的 \texttt{groups} 声明，随 HR 的部门岗位调整自动流转；更细粒度的应用内权限建议留在业务系统自身，避免 LDAP 承担过多业务语义。
+
+\section{离职禁用的关键陷阱与正确做法}
+\label{sec:disable_trap}
+
+这是集成中最容易出错的一环，必须特别说明。
+
+\subsection{常见误区：仅设置禁用属性}
+
+很多资料建议在 LDAP 条目上设置 \texttt{shadowExpire=1} 或 \texttt{nsAccountLock=TRUE} 来禁用账号。这些属性对直接使用 LDAP/Unix 认证的系统有效，但\textbf{在 SSO 联邦认证场景下并不可靠}：Keycloak 的官方 issue \#21502 明确指出，Keycloak 不会自动把联邦 LDAP 用户的禁用属性映射为 \texttt{enabled=False}；该问题自 2023 年提出至今仍未解决，社区反馈在 24.x 版本中依然存在。
+
+结果是：HR 在 LDAP 里禁用了账号，用户却仍能通过 SSO 登录业务系统，形成严重的账号回收漏洞。
+
+\subsection{正确做法：OU 隔离加密码失效双保险}
+
+离职时执行两步操作，不依赖 SSO 对禁用属性的映射语义：
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{移出可见范围}：将条目从 \texttt{ou=People} 移到 \texttt{ou=Disabled}。SSO 的 Users DN 只指向 \texttt{ou=People}，离职用户在认证中心物理上搜不到，无法完成认证。
+    \item \textbf{密码失效}：给 \texttt{userPassword} 的值加上 \texttt{!} 前缀，由 \texttt{\{SSHA\}hash} 变为 \texttt{!\{SSHA\}hash}。这样任何直连 LDAP 的 bind 认证都会因密码不匹配而失败。这是 Unix 阴影密码与多个发行版采用的通行禁用做法。
+\end{enumerate}
+
+\begin{verbatim}
+// 离职：移出 People + 密码加 ! 前缀
+Name oldDn = LdapNameBuilder.newInstance("ou=People").add("uid", jobNo).build();
+Name newDn = LdapNameBuilder.newInstance("ou=Disabled").add("uid", jobNo).build();
+
+DirContextOperations u = ldapTemplate.lookupContext(oldDn);
+String hash = u.getStringAttribute("userPassword");
+if (hash != null && !hash.startsWith("!")) {
+    u.setAttributeValue("userPassword", "!" + hash);   // 密码失效
+}
+ldapTemplate.rename(oldDn, newDn);                      // 移出可见范围
+\end{verbatim}
+
+若因流程限制无法移动条目，可在 SSO 的 LDAP 用户过滤器中设置 \texttt{(!(nsAccountLock=True))} 让禁用用户在认证中心不可见，但这属于 workaround，依赖自定义属性与映射器，不如 OU 隔离干净可靠。复职时从 \texttt{ou=Disabled} 移回 \texttt{ou=People}，并去掉密码前缀、重置密码即可。
+
+\section{存量用户迁移与切换路线}
+\label{sec:migration}
+
+从现有系统切换到统一身份体系，建议按以下步骤推进：
+
+\begin{enumerate}[label=\arabic*.]
+    \item 在 Ubuntu 26.04 上部署 OpenLDAP 与 SSO 中心，配置联邦与 LDAPS 证书。
+    \item 将现有用户导出为 LDIF 导入 LDAP；密码哈希能迁则迁，不能迁则首次登录强制重置。
+    \item 改造 HR 系统，在入职、离职、调岗三个节点写入 LDAP。
+    \item 逐个改造业务系统：登录切换为 OIDC，本地用户表增加工号列。
+    \item 灰度切换，先接入一个业务系统验证单点登录与权限，再逐步扩大范围。
+    \item 全量切换后，旧的本地密码表只读归档，不再写入。
+\end{enumerate}
+
+\section{一致性、高可用与审计}
+\label{sec:integration_ops}
+
+\begin{itemize}
+    \item \textbf{最终一致}：HR 到 LDAP 再到 SSO 是两级异步同步，同步延迟要有预期，关键操作应配置对账任务，定期比对 HR 主数据与 LDAP 目录。
+    \item \textbf{高可用}：LDAP 主从复制配合 SSO 集群，避免认证中心成为单点故障。
+    \item \textbf{传输安全}：内网也要启用 LDAPS（636）或 StartTLS，禁止明文传输密码。
+    \item \textbf{审计留痕}：HR 对 LDAP 的每次写操作都要记录审计日志，便于追溯误操作与合规检查。
+\end{itemize}
 
 \backmatter
 
