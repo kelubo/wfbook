@@ -1,0 +1,287 @@
+% 数据库全景速查：一张图里的上百种数据库都是干啥用的
+% 模板参考：D:\Git\Book\0_book\book.tex
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+% 设置纸张信息。
+\input{../../../Book/common/page}
+
+% 设置字体，并解决显示难检字问题。
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+% 目录 chapter 级别加点（.）。
+\usepackage{titletoc}
+\titlecontents{chapter}[0pt]{\vspace{3mm}\bf\addvspace{2pt}\filright}{\contentspush{\thecontentslabel\hspace{0.8em}}}{}{\titlerule*[8pt]{.}\contentspage}
+
+% 支持目录点击跳转。
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% 设置 part 和 chapter 标题格式。
+\ctexset{
+	part/name= {第,卷},
+	part/number={\chinese{part}},
+	chapter/name={第,章},
+	chapter/number={\arabic{chapter}}
+}
+
+% 表格与排版。
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\setlength{\parskip}{0.6em plus 0.2em minus 0.1em}
+
+% 注脚每页重新编号。
+\usepackage[perpage]{footmisc}
+
+\title{\heiti\zihao{0} 数据库全景速查}
+\author{WangFei}
+\date{2026年12月9日}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\mainmatter
+
+\chapter{导读}
+
+市面上常见的数据库产品数以百计，从传统的关系型到 NewSQL、时序、图、搜索，各有分工。本文按一张“数据库全景图”里列出的近百种产品，逐条说明它\textbf{是干啥用的}、典型场景是什么，便于选型时快速对号入座。
+
+阅读时可按两条主线理解：一条是\textbf{数据模型}（关系型、文档、宽列、图、键值、时序、搜索），另一条是\textbf{负载类型}（OLTP 事务处理 vs OLAP 分析处理）。很多产品名相近、定位却完全不同，例如 PrestoDB、PrestoSQL 与 Trino 是同一条血脉的分支；openGauss、GaussDB、OceanBase 都是国产分布式路线但出身各异。下文的表格把每个产品的“看家本领”一句话点明。
+
+\chapter{传统关系型数据库}
+
+\begin{table}[htbp]
+\centering
+\caption{传统关系型数据库（RDBMS）}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+MySQL & 开源关系型数据库，Web 应用事实标准，事务完整、生态最成熟 \\
+PostgreSQL & 功能最完备的开源关系库，支持 JSON/数组/GIS/全文检索，复杂查询强 \\
+MariaDB & MySQL 原班人马所做的分支，兼容 MySQL，存储引擎与集群更丰富 \\
+Oracle Database & 商业关系库旗舰，金融/电信核心系统，RAC 集群与高可用能力最强 \\
+SQL Server & 微软商业关系库，与 Windows/.NET 生态深度集成，BI 工具齐全 \\
+IBM Db2 & IBM 企业级关系库，大型机与数据仓库场景，稳定可靠 \\
+SQLite & 嵌入式单文件数据库，手机 App、浏览器、桌面软件的本地存储 \\
+Altibase & 韩国内存混合数据库，内存表与磁盘表一体，用于电信实时计费 \\
+openGauss & 华为开源的关系库（PostgreSQL 系），面向国产化与金融政企场景 \\
+Dameng（达梦） & 国产关系库，兼容 Oracle，用于政企与信创核心业务 \\
+Kingbase（人大金仓） & 国产关系库（PostgreSQL 系），电子政务与国防信创 \\
+GBase 8s & 南大通用关系库（Informix 系），国产化数据分析 \\
+YashanDB（崖山） & 深圳计算科学研究院 100\% 自研，单机/共享集群/分布式，替代 Oracle 核心系统 \\
+GaussDB & 华为分布式数据库，兼容 MySQL/PG，金融级 HTAP 混合负载 \\
+OceanBase & 蚂蚁自研分布式数据库，双十一核心，金融级强一致与高可用 \\
+PolarDB-X & 阿里云分布式数据库，分库分表透明化，OLTP 水平扩展 \\
+TiDB & PingCAP 开源分布式 NewSQL，兼容 MySQL，HTAP 一体 \\
+H2 & Java 嵌入式内存数据库，单元测试与轻量应用 \\
+HSQLDB & 纯 Java 关系库，嵌入式/内存模式，教学与测试常用 \\
+Firebird & 轻量开源关系库，无需独立服务进程，桌面与小型应用 \\
+CUBRID & 韩国开源关系库，Web 应用与分片集群 \\
+Ingres & 老牌开源关系库，PostgreSQL 的学术源头之一 \\
+Informix & IBM 关系库，OLTP 与嵌入式数据管理，日志型存储 \\
+MaxDB & SAP 的关系库（原 SAP DB），SAP 应用的底层存储 \\
+Mimer SQL & 瑞典关系库，嵌入式与实时系统，通过汽车等领域安全认证 \\
+Microsoft Access & 微软桌面数据库，Office 套件内的轻量数据管理 \\
+Pervasive SQL & 嵌入式关系库（原 Btrieve），作为商业软件的后台数据存储 \\
+EDB（EnterpriseDB） & PostgreSQL 商业发行版，提供 Oracle 兼容包与企业级支持 \\
+MonetDB & 列式开源数据库，面向分析型查询与科学数据处理 \\
+Apache Derby & Java 嵌入式关系库（IBM Cloudscape），零配置 \\
+H2GIS & H2 的空间地理扩展，用于地理空间数据存储与查询 \\
+InterSystems IRIS & 多模型数据库，在医疗健康与实时分析领域见长 \\
+SAP HANA & 内存计算数据库，用于实时分析与 ERP 加速 \\
+SAP ASE & Sybase ASE，企业 OLTP 与数据仓库 \\
+Jennifer & 韩国 JenniferSoft 的应用性能管理（APM）数据库，存储性能监控时序数据 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{分布式 SQL 与云原生数据库}
+
+\begin{table}[htbp]
+\centering
+\caption{分布式 SQL / 云原生数据库}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+CockroachDB & 开源分布式 SQL，兼容 PostgreSQL，强一致、自动容灾 \\
+YugabyteDB & 开源分布式 SQL，兼容 PG 与 Cassandra，支持全球部署 \\
+Google Cloud Spanner & 全球分布式强一致数据库，跨地域事务，依赖 TrueTime 时钟 \\
+NuoDB & 分布式 NewSQL，云原生弹性架构，混合事务与分析 \\
+Greengage & Greenplum 的国产分支，MPP 分析型数据库 \\
+Cloudberry & Greenplum 的社区演进版，云原生存算分离分析 \\
+OmniSci（原 MapD） & GPU 加速分析数据库，海量数据实时可视化查询 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{分析型数据库与数据仓库}
+
+\begin{table}[htbp]
+\centering
+\caption{分析型 / 数据仓库 / 查询引擎（OLAP）}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+ClickHouse & 列式分析数据库，PB 级实时 OLAP，日志与埋点分析首选 \\
+Apache Doris & 实时分析型数据库，高并发点查与聚合，常替代 ES+Kafka 组合 \\
+Apache Kylin & OLAP 立方体引擎，预计算加速海量多维分析 \\
+Apache Drill & 无 Schema 的 SQL 查询引擎，直接查 HDFS/HBase/文件 \\
+Apache Phoenix & HBase 的 SQL 层，提供二级索引与低延迟查询 \\
+Apache Hive & Hadoop 数据仓库，SQL 转 MapReduce/Tez 做批量分析 \\
+Apache Spark & 分布式计算引擎，内存计算与机器学习 \\
+Apache Kyuubi & 多租户 Hive/Spark SQL 网关，统一 SQL 入口 \\
+Apache Calcite & 动态数据管理框架，SQL 解析/优化器，众多数据库的内核组件 \\
+Apache Avatica & JDBC 框架，为 NoSQL 提供标准 JDBC 接口 \\
+Apache Arrow Flight & 列式内存数据传输框架，高速数据服务协议 \\
+Databricks & Spark 商业化 Lakehouse 平台，数据与 AI 统一分析 \\
+Dremio & 数据湖查询引擎，湖上直接 SQL 分析、提供语义层 \\
+Denodo & 数据虚拟化平台，跨源联邦查询而无需搬动数据 \\
+Teiid & 数据联邦引擎，把多数据源统一成虚拟视图 \\
+DolphinDB & 国产时序兼分析数据库，金融量化与高频数据处理 \\
+Exasol & 内存列式分析数据库，企业级高性能数据仓库 \\
+Snowflake & 云数据仓库，存算分离、弹性扩展、跨云数据共享 \\
+Amazon Redshift & AWS 云数据仓库，列式 MPP，PB 级分析 \\
+Amazon Athena & AWS 无服务器查询服务，直接用 SQL 查 S3 数据 \\
+Google BigQuery & Google 无服务器云数据仓库，交互式 SQL 分析 \\
+StarRocks & 高性能分析型数据库，实时多维分析与湖仓查询 \\
+PrestoDB & Facebook 开源分布式 SQL 查询引擎，联邦查询多数据源 \\
+PrestoSQL & Presto 社区分支，后更名为 Trino \\
+Trino & 分布式 SQL 引擎，跨源联邦查询数据湖 \\
+SQream DB & GPU 加速列式分析数据库，海量数据快速扫描 \\
+SnappyData & 融合 Spark 与 GemFire 的内存分析数据库，用于实时决策 \\
+Salesforce Data 360 & Salesforce 客户数据平台（原 Data Cloud），统一客户画像 \\
+Yellowbrick & 企业级 MPP 云数据仓库，兼容 PostgreSQL 协议 \\
+Teradata & 老牌企业级 MPP 数据仓库，大规模并行分析 \\
+Netezza & IBM 数据仓库一体机（已并入 Db2），软硬一体的分析设备 \\
+Vertica & 列式 MPP 数据仓库（Micro Focus），高压缩比分析 \\
+Greenplum & 开源 MPP 数据仓库（PostgreSQL 系），大规模分析 \\
+OpenEdge & Progress 的商业应用平台与嵌入式关系库 \\
+CSV / DBF & 表格数据文件格式，常作为数据库导入导出的数据源 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{NoSQL：文档、宽列、图与键值}
+
+\begin{table}[htbp]
+\centering
+\caption{文档型 / 宽列 / 图 / 键值 NoSQL}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+Cassandra & 分布式宽列数据库，高可用、写多读少、海量时序数据 \\
+Couchbase & 分布式文档库，内存优先，缓存与持久化一体，支持移动同步 \\
+CrateDB & 分布式 SQL NoSQL，用 SQL 查询文档与时序数据 \\
+Cloudflare D1 & Cloudflare 边缘 SQLite 数据库，全球低延迟 Web 应用 \\
+Neo4j & 图数据库，节点加关系，用于社交网络、知识图谱、风控关联 \\
+OrientDB & 多模型数据库，文档与图一体 \\
+Redis & 内存键值数据库，缓存、会话、队列、排行榜 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{时序数据库与流式数据库}
+
+\begin{table}[htbp]
+\centering
+\caption{时序 / 流式数据库}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+Apache IoTDB & 时序数据库，工业物联网设备数据采集与存储 \\
+TDengine & 国产时序数据库，物联网、监控、车联网高频写入 \\
+TimechoDB & 涛思数据（TDengine 团队）的时序数据库产品 \\
+TimescaleDB & PostgreSQL 时序扩展，关系型与时序统一查询 \\
+Timestream & AWS 时序数据库，物联网与监控指标，自动分层存储 \\
+Timeplus & 流式分析数据库，实时 SQL 处理 Kafka 等数据流 \\
+GreptimeDB & 云原生时序数据库，存算分离、兼容多协议 \\
+Machbase & 韩国时序数据库，高频传感器与日志数据 \\
+RisingWave & 流式数据库，SQL 实时计算与物化视图 \\
+Materialize & 流式数据库，增量计算，SQL 实时视图 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{搜索引擎}
+
+\begin{table}[htbp]
+\centering
+\caption{搜索引擎}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{数据库} & \textbf{主要用途} \\
+\midrule
+Elasticsearch & 分布式搜索与分析引擎，全文检索、日志分析（ELK） \\
+Solr & 老牌全文搜索平台，企业搜索与分面导航 \\
+OpenSearch & Elasticsearch 开源分支，搜索与日志分析 \\
+Open Distro for Elasticsearch & AWS 的 ES 发行版（OpenSearch 前身），安全与告警增强 \\
+Manticore Search & 开源搜索引擎（Sphinx 分支），全文检索与 SQL 接口 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{连接、工具与其他}
+
+\begin{table}[htbp]
+\centering
+\caption{连接 / 工具 / 其他}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{名称} & \textbf{主要用途} \\
+\midrule
+Babelfish for PostgreSQL & AWS 扩展，让 PostgreSQL 兼容 SQL Server 的 T-SQL 与协议 \\
+ODBC / ODBC-Legacy & 开放式数据库连接标准，统一访问各类数据库 \\
+JDBCX & JDBC 相关的驱动/网关工具 \\
+WMI & Windows 管理规范，常用于系统监控数据采集（非独立数据库产品） \\
+GizmoSQL & 基于 DuckDB/SQLite 的 Arrow Flight SQL 服务，面向 AI Agent 与分析 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\chapter{选型速记}
+
+\begin{table}[htbp]
+\centering
+\caption{按需求快速对号入座}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright}p{3.6cm} X}
+\toprule
+\textbf{需求} & \textbf{可选产品} \\
+\midrule
+通用 Web 业务 & MySQL、PostgreSQL、MariaDB \\
+企业级核心交易 & Oracle、SQL Server、Db2、达梦、OceanBase、GaussDB \\
+需要水平扩展的事务 & TiDB、CockroachDB、YugabyteDB、PolarDB-X、Spanner \\
+实时/交互分析 & ClickHouse、Doris、StarRocks、Druid \\
+离线数据仓库 & Hive、Greenplum、Snowflake、Redshift、BigQuery、Teradata \\
+全文检索与日志 & Elasticsearch、Solr、OpenSearch \\
+缓存与高速读写 & Redis、Couchbase、Memcached 类内存库 \\
+设备与监控指标（时序） & InfluxDB、TDengine、TimescaleDB、IoTDB、Prometheus 类 \\
+关联关系分析（图） & Neo4j、OrientDB \\
+移动端/嵌入式本地存储 & SQLite、H2、Derby \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
