@@ -49,6 +49,8 @@
 
 \usepackage{enumitem}
 
+\usepackage{tcolorbox}
+
 \title{\heiti\zihao{0} LDAP 轻量级目录访问协议入门指南}
 \author{WangFei}
 \date{2026年7月25日}
@@ -635,6 +637,140 @@ slapadd -b 'dc=example,dc=com' -l /tmp/backup.ldif
 # 测试连接
 ldapsearch -x -b '' -s base '(objectClass=*)' namingContexts
 \end{verbatim}
+
+\chapter{管理工具与 Web 界面}
+\label{chap:admin_tools}
+
+命令行（\texttt{ldapsearch}、\texttt{ldapadd}、\texttt{ldapmodify}）是管理 LDAP 的根本手段，
+但在日常操作中，用图形工具浏览目录树、编辑条目要直观得多。
+本章介绍几种常见的管理工具及其适用场景。
+
+\section{工具选型}
+\label{sec:tool_selection}
+
+\begin{table}[htbp]
+    \centering
+    \caption{常见 LDAP 管理工具对比}
+    \begin{tabularx}{\textwidth}{|l|l|X|X|}
+        \hline
+        \textbf{工具} & \textbf{形态} & \textbf{优点} & \textbf{缺点} \\
+        \hline
+        Apache Directory Studio & 桌面客户端（Java） & 功能最全：树形浏览、批量修改、LDIF 导入导出、schema 查看、搜索过滤器可视化；\textbf{不占用服务器资源} & 需在操作者电脑上安装；非 Web \\
+        \hline
+        phpLDAPadmin & Web（PHP） & 老牌、功能完整、可改任意属性、树形浏览直观 & 界面陈旧；依赖 PHP 运行环境；历史上有过 XSS/注入漏洞，需持续关注更新 \\
+        \hline
+        LDAP Account Manager (LAM) & Web（PHP） & 界面友好；内置用户/组/Samba 模板；支持用户自助改密 & 偏「账号管理」而非「目录浏览」；同样依赖 PHP \\
+        \hline
+        FusionDirectory & Web（PHP） & 企业级；有审批流程与插件体系 & 部署较重，适合规模较大、有专职运维的组织 \\
+        \hline
+        389-DS Console & Web（Java） & 界面现代 & \textbf{仅支持 389-DS，不适用于 OpenLDAP} \\
+        \hline
+    \end{tabularx}
+\end{table}
+
+\subsection{选型建议}
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{建目录、调 schema 阶段}：用 \textbf{Apache Directory Studio}。
+    这个阶段需要的是强大灵活的编辑器，能看清每个条目的所有属性、能直接编辑 LDIF、
+    能查 schema 定义。Web 界面反而限制了这些操作。
+    \item \textbf{日常管人（非技术人员使用）}：用 \textbf{LAM}。
+    表单化、有模板、能自助改密，把「改一个属性」变成「填一个表」。
+    \item \textbf{不建议首选 phpLDAPadmin}：功能确实全，但界面陈旧且需长期跟安全更新。
+    若因历史原因已在用，务必保持版本更新并限制访问来源。
+\end{enumerate}
+
+\begin{tcolorbox}[colback=red!5,colframe=red!60!black,title=安全提醒]
+\textbf{LDAP 服务器是最不该多装东西的机器之一}——它一旦被攻破，全公司账号都会受影响。
+
+因此：
+\begin{itemize}
+    \item 优先选\textbf{不占用服务器}的桌面客户端（如 Directory Studio），从源头减少攻击面；
+    \item 若必须部署 Web 管理界面，应\textbf{限制来源 IP}、强制 HTTPS、单独设置强口令，
+          且\textbf{不要与 slapd 部署在同一台机器}（若条件允许）；
+    \item Web 管理界面本身就是一个能登录 LDAP 的客户端，其配置文件里往往存有管理员 DN 与口令，
+          必须确保文件权限严格（\texttt{chmod 600}）。
+\end{itemize}
+\end{tcolorbox}
+
+\section{Apache Directory Studio}
+\label{sec:directory_studio}
+
+基于 Eclipse RCP 的桌面 LDAP 客户端，无需在服务器安装任何组件。
+
+\subsection{连接配置}
+
+\begin{enumerate}[label=\arabic*.]
+    \item 下载解压后运行（需 Java 运行环境）；
+    \item \texttt{LDAP} $\rightarrow$ \texttt{New Connection}；
+    \item 填写：
+    \begin{itemize}
+        \item \textbf{Hostname}：LDAP 服务器地址
+        \item \textbf{Port}：389（或 636 用于 ldaps）
+        \item \textbf{Encryption method}：\texttt{No encryption} / \texttt{Use SSL} / \texttt{Use StartTLS}
+        \item \textbf{Authentication}：\texttt{Simple}，Bind DN 与密码
+    \end{itemize}
+    \item 点 \texttt{Check Network Parameter} 先验证连通性，再 \texttt{Check Authentication} 验证绑定。
+\end{enumerate}
+
+\subsection{常用操作}
+
+\begin{itemize}
+    \item \textbf{浏览}：左侧树形展开，右侧显示选中条目的全部属性（含操作属性）
+    \item \textbf{新建条目}：右键 $\rightarrow$ \texttt{New} $\rightarrow$ 选 objectClass 模板；
+          或 \texttt{New Entry} 手工指定所有 objectClass
+    \item \textbf{批量导入}：右键 $\rightarrow$ \texttt{Import} $\rightarrow$ \texttt{LDIF}
+    \item \textbf{导出}：右键 $\rightarrow$ \texttt{Export} $\rightarrow$ \texttt{LDIF}（可只导子树）
+    \item \textbf{搜索}：顶部搜索栏输入过滤器，如 \texttt{(objectClass=inetOrgPerson)}；
+          也可用 \texttt{Browse} $\rightarrow$ \texttt{Search} 面板做可视化条件拼接
+    \item \textbf{看 schema}：\texttt{Window} $\rightarrow$ \texttt{Preferences} $\rightarrow$
+          \texttt{LDAP} $\rightarrow$ \texttt{Schema Browser}，可查每个 objectClass 允许哪些属性
+\end{itemize}
+
+\begin{tcolorbox}[colback=blue!5,colframe=blue!50!black,title=提示]
+排查「为什么加不了这个属性」时，Schema Browser 是最快的途径——
+它会直接告诉你该属性是否属于该 objectClass 的 \texttt{MUST}/\texttt{MAY} 列表。
+比反复试 \texttt{ldapadd} 报错要高效得多。
+\end{tcolorbox}
+
+\section{LDAP Account Manager (LAM)}
+\label{sec:lam}
+
+面向「账号管理」的 PHP Web 应用，适合把日常操作（新建用户、改密、调组）交给非技术人员。
+
+\subsection{部署要点}
+
+\begin{verbatim}
+# Debian/Ubuntu
+apt install ldap-account-manager
+
+# 配置文件：/etc/ldap-account-manager/config.cfg
+# 主要设置：
+#   - 服务器地址与 Base DN
+#   - 使用的 LDAP 模板（默认自带用户/组/Samba 模板）
+#   - 是否允许用户自助修改密码
+\end{verbatim}
+
+通过浏览器访问 \texttt{http://<host>/lam/}，首次进入会引导配置。
+
+\subsection{适用边界}
+
+\begin{itemize}
+    \item \textbf{适合}：给 HR 或行政人员做「新增/停用员工账号」「重置密码」这类固定动作；
+    \item \textbf{不适合}：调目录结构、改 schema、批量导入历史数据——这些仍应用命令行或 Directory Studio。
+\end{itemize}
+
+\section{选择顺序建议}
+\label{sec:tool_order}
+
+实际推进时，工具的选择顺序应与项目阶段匹配：
+
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{先确认后缀（Base DN）已正确配置}——此时任何界面都是空的，装工具无意义；
+    \item \textbf{再装 Directory Studio 连上去}，手工建几个测试条目，验证 schema 设计是否合理；
+    \item \textbf{目录结构稳定后}，再引入 LAM 给非技术人员使用；
+    \item \textbf{不要反过来}——先用 Web 界面乱点建条目，容易建出一堆不规范的条目，后期清理成本更高。
+\end{enumerate}
 
 \chapter{完整操作演练}
 \label{chap:practice}
