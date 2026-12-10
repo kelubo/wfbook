@@ -1980,6 +1980,43 @@ SHOW REPLICA STATUS\G;
 
 \texttt{RESET REPLICA ALL} 会丢弃尚未应用的 relay log。若主库已完全不可用，这部分已传输但未回放的事务无法找回；因此平时应通过监控把延迟压到最低，降低故障切换时的数据损失。
 
+\subsection{直接把备库 IP 改成主库 IP 的后果}
+
+故障切换时有一种常见想法：主库宕机后不改应用配置，直接把备库的 IP 改成原主库地址，让应用无感继续连接。这个做法在\textbf{没有同步清理复制配置}的情况下会出问题，必须按下述顺序处理。
+
+\textbf{如果只改 IP、不做其他操作，会发生什么。} 备库复制元数据里的 \texttt{SOURCE\_HOST} 仍是原主库地址（现场是 \texttt{192.168.191.174:3660}）。改完 IP 后，这个地址指向了备库自己，I/O 线程会\textbf{连接自身}：
+
+\begin{itemize}[leftmargin=2cm]
+  \item 若备库的 \texttt{server\_id} 仍与主库相同（现场早期两台都曾是 \texttt{1}），自连会被 \texttt{server\_id} 冲突拦住，报错并停止复制；
+  \item 若 \texttt{server\_id} 已改成不同值（如 \texttt{101}），备库会把自己的 binlog 当成主库日志拉取，形成\textbf{自环复制}；在 \texttt{log\_slave\_updates=ON} 时尤其危险，GTID 会自我复制，数据可能异常膨胀；
+  \item 若备库还开着 \texttt{super\_read\_only=ON}，应用连上来也写不进去，报 \texttt{The MySQL server is running with the --super-read-only option}；
+  \item 旧主库若之后恢复开机，会出现\textbf{两台机器同一个 IP} 的网络冲突；其他主机的 ARP 缓存也可能仍指向旧 MAC，需要清理或等待过期。
+\end{itemize}
+
+\textbf{正确顺序。}
+
+\begin{enumerate}[leftmargin=2cm]
+  \item \textbf{先隔离旧主库}：确认它不会再被启动上线，或先拔网线/关机，避免双写与 IP 冲突。
+  \item \textbf{在备库停止复制并清空复制配置}：
+  \begin{lstlisting}
+STOP REPLICA;
+RESET REPLICA ALL;   -- 关键：否则改 IP 后 SOURCE_HOST 指向自己
+SET GLOBAL read_only = OFF;
+SET GLOBAL super_read_only = OFF;
+  \end{lstlisting}
+  现场备库开着 \texttt{log\_slave\_updates=ON}，自己的 binlog 是 \texttt{mysql-bin.000106}，提升后能正常对外写入并记录 binlog。
+  \item \textbf{再把备库 IP 改成原主库地址}，清理客户端/交换机的 ARP 缓存，应用连接池重连。
+  \item \textbf{验证}：
+  \begin{lstlisting}
+SELECT @@global.read_only, @@global.super_read_only;  -- 应为 0 / 0
+SHOW REPLICA STATUS\G;                               -- 应为空，复制已解除
+SHOW BINARY LOG STATUS;                              -- 可写入，File/Position 会继续增长
+  \end{lstlisting}
+  \item \textbf{旧主库恢复后不能直接上线}：先让出 IP，再按新备库重新初始化——清理 GTID 执行历史或以 GTID 自动定位重新指向新主库，见“旧主库反向加入”一条。异步复制下旧主库可能含有未被任何备库确认的事务，直接回切会造成分叉。
+\end{enumerate}
+
+\textbf{更推荐的替代方案：不要改机器 IP。} 用 Keepalived 等在主备之间浮动一个 VIP（应用始终连 VIP），或让 ProxySQL / MySQL Router 承接连接地址。这样切换只涉及 VIP 漂移或路由规则变更，备库物理 IP 不变，复制配置不会自连，旧主库恢复后也不会 IP 冲突。
+
 \subsection{先有数据后开启 GTID 的判断与处理}
 
 实践中，很多库的 GTID 并非建库时就开启，而是先运行一段时间、有了数据之后才打开。这种情况非常常见，本身不会导致数据问题。真正决定会不会踩坑的，不是“数据与 GTID 谁先谁后”，而是\textbf{制作全量备份的时点是在开启 GTID 之前还是之后}。
