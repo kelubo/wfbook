@@ -732,8 +732,8 @@ rexec line 149: Deprecated option RSAAuthentication
 Failed password for root from <ip> port <port> ssh2
 ```
 
-1. **`pam_tally2.so` 缺失是真正需要修复的问题**。RHEL 8 起 pam 包已移除 `pam_tally2`，替代模块为 `pam_faillock`。CentOS 7 时代的加固命令（如本库 `操作系统/Linux/安全加固.md` 与 `Ansible/playbooks/Safe_login.yml` 中的 `sed -i ... pam_tally2.so`）直接照搬到 8+ 会产生该告警；若该行控制标志为 `required`，还会导致认证栈异常，失败锁定策略实际未生效。
-2. **`RhostsRSAAuthentication` / `RSAAuthentication` 仅是废弃告警**，较新 OpenSSH 已不再支持，注释掉即可，不影响登录。
+1. **`pam_tally2.so` 缺失是真正需要修复的问题**。RHEL 8 起 pam 包已移除 `pam_tally2`，替代模块为 `pam_faillock`。银河麒麟 V10 SP3 **2403 官方发布说明 5.3.17 pam** 明确写有「移除已弃用的 pam_tally 和 pam_tally2 模块，使用 pam_faillock 代替」，因此 **2303 → 2403 就地升级即使一行配置都没改，也会因 pam 包被替换而报此错**；CentOS 7 时代的加固命令（如本库 `操作系统/Linux/安全加固.md` 与 `Ansible/playbooks/Safe_login.yml` 中的 `sed -i ... pam_tally2.so`）照搬到 8+ 同样会触发，但不是唯一原因。若该行控制标志为 `required`，密码认证的 PAM auth 栈会失败——**密码可能输对也登不上**；而公钥认证跳过 PAM 的 auth 栈（只走 account/session），所以当前若用密钥登录，会话看起来仍正常，问题不易察觉。
+2. **`RhostsRSAAuthentication` / `RSAAuthentication` 仅是废弃告警**。麒麟 2403 发布说明 **5.4.1 security-tool** 写明「在 sshd 的默认配置项中删除已弃用的选项 RSAAuthentication 和 RhostsRSAAuthentication 选项」。就地升级保留旧 `sshd_config`，新版 sshd 载入时才会开始告警——配置没变，是解释器变严了。注释掉即可，不影响登录。
 3. **`Failed password` 表示密码校验失败**，与前两条 PAM 日志无因果关系，需另查 `lastb`、`/var/log/secure` 判断是误输还是爆破。来源若落在 `100.64.0.0/10`，通常是云厂商 VPC 内网地址。
 
 #### 处理步骤
@@ -783,7 +783,17 @@ auth        [default=die] pam_faillock.so authfail deny=5 unlock_time=600 even_d
 account     required     pam_faillock.so
 ```
 
-RHEL 8+ 的 `/etc/pam.d/system-auth` 是 `authselect` 生成的软链，手工修改会被 `authselect apply-changes` 覆盖，因此优先用 `authselect enable-feature with-faillock`；但 `/etc/pam.d/sshd` 中旧脚本插入的 `pam_tally2` 行不会被 authselect 清理，必须手动删除。
+RHEL 8+ 的 `/etc/pam.d/system-auth` 是 `authselect` 生成的软链，手工修改会被 `authselect apply-changes` 覆盖，因此优先用 `authselect enable-feature with-faillock`；但 `/etc/pam.d/sshd` 中残留的 `pam_tally2` 行不会被 authselect 清理，必须手动删除。
+
+#### 公网生产环境：分两步变更
+
+升级后发现此类日志时，**不要一次性把恢复与加固叠在一起做**：
+
+1. **先恢复可用性**：只删除/注释 `pam_tally2` 残留行 → `sshd -t` → `systemctl reload sshd` → 另开终端验证密码登录成功。此时先不启用 faillock。
+2. **再补基线**：确认 `authselect current` 可用后，按上文启用 faillock 并设置阈值，再复验密码登录与 `faillock --user root`。
+3. 全程保留云控制台 / VNC / 带外通道；`PermitRootLogin no`、`PasswordAuthentication no` 等收紧操作必须等密钥登录实测通过后再做。公网机器上 `Failed password` 属常见背景噪声，但应查 `lastb` 确认来源，必要时用安全组限制来源 IP。
+
+版本依据：[银河麒麟高级服务器操作系统 V10 SP3 2403 版本发布说明](https://www.kylinos.cn/upload/1/kycms/20250617/1934912227485257728.pdf)，见 5.3.17 pam、5.4.1 security-tool。
 
 ## 使用公钥认证
 
