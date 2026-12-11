@@ -720,6 +720,71 @@ ClientAliveCountMax 2
 
 （注：这种错误发生在使用一台 Linux 机器使用 ssh 登录另外一台服务器时，你的 .ssh 目录中存储了过多的私钥文件，而 ssh 客户端在你没有指定 -i 选项时，会默认逐一尝试使用这些私钥来登录远程服务器后才会提示密码登录，如果这些私钥并不能匹配远程主机，显然会触发这样的报错，甚至拒绝连接。因此本条是通过禁用本地私钥的方式来强制使用密码登录——显然这并不可取，如果你确实要避免用私钥登录，那你应该用 -o PubkeyAuthentication=no 选项登录。显然这条和下两条是互相矛盾的，所以请无视本条即可。）
 
+### 故障排查：PAM 模块缺失与废弃选项告警
+
+在 RHEL 8 及以后（CentOS 8 / Rocky 8 / Alma / TencentOS 等）的 `/var/log/secure`（Ubuntu 为 `/var/log/auth.log`）中常见如下三类共存但互不相同的日志，需分开处理：
+
+```text
+PAM unable to dlopen(/usr/lib64/security/pam_tally2.so): cannot open shared object file
+PAM adding faulty module: /usr/lib64/security/pam_tally2.so
+rexec line 147: Deprecated option RhostsRSAAuthentication
+rexec line 149: Deprecated option RSAAuthentication
+Failed password for root from <ip> port <port> ssh2
+```
+
+1. **`pam_tally2.so` 缺失是真正需要修复的问题**。RHEL 8 起 pam 包已移除 `pam_tally2`，替代模块为 `pam_faillock`。CentOS 7 时代的加固命令（如本库 `操作系统/Linux/安全加固.md` 与 `Ansible/playbooks/Safe_login.yml` 中的 `sed -i ... pam_tally2.so`）直接照搬到 8+ 会产生该告警；若该行控制标志为 `required`，还会导致认证栈异常，失败锁定策略实际未生效。
+2. **`RhostsRSAAuthentication` / `RSAAuthentication` 仅是废弃告警**，较新 OpenSSH 已不再支持，注释掉即可，不影响登录。
+3. **`Failed password` 表示密码校验失败**，与前两条 PAM 日志无因果关系，需另查 `lastb`、`/var/log/secure` 判断是误输还是爆破。来源若落在 `100.64.0.0/10`，通常是云厂商 VPC 内网地址。
+
+#### 处理步骤
+
+> 全程保留一个已登录会话，另开终端验证成功后再关闭；PAM 配置错误可能直接把自己锁在门外。
+
+```bash
+# 确认环境、定位残留
+cat /etc/os-release
+grep -rn 'pam_tally2' /etc/pam.d/
+authselect current
+ls -l /usr/lib64/security/pam_faillock.so
+
+# 备份并清理 sshd 的残留行
+cp -a /etc/pam.d/sshd /etc/pam.d/sshd.bak.$(date +%F)
+sed -i '/pam_tally2\.so/d' /etc/pam.d/sshd
+
+# RHEL 8+ 首选：用 authselect 启用 faillock
+authselect enable-feature with-faillock
+authselect apply-changes
+
+# 阈值写入配置文件，不要直接改生成文件 /etc/pam.d/system-auth
+cat > /etc/security/faillock.conf <<'EOF'
+deny = 5
+unlock_time = 600
+even_deny_root
+root_unlock_time = 300
+EOF
+
+# 注释废弃项
+sed -i '/^[[:space:]]*\(RhostsRSAAuthentication\|RSAAuthentication\)/s/^/# /' /etc/ssh/sshd_config
+
+# 校验并生效
+sshd -t
+systemctl reload sshd
+
+# 查看/解锁失败计数
+faillock --user root
+faillock --user root --reset
+```
+
+若系统无 `authselect`，才手工在 `/etc/pam.d/system-auth` 与 `/etc/pam.d/password-auth` 加入三行（注意顺序）：
+
+```text
+auth        required     pam_faillock.so preauth silent deny=5 unlock_time=600 even_deny_root root_unlock_time=300
+auth        [default=die] pam_faillock.so authfail deny=5 unlock_time=600 even_deny_root root_unlock_time=300
+account     required     pam_faillock.so
+```
+
+RHEL 8+ 的 `/etc/pam.d/system-auth` 是 `authselect` 生成的软链，手工修改会被 `authselect apply-changes` 覆盖，因此优先用 `authselect enable-feature with-faillock`；但 `/etc/pam.d/sshd` 中旧脚本插入的 `pam_tally2` 行不会被 authselect 清理，必须手动删除。
+
 ## 使用公钥认证
 
 公钥认证比密码登录安全多了，因为它不受暴力密码攻击的影响。可以给你的私钥加上密码来增加一些强化保护规则。
