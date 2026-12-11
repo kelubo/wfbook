@@ -811,6 +811,59 @@ RHEL 8+ 的 `/etc/pam.d/system-auth` 是 `authselect` 生成的软链，手工�
 
 版本依据：[银河麒麟高级服务器操作系统 V10 SP3 2403 版本发布说明](https://www.kylinos.cn/upload/1/kycms/20250617/1934912227485257728.pdf)，见 5.3.17 pam、5.4.1 security-tool。
 
+#### 应急恢复脚本（远程已断、仅云控制台可用时）
+
+让云服务商在控制台 root 窗口整段粘贴。只备份和注释，不删文件；PAM 配置对新连接立即生效，无需重启机器。执行完回传输出。
+
+```bash
+TS=$(date +%F-%H%M%S); D=/root/ssh-fix-$TS; mkdir -p "$D"
+cp -a /etc/pam.d/system-auth /etc/pam.d/password-auth /etc/pam.d/sshd /etc/ssh/sshd_config "$D"/ 2>/dev/null
+cp -a /etc/pam.d/system-auth-ac /etc/pam.d/password-auth-ac "$D"/ 2>/dev/null
+
+echo '=== 1. 残留 pam_tally2 ==='
+grep -rn 'pam_tally2' /etc/pam.d/* || echo none
+
+echo '=== 2. 注释 pam_tally2（立即生效） ==='
+for f in $(grep -rl 'pam_tally2' /etc/pam.d/* 2>/dev/null); do
+  t=$(readlink -f "$f")
+  sed -i '/pam_tally2/s/^/# EMERGENCY-20261211 /' "$t"
+done
+grep -rn 'pam_tally2' /etc/pam.d/* || echo cleaned
+
+echo '=== 3. 清失败计数 ==='
+faillock --user root --reset 2>/dev/null || echo 'faillock not active'
+command -v pam_tally2 >/dev/null && pam_tally2 --user root --reset 2>/dev/null || true
+
+echo '=== 4. 注释废弃 sshd 选项 ==='
+sed -i '/^[[:space:]]*RhostsRSAAuthentication/s/^/# EMERGENCY-20261211 /' /etc/ssh/sshd_config
+sed -i '/^[[:space:]]*RSAAuthentication/s/^/# EMERGENCY-20261211 /' /etc/ssh/sshd_config
+
+echo '=== 5. 关键登录项（务必回传） ==='
+grep -Ei '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|PubkeyAuthentication|AllowUsers|MaxAuthTries|KbdInteractiveAuthentication|ChallengeResponseAuthentication)' /etc/ssh/sshd_config
+
+echo '=== 6. 校验并生效 ==='
+if sshd -t; then echo 'sshd -t OK'; systemctl reload sshd 2>/dev/null || systemctl restart sshd; else echo 'SSHD CONFIG ERROR - STOP'; fi
+systemctl is-active sshd
+
+echo '=== 7. 最近认证日志（务必回传） ==='
+grep -E 'Accepted|Failed|error:|PAM' /var/log/secure | tail -30
+echo "BACKUP=$D"
+```
+
+客户端复验：
+
+```bash
+ssh -vvv -o PreferredAuthentications=password -o PubkeyAuthentication=no root@公网IP
+# 若报 no matching host key type found（2403 去掉旧算法）：
+ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa root@公网IP
+```
+
+若第 5 步显示 `PermitRootLogin no` 且无其他可用账号，才临时放行（恢复后必须改回并配密钥）：
+
+```bash
+sed -i 's/^PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && sshd -t && systemctl reload sshd
+```
+
 ## 使用公钥认证
 
 公钥认证比密码登录安全多了，因为它不受暴力密码攻击的影响。可以给你的私钥加上密码来增加一些强化保护规则。
