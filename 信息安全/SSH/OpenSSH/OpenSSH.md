@@ -736,6 +736,22 @@ Failed password for root from <ip> port <port> ssh2
 2. **`RhostsRSAAuthentication` / `RSAAuthentication` 仅是废弃告警**。麒麟 2403 发布说明 **5.4.1 security-tool** 写明「在 sshd 的默认配置项中删除已弃用的选项 RSAAuthentication 和 RhostsRSAAuthentication 选项」。就地升级保留旧 `sshd_config`，新版 sshd 载入时才会开始告警——配置没变，是解释器变严了。注释掉即可，不影响登录。
 3. **`Failed password` 表示密码校验失败**，与前两条 PAM 日志无因果关系，需另查 `lastb`、`/var/log/secure` 判断是误输还是爆破。来源若落在 `100.64.0.0/10`，通常是云厂商 VPC 内网地址。
 
+#### 为什么"没改配置"也会不兼容
+
+就地升级替换的是 `/usr/lib64/security/*.so`、`/usr/sbin/sshd` 等二进制，而 `/etc/pam.d/*`、`/etc/ssh/sshd_config` 属配置文件，升级会保留原样，于是出现"配置未变、行为变了"：
+
+- `pam_tally2` 行通常来自旧版等保加固模板（麒麟 V10 出厂 PAM 栈一般是 `pam_faillock`）；2403 删除该模块后，配置里的引用变成悬空引用。
+- `RSAAuthentication` / `RhostsRSAAuthentication` 更像 2303 默认 `sshd_config` 自带的行；2403 新镜像不再放这两行，但就地升级保留旧文件，新版 sshd 载入时才开始告警。
+
+因此「镜像/交付方按老基线做过配置 + 升级到 2403」这个解释成立；但日志本身无法区分加固方是云厂商还是前任运维，可用下列命令追溯：
+
+```bash
+cat /etc/.kyinfo
+rpm -qVa pam openssh-server
+grep -rn 'pam_tally2' /etc/pam.d/
+ls -l --time-style=full-iso /etc/pam.d/system-auth /etc/pam.d/sshd
+```
+
 #### 处理步骤
 
 > 全程保留一个已登录会话，另开终端验证成功后再关闭；PAM 配置错误可能直接把自己锁在门外。
