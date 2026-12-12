@@ -2220,30 +2220,6 @@ If you import a key, then password authentication is disabled by default but it 
 
 If a network connection is enabled, a selection of snaps that are  useful in a server environment are presented and can be selected for  installation.
 
-若安装时启用了网络连接，安装程序会列出一组对服务器环境有用的 snap 供选择安装。下表为 Ubuntu Server 安装界面「Featured server snaps」的实际列表（按屏幕显示顺序整理包名、发布者与用途，可用空格键勾选、回车查看详情）：
-
-| 包名 | 发布者 | 用途 |
-|------|--------|------|
-| microk8s | canonical | 面向工作站与设备的 Kubernetes，轻量单节点集群 |
-| nextcloud | nextcloud | Nextcloud Server，自建私有云存储与协作平台 |
-| wekan | xet7 | 开源看板（Kanban）工具 |
-| canonical-livepatch | canonical | Canonical Livepatch 客户端，内核热补丁服务（图中显示名被截断） |
-| rocketchat-server | rocketchat | Rocket.Chat 服务器，团队即时通信 |
-| mosquitto | canonical | Eclipse Mosquitto MQTT 消息代理 |
-| etcd | canonical | CoreOS 出品的高可用键值存储，RAFT 一致性，常见于 Docker/Kubernetes 生态（图中显示为 `etc.`，系截断） |
-| powershell | canonical | 跨平台的 PowerShell |
-| solo2d | safiring | 「SambadZd」自动化数据下载工具 |
-| wombole | safiring | 点对点文件同步工具 |
-| syncthing | snapcrafters | 安全的多设备间文件同步 |
-| aws-cli | aws | Amazon Web Services 通用命令行工具 |
-| scli | SoftLayer | Python 编写的 SoftLayer API 命令行工具 |
-| lxd | canonical | LXD 系统容器管理程序（图中描述被截断） |
-| doctl | digitalocean | DigitalOcean 官方命令行接口 |
-| keepalived | keepalived-project | 基于 VRRP 的高可用与负载均衡 |
-| prometheus | canonical | Prometheus 监控系统与时序数据库 |
-
-说明：以上均为可选项目，默认未勾选，按需选择安装即可。带 `*` 号的发布者为 Snap Store 已验证账号。部分条目在屏幕上被截断（如 `etcd` 显示为 `etc.`），已按发布者描述还原包名。
-
 ## Installation logs
 
 
