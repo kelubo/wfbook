@@ -15398,6 +15398,15 @@ done
 \end{verbatim}
 其中 \texttt{af:00} 是简写，等价于 GUI 勾选 ``All Functions''；\texttt{x-vga=on} 设为主 GPU，\texttt{pcie=on} 使用 PCIe 端口（仅 q35 支持）。
 
+上述配置也可在 Web 界面完成，与命令行等价：
+\begin{enumerate}
+\item 选中 VM，关机，等状态变为“已停止”。
+\item 选项(Options) $\to$ Machine Type $\to$ 选 \texttt{q35}。
+\item 选项 $\to$ BIOS $\to$ 选 \texttt{OVMF (UEFI)}。若原 VM 是 SeaBIOS + MBR 分区的 Windows，直接切 OVMF 会无法启动，应保持 SeaBIOS 或先确认为 UEFI 启动。
+\item 硬件(Hardware) $\to$ 添加(Add) $\to$ PCI 设备：设备选 \texttt{GA102GL [RTX A6000]}；勾选 All Functions（带入音频功能）；勾选 PCIe；勾选 Primary GPU；ROM-Bar 保持默认。
+\item 确认硬件列表出现该 PCI 设备，开机。
+\end{enumerate}
+
 \subsubsection*{显示输出的注意点}
 NoVNC/SPICE 看不到透传显卡的帧缓冲。需要图形输出时，要么把显示器物理接到显卡上，要么在虚拟机内装 VNC/RDP；若只做 CUDA/OpenCL 加速，则无需处理显示。
 
