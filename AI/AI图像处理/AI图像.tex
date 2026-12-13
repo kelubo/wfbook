@@ -279,6 +279,87 @@ python main.py
 bash setup_comfyui.sh
 \end{verbatim}
 
+\section{手动安装步骤}
+\label{sec:manual_install}
+
+不想用一键脚本、想逐步掌控每一步时，按下面八步走（以 Ubuntu/Debian 为例，A6000 48G 全精度 fp16）。每一步都可在完成后独立验证。
+
+\subsection{第一步：装基础依赖}
+\begin{verbatim}
+nvidia-smi
+sudo apt update && sudo apt install -y python3-venv git
+\end{verbatim}
+
+\subsection{第二步：克隆 ComfyUI}
+\begin{verbatim}
+mkdir -p ~/comfyui-setup && cd ~/comfyui-setup
+git clone https://github.com/comfyanonymous/ComfyUI.git
+cd ComfyUI
+\end{verbatim}
+
+\subsection{第三步：建虚拟环境并装依赖}
+\begin{verbatim}
+python3 -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+\end{verbatim}
+
+\subsection{第四步：装 PyTorch（CUDA 12.1）}
+\begin{verbatim}
+pip install torch torchvision torchaudio \
+  --index-url https://download.pytorch.org/whl/cu121
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+\end{verbatim}
+看到 \texttt{True NVIDIA RTX A6000} 即正确。
+
+\subsection{第五步：建模型目录}
+\begin{verbatim}
+mkdir -p models/checkpoints models/clip models/vae models/controlnet models/loras
+\end{verbatim}
+
+\subsection{第六步：下载模型}
+\begin{verbatim}
+pip install -U "huggingface_hub[cli]"
+export HF_ENDPOINT=https://hf-mirror.com   # 国内网络可设镜像
+
+huggingface-cli download black-forest-labs/FLUX.1-dev \
+  flux1-dev-fp16.safetensors --local-dir models/checkpoints
+huggingface-cli download comfyanonymous/flux_text_encoders \
+  t5xxl_fp16.safetensors clip_l.safetensors --local-dir models/clip
+huggingface-cli download black-forest-labs/FLUX.1-dev \
+  ae.safetensors --local-dir models/vae
+\end{verbatim}
+每下完一个用 \texttt{ls -lh models/} 核对大小，主模型约 23GB。
+
+\subsection{第七步：装深度图 ControlNet（锁身材）}
+\begin{verbatim}
+cd custom_nodes
+git clone https://github.com/Kav-J/ComfyUI-Depth-Anything.git
+cd ..
+pip install -r custom_nodes/ComfyUI-Depth-Anything/requirements.txt
+huggingface-cli download hzgkcsdk/flux_controlnet_depth --local-dir models/controlnet
+\end{verbatim}
+
+\subsection{第八步：启动并验证}
+\begin{verbatim}
+source venv/bin/activate
+python main.py --listen 127.0.0.1 --port 8188
+\end{verbatim}
+浏览器打开 \texttt{http://localhost:8188}，模型下拉能看到 \texttt{flux1-dev-fp16} 与深度 ControlNet，即安装成功。
+
+\subsection{排错速查}
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    现象 & 处理 \\
+    \midrule
+    \texttt{cuda.is\_available()} 为 False & PyTorch 装成 CPU 版，重装 cu121 那行 \\
+    模型报 \texttt{not found} & 文件未下到对应目录，\texttt{ls models/*/} 检查 \\
+    DepthAnything 节点灰色不可用 & 未装自定义节点或未重启，重跑第七步 \\
+    下载慢 / 中断 & 设 \texttt{HF\_ENDPOINT=hf-mirror.com} 重下，支持断点续传 \\
+    \bottomrule
+\end{tabularx}
+
 \chapter{出图工作流：Inpainting + ControlNet}
 \label{chap:workflow}
 
