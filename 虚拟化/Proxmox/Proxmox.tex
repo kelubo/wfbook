@@ -15411,12 +15411,26 @@ done
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\textwidth]{pve-pci-a6000-config.png}
-\caption{Web 界面添加 PCI 设备：原始设备 \texttt{0000:af:00.0}，勾选所有功能、主 GPU、PCI-Express}
+\caption{Web 界面添加 PCI 设备（初次配置）：原始设备 \texttt{0000:af:00.0}，勾选所有功能、主 GPU、PCI-Express}
 \label{fig:pve-pci-a6000}
 \end{figure}
 
 \subsubsection*{显示输出的注意点}
 NoVNC/SPICE 看不到透传显卡的帧缓冲。需要图形输出时，要么把显示器物理接到显卡上，要么在虚拟机内装 VNC/RDP；若只做 CUDA/OpenCL 加速，则无需处理显示。
+
+\subsubsection*{本次踩坑与修正：纯计算场景}
+本案例的实际用途只是把 A6000 当计算卡（CUDA/OpenCL），不需要它输出画面。初次配置照搬了“主 GPU + OVMF”的通用做法，结果踩了两个坑，记录如下。
+
+第一，勾选 Primary GPU（\texttt{x-vga=on}）会把虚拟显卡设为 \texttt{vga=none}，主显示输出转交给 A6000。此时 Proxmox 的 NoVNC/SPICE 控制台报 \texttt{failed to connect to VNC server}——因为 PVE 控制台根本无法显示被直通显卡的帧缓冲。\textbf{纯计算场景不要勾 Primary GPU}，保留一块虚拟显卡（如 \texttt{qxl}）供控制台使用，A6000 只做计算，两者互不干扰。命令行修正：
+\begin{verbatim}
+# qm set VMID -hostpci0 af:00,pcie=on     # 去掉 x-vga=on
+# qm set VMID -vga qxl                     # 保留虚拟显卡给控制台
+\end{verbatim}
+GUI 里在 PCI 设备的编辑对话框取消 Primary GPU 勾选，并确认选项(Options) $\to$ Display 不是 \texttt{None}。
+
+第二，把 BIOS 从 SeaBIOS 切成 OVMF 后，开机报 \texttt{BdsDxe: failed to load Boot0002 ... Not Found}、\texttt{No bootable option or device was found}。原因是原系统按 SeaBIOS + MBR 方式安装，UEFI 固件找不到启动项；引导顺序里 \texttt{scsi0} 明明是第一启动项也无效。\textbf{纯计算用途无需 OVMF}，把 BIOS 改回 SeaBIOS 即可正常启动，A6000 的计算能力不受任何影响。OVMF 仅在做 vGPU、需要 UEFI ROM 或 2\,TB 以上启动盘等场景才有必要。
+
+修正后引导顺序界面中可见 \texttt{hostpci0: 0000:af:00,pcie=1}，即 PCIe 直通已生效、且不再带 \texttt{x-vga}，这是纯计算透传的正确终态。
 
 
 % 10.10. Hookscripts
