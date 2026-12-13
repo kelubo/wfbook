@@ -15333,6 +15333,75 @@ i915.enable_gvt=1
 \end{verbatim}
 
 
+% 10.9.7 实战案例：透传 NVIDIA RTX A6000
+\subsection{实战案例：透传 NVIDIA RTX A6000}
+本节记录一次真机操作：在 Proxmox VE 主机（vt201）上把整块 NVIDIA RTX A6000 透传给虚拟机，用于 CUDA/OpenCL 计算。流程对应上文的通用步骤，此处给出真实输出与判断依据。
+
+\subsubsection*{环境与目标}
+主机为双路 Intel Xeon Scalable（Sky Lake-E）平台，已从 BIOS 开启 VT-d；显卡为 NVIDIA GA102GL [RTX A6000]（48\,GB），PCI 地址 \texttt{af:00}。透传之后该卡不再由主机使用。
+
+\subsubsection*{步骤一：定位设备，确认两个功能}
+\begin{verbatim}
+# lspci -nnk -s af:00
+af:00.0 VGA compatible controller [0300]: NVIDIA Corporation GA102GL [RTX A6000] [10de:2230] (rev a1)
+        Subsystem: NVIDIA Corporation Device [10de:1459]
+        Kernel driver in use: nouveau
+        Kernel modules: nvidiafb, nouveau
+af:00.1 Audio device [0403]: NVIDIA Corporation GA102 High Definition Audio Controller [10de:1aef] (rev a1)
+        Subsystem: NVIDIA Corporation Device [10de:1459]
+        Kernel driver in use: snd_hda_intel
+        Kernel modules: snd_hda_intel
+\end{verbatim}
+一块 GPU 通常有两个功能：VGA（\texttt{10de:2230}）与 HDMI 音频（\texttt{10de:1aef}），必须一起透传。此处 VGA 由 \texttt{nouveau} 占用，音频由 \texttt{snd\_hda\_intel} 占用。
+
+\subsubsection*{步骤二：确认 IOMMU 组独立}
+\begin{verbatim}
+grp=$(basename $(readlink -f /sys/bus/pci/devices/0000:af:00.0/iommu_group))
+echo "IOMMU group: $grp"
+for d in /sys/kernel/iommu_groups/$grp/devices/*; do
+  echo "$(basename $d)  $(lspci -nn -s $(basename $d))"
+done
+\end{verbatim}
+本例输出 \texttt{IOMMU group: 12}，组内只有 \texttt{af:00.0} 与 \texttt{af:00.1} 两项，说明可以直接透传，无需更换 PCIe 插槽。若组内混入其他设备（例如 CPU 的 Sky Lake-E uncore 设备），应先换插槽再查。
+
+\subsubsection*{步骤三：内核参数与 vfio 模块}
+在内核命令行加入 \texttt{intel\_iommu=on iommu=pt} 并刷新引导配置；在 \texttt{/etc/modules} 加入 \texttt{vfio}、\texttt{vfio\_iommu\_type1}、\texttt{vfio\_pci}（内核低于 6.2 再加 \texttt{vfio\_virqfd}）。
+\begin{verbatim}
+# update-initramfs -u -k all
+# lsmod | grep vfio
+# dmesg | grep -iE 'dmar|iommu' | head -20
+\end{verbatim}
+
+\subsubsection*{步骤四：把设备交给 vfio-pci}
+按设备 ID 绑定，并黑名单主机显卡驱动：
+\begin{verbatim}
+# echo "options vfio-pci ids=10de:2230,10de:1aef" > /etc/modprobe.d/vfio.conf
+# printf 'blacklist nouveau\nblacklist nvidiafb\n' > /etc/modprobe.d/blacklist-nvidia.conf
+# update-initramfs -u -k all
+# reboot
+\end{verbatim}
+音频功能由 \texttt{ids=} 中的 \texttt{10de:1aef} 交给 vfio-pci，因此\textbf{不要}全局黑名单 \texttt{snd\_hda\_intel}（会影响主机其他音频设备）。若重启后 VGA 仍被 nouveau 抢走，再补一行软依赖：
+\begin{verbatim}
+# echo "softdep nouveau pre: vfio-pci" >> /etc/modprobe.d/blacklist-nvidia.conf
+\end{verbatim}
+
+\subsubsection*{步骤五：验证}
+\begin{verbatim}
+# lspci -nnk -s af:00
+\end{verbatim}
+两个功能的 \texttt{Kernel driver in use} 都应变为 \texttt{vfio-pci}（或该行消失），主机侧即告完成。
+
+\subsubsection*{步骤六：配置虚拟机}
+虚拟机用 \texttt{q35} 机器类型 + \texttt{OVMF} 固件（A6000 的 ROM 支持 UEFI），把两个功能一起加入：
+\begin{verbatim}
+# qm set VMID -hostpci0 af:00,pcie=on,x-vga=on
+\end{verbatim}
+其中 \texttt{af:00} 是简写，等价于 GUI 勾选 ``All Functions''；\texttt{x-vga=on} 设为主 GPU，\texttt{pcie=on} 使用 PCIe 端口（仅 q35 支持）。
+
+\subsubsection*{显示输出的注意点}
+NoVNC/SPICE 看不到透传显卡的帧缓冲。需要图形输出时，要么把显示器物理接到显卡上，要么在虚拟机内装 VNC/RDP；若只做 CUDA/OpenCL 加速，则无需处理显示。
+
+
 % 10.10. Hookscripts
 \subsection{. Hookscripts}
 You can add a hook script to VMs with the config property hookscript.
