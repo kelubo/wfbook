@@ -15391,20 +15391,25 @@ done
 \end{verbatim}
 两个功能的 \texttt{Kernel driver in use} 都应变为 \texttt{vfio-pci}（或该行消失），主机侧即告完成。
 
-\subsubsection*{步骤六：配置虚拟机}
-虚拟机用 \texttt{q35} 机器类型 + \texttt{OVMF} 固件（A6000 的 ROM 支持 UEFI），把两个功能一起加入：
+\subsubsection*{步骤六：配置虚拟机（纯计算场景）}
+本案例只把 A6000 用作计算卡，\textbf{不让它承担显示输出}。因此机器类型用 \texttt{q35}，固件保持 \texttt{SeaBIOS}，并保留一块虚拟显卡 \texttt{qxl} 供 NoVNC/SPICE 控制台使用；透传时\textbf{不加} \texttt{x-vga=on}（不勾 Primary GPU）。
 \begin{verbatim}
-# qm set VMID -hostpci0 af:00,pcie=on,x-vga=on
+# qm set VMID -machine q35
+# qm set VMID -bios seabios
+# qm set VMID -vga qxl
+# qm set VMID -hostpci0 af:00,pcie=on
+# qm start VMID
 \end{verbatim}
-其中 \texttt{af:00} 是简写，等价于 GUI 勾选 ``All Functions''；\texttt{x-vga=on} 设为主 GPU，\texttt{pcie=on} 使用 PCIe 端口（仅 q35 支持）。
+其中 \texttt{af:00} 是简写，等价于 GUI 勾选 ``All Functions''，会把 \texttt{af:00.1} 音频功能一起带入；\texttt{pcie=on} 使用 PCIe 端口（仅 q35 支持）。之所以不用 OVMF、不勾 Primary GPU，见本节末尾“踩坑记录”。
 
 上述配置也可在 Web 界面完成，与命令行等价：
 \begin{enumerate}
 \item 选中 VM，关机，等状态变为“已停止”。
 \item 选项(Options) $\to$ Machine Type $\to$ 选 \texttt{q35}。
-\item 选项 $\to$ BIOS $\to$ 选 \texttt{OVMF (UEFI)}。若原 VM 是 SeaBIOS + MBR 分区的 Windows，直接切 OVMF 会无法启动，应保持 SeaBIOS 或先确认为 UEFI 启动。
-\item 硬件(Hardware) $\to$ 添加(Add) $\to$ PCI 设备：下拉里选\textbf{原始设备}（Host PCI Device，显示 \texttt{af:00.0} / \texttt{RTX A6000}），不要选“映射的设备”——后者是集群级资源映射，用于多节点 HA 与硬件变更，单机透传用不上；勾选 All Functions（带入音频功能）；勾选 Primary GPU；ROM-Bar 保持默认。
-\item 点开\textbf{高级}，勾选 PCI-Express（即 PCIe）；供应商/设备/子供应商/子设备 ID 四项保持“从设备”不覆盖。完整配置见下图。
+\item 选项 $\to$ BIOS $\to$ \textbf{保持 \texttt{SeaBIOS}}（纯计算场景无需 OVMF）。只有原 VM 本就是 UEFI/GPT 启动、或需要 vGPU、UEFI ROM、2\,TB 以上启动盘时才选 \texttt{OVMF (UEFI)}。
+\item 选项 $\to$ Display $\to$ 保持虚拟显卡（如 \texttt{SPICE}/\texttt{qxl}），不要设成 \texttt{None}，否则控制台连不上。
+\item 硬件(Hardware) $\to$ 添加(Add) $\to$ PCI 设备：下拉里选\textbf{原始设备}（Host PCI Device，显示 \texttt{af:00.0} / \texttt{RTX A6000}），不要选“映射的设备”——后者是集群级资源映射，用于多节点 HA 与硬件变更，单机透传用不上；勾选 All Functions（带入音频功能）；\textbf{不要勾 Primary GPU}（纯计算不需要它输出画面）；ROM-Bar 保持默认。
+\item 点开\textbf{高级}，勾选 PCI-Express（即 PCIe）；供应商/设备/子供应商/子设备 ID 四项保持“从设备”不覆盖。完整配置见下图（图中为初次误勾 Primary GPU 的状态，正确做法见文字与后文踩坑记录）。
 \item 确认硬件列表出现该 PCI 设备，开机。
 \end{enumerate}
 
@@ -15415,22 +15420,26 @@ done
 \label{fig:pve-pci-a6000}
 \end{figure}
 
-\subsubsection*{显示输出的注意点}
-NoVNC/SPICE 看不到透传显卡的帧缓冲。需要图形输出时，要么把显示器物理接到显卡上，要么在虚拟机内装 VNC/RDP；若只做 CUDA/OpenCL 加速，则无需处理显示。
+\subsubsection*{步骤七：装驱动并验证计算能力}
+进系统后安装 NVIDIA 驱动——A6000 属 RTX/数据中心系列，须装对应的数据中心版驱动，消费版 GeForce 驱动不识别它。装完后验证：
+\begin{verbatim}
+# nvidia-smi
+\end{verbatim}
+能列出 GA102GL [RTX A6000]、显存与驱动版本即成功。Linux 与 Windows 均适用（Windows 在设备管理器中确认无感叹号）。若只做计算，无需理会控制台能否显示 GPU 画面。
 
-\subsubsection*{本次踩坑与修正：纯计算场景}
-本案例的实际用途只是把 A6000 当计算卡（CUDA/OpenCL），不需要它输出画面。初次配置照搬了“主 GPU + OVMF”的通用做法，结果踩了两个坑，记录如下。
+\subsubsection*{踩坑记录：初次误配及修正}
+初次配置照搬了通用的“主 GPU + OVMF”方案（图~\ref{fig:pve-pci-a6000} 即当时的勾选状态），踩了两个坑，最终修正为上面的纯计算配置。
 
-第一，勾选 Primary GPU（\texttt{x-vga=on}）会把虚拟显卡设为 \texttt{vga=none}，主显示输出转交给 A6000。此时 Proxmox 的 NoVNC/SPICE 控制台报 \texttt{failed to connect to VNC server}——因为 PVE 控制台根本无法显示被直通显卡的帧缓冲。\textbf{纯计算场景不要勾 Primary GPU}，保留一块虚拟显卡（如 \texttt{qxl}）供控制台使用，A6000 只做计算，两者互不干扰。命令行修正：
+第一，勾了 Primary GPU（\texttt{x-vga=on}）会把虚拟显卡设为 \texttt{vga=none}，主显示输出转交给 A6000。此时 NoVNC/SPICE 控制台报 \texttt{failed to connect to VNC server}——PVE 控制台无法显示被直通显卡的帧缓冲。纯计算场景应取消 Primary GPU、保留 \texttt{qxl} 虚拟显卡给控制台，A6000 只做计算。命令行修正：
 \begin{verbatim}
 # qm set VMID -hostpci0 af:00,pcie=on     # 去掉 x-vga=on
 # qm set VMID -vga qxl                     # 保留虚拟显卡给控制台
 \end{verbatim}
-GUI 里在 PCI 设备的编辑对话框取消 Primary GPU 勾选，并确认选项(Options) $\to$ Display 不是 \texttt{None}。
+GUI 里在 PCI 设备编辑对话框取消 Primary GPU 勾选，并确认 Options $\to$ Display 不是 \texttt{None}。
 
-第二，把 BIOS 从 SeaBIOS 切成 OVMF 后，开机报 \texttt{BdsDxe: failed to load Boot0002 ... Not Found}、\texttt{No bootable option or device was found}。原因是原系统按 SeaBIOS + MBR 方式安装，UEFI 固件找不到启动项；引导顺序里 \texttt{scsi0} 明明是第一启动项也无效。\textbf{纯计算用途无需 OVMF}，把 BIOS 改回 SeaBIOS 即可正常启动，A6000 的计算能力不受任何影响。OVMF 仅在做 vGPU、需要 UEFI ROM 或 2\,TB 以上启动盘等场景才有必要。
+第二，把 BIOS 从 SeaBIOS 切成 OVMF 后，开机报 \texttt{BdsDxe: failed to load Boot0002 ... Not Found}、\texttt{No bootable option or device was found}。原因是原系统按 SeaBIOS + MBR 方式安装，UEFI 固件找不到启动项，引导顺序里 \texttt{scsi0} 是第一启动项也无效。改回 SeaBIOS 即正常启动，A6000 计算能力不受影响。OVMF 仅在 vGPU、需要 UEFI ROM 或 2\,TB 以上启动盘等场景才有必要。
 
-修正后引导顺序界面中可见 \texttt{hostpci0: 0000:af:00,pcie=1}，即 PCIe 直通已生效、且不再带 \texttt{x-vga}，这是纯计算透传的正确终态。
+修正后的正确终态：引导顺序界面可见 \texttt{hostpci0: 0000:af:00,pcie=1}，PCIe 直通生效且不带 \texttt{x-vga}；同时 \texttt{bios} 为 SeaBIOS、\texttt{Display} 为虚拟显卡。
 
 
 % 10.10. Hookscripts
