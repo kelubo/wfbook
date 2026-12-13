@@ -15403,7 +15403,7 @@ done
 \item 选中 VM，关机，等状态变为“已停止”。
 \item 选项(Options) $\to$ Machine Type $\to$ 选 \texttt{q35}。
 \item 选项 $\to$ BIOS $\to$ 选 \texttt{OVMF (UEFI)}。若原 VM 是 SeaBIOS + MBR 分区的 Windows，直接切 OVMF 会无法启动，应保持 SeaBIOS 或先确认为 UEFI 启动。
-\item 硬件(Hardware) $\to$ 添加(Add) $\to$ PCI 设备：设备选 \texttt{GA102GL [RTX A6000]}；勾选 All Functions（带入音频功能）；勾选 PCIe；勾选 Primary GPU；ROM-Bar 保持默认。
+\item 硬件(Hardware) $\to$ 添加(Add) $\to$ PCI 设备：下拉里选\textbf{原始设备}（Host PCI Device，显示 \texttt{af:00.0} / \texttt{RTX A6000}），不要选“映射的设备”——后者是集群级资源映射，用于多节点 HA 与硬件变更，单机透传用不上；勾选 All Functions（带入音频功能）；勾选 PCIe；勾选 Primary GPU；ROM-Bar 保持默认。
 \item 确认硬件列表出现该 PCI 设备，开机。
 \end{enumerate}
 
