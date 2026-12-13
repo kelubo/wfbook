@@ -205,16 +205,17 @@
 \section{本机配置}
 \label{sec:my_hw}
 
-本书环境：\textbf{Linux + NVIDIA RTX A6000（48GB 显存）}。该配置属于专业级，可直接以 \textbf{fp16 全精度}运行 FLUX.1-dev，无需 fp8 量化，可同时挂载多个 ControlNet 与 LoRA。
+本书环境：\textbf{Ubuntu 26.04（Linux）+ NVIDIA RTX A6000（48GB 显存）}，参考主机 \texttt{gpun2}（内网 apt 镜像源）。该配置属于专业级，可直接以 \textbf{fp16 全精度}运行 FLUX.1-dev，无需 fp8 量化，可同时挂载多个 ControlNet 与 LoRA。
 
 \begin{center}
 \begin{tabularx}{0.9\textwidth}{l >{\bfseries}X}
     \toprule
     项目 & 取值 \\
     \midrule
-    操作系统 & Linux \\
-    GPU & NVIDIA RTX A6000 \\
+    操作系统 & Ubuntu 26.04（resolute） \\
+    GPU & NVIDIA RTX A6000（GA102GL，Ampere） \\
     显存 & 48 GB \\
+    GPU 驱动 & 580（580.196.07，详见~\ref{sec:driver}） \\
     推理精度 & fp16（全精度，无量化） \\
     \bottomrule
 \end{tabularx}
@@ -222,6 +223,97 @@
 
 \chapter{环境安装：ComfyUI + FLUX.1}
 \label{chap:install}
+
+\section{前置：NVIDIA 驱动安装与排查}
+\label{sec:driver}
+
+装 ComfyUI 之前，必须先确认 GPU 驱动可用（\texttt{nvidia-smi} 能出表）。本节以一台真实机器为例记录完整的排查与安装过程：\textbf{Ubuntu 26.04（resolute）+ RTX A6000，内网 apt 镜像源}。
+
+\subsection{现象：\texttt{nvidia-smi} 找不到}
+\begin{verbatim}
+nvidia-smi
+-bash: nvidia-smi: command not found
+\end{verbatim}
+\texttt{nvidia-smi} 缺失，通常是驱动未安装或未生效，不一定是显卡问题。按"硬件 $\to$ 内核模块 $\to$ 驱动文件 $\to$ 包管理"逐层排查。
+
+\subsection{第一步：确认硬件在内核层被识别}
+\begin{verbatim}
+lspci | grep -i nvidia
+# 输出：
+# 01:00.0 VGA compatible controller: NVIDIA Corporation GA102GL [RTX A6000] (rev a1)
+# 01:00.1 Audio device: NVIDIA Corporation GA102 High Definition Audio Controller (rev a1)
+\end{verbatim}
+有输出说明硬件正常，问题定位在驱动层；无输出则显卡未被系统识别，需先解决硬件 / BIOS / 供电问题。
+
+\subsection{第二步：检查驱动是否已安装}
+\begin{verbatim}
+lsmod | grep nvidia                          # 内核模块（本例为空）
+ls /usr/lib/x86_64-linux-gnu/ | grep -i nvidia  # 驱动库（本例为空）
+ls /usr/bin/ | grep -i nvidia                 # 驱动命令（本例为空）
+ls /usr/local/ | grep -i cuda                 # CUDA（本例为空）
+\end{verbatim}
+四项全空 $\Rightarrow$ 判定为"驱动完全未安装"，进入安装流程。
+
+\subsection{第三步：确认发行版（决定驱动包来源）}
+\begin{verbatim}
+cat /etc/os-release | grep -E "^(ID|VERSION_ID)="
+# ID=ubuntu
+# VERSION_ID="26.04"
+\end{verbatim}
+
+\subsection{第四步：列出可用驱动版本并选型}
+\begin{verbatim}
+apt list 'nvidia-driver-*' 2>/dev/null | grep -vE 'i386|sources|doc' | sort -V
+# 本机镜像源提供 535 / 550 / 560 / 570 / 575 / 580 / 590 / 595 / 610 / 615 / 620
+# 例：nvidia-driver-580 ... 580.196.07-0ubuntu0.26.04.1 amd64
+\end{verbatim}
+选型结论：\textbf{选 580（580.196.07）}。
+\begin{itemize}
+    \item RTX A6000 为 Ampere 架构，驱动 $\geq$ 520 即支持，580 完全覆盖；
+    \item 580 支持 CUDA 12.8，可无缝衔接 PyTorch 的 cu121 / cu124 wheel；
+    \item 避开最新 620 的"过新"风险，580 是稳定甜点位；
+    \item 选默认闭源内核模块版（不带 \texttt{-open}、\texttt{-server}），对 A6000 最稳。
+\end{itemize}
+
+\subsection{第五步：安装驱动}
+\begin{verbatim}
+# 内核头文件需与当前内核一致（本例已装 7.0.0-28，对齐）
+sudo apt install -y linux-headers-$(uname -r)
+
+# 装 580 驱动（连带装好 CUDA 运行时）
+sudo apt install -y nvidia-driver-580
+
+# 重启生效（生产机务必重启）
+sudo reboot
+\end{verbatim}
+
+\subsection{重启后验证}
+\begin{verbatim}
+nvidia-smi
+# 应看到 RTX A6000 + 驱动版本 580.196.07 + CUDA 版本的表格
+\end{verbatim}
+
+\subsection{驱动问题排查速查}
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    现象 & 处理 \\
+    \midrule
+    \texttt{lspci} 无 nvidia & 显卡未被识别，查 BIOS / 供电 / PCIe \\
+    \texttt{lsmod} 有模块但 \texttt{nvidia-smi} 缺失 & \texttt{sudo modprobe nvidia}；或装的是容器环境，宿主机装 \texttt{nvidia-container-toolkit} 并以 \texttt{--gpus all} 启动 \\
+    驱动装后重启仍找不到 & 内核头文件与内核不一致，重跑 \texttt{linux-headers-\$(uname -r)} 后再重启 \\
+    \texttt{ubuntu-drivers install --best} 报 \texttt{No such option} & 新版已改用法，改用 \texttt{apt list 'nvidia-driver-*'} 手动选版本安装 \\
+    内网源版本受限 & 以源内提供的最高稳定版为准（本例 580 可用） \\
+    多卡节点（如 gpun2） & 指定 \texttt{export CUDA\_VISIBLE\_DEVICES=0} 选定用卡 \\
+    \bottomrule
+\end{tabularx}
+
+\subsection{选型与注意事项}
+\begin{itemize}
+    \item \textbf{装驱动前先升级系统}（\texttt{sudo apt update \&\& sudo apt upgrade -y}），避免依赖版本与驱动配套不上。
+    \item \textbf{内核头文件版本必须等于当前内核}（\texttt{uname -r}），否则重启后驱动模块编译不匹配。
+    \item 生产机上优先走 \textbf{容器方案}（镜像预装 CUDA + PyTorch，宿主机只装驱动），环境更干净、可复现。
+    \item 驱动装通后再装 PyTorch，避免 glibc / wheel 版本不匹配（Ubuntu 26.04 较新，个别 wheel 需按实际版本选 cu121/cu124）。
+\end{itemize}
 
 \section{安装 ComfyUI}
 \label{sec:install_comfyui}
