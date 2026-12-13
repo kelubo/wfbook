@@ -1,0 +1,26 @@
+[Unit]
+Description=ComfyUI (FLUX.1-dev) - AI Image Service
+Documentation=https://github.com/comfyanonymous/ComfyUI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# ===== 按你的实际情况修改下面三处 =====
+User=YOUR_USERNAME
+Group=YOUR_USERNAME
+Environment="HF_ENDPOINT=https://hf-mirror.com"
+Environment="CUDA_VISIBLE_DEVICES=0"
+Environment="PATH=/home/YOUR_USERNAME/comfyui-setup/ComfyUI/venv/bin:/usr/local/bin:/usr/bin:/bin"
+WorkingDirectory=/home/YOUR_USERNAME/comfyui-setup/ComfyUI
+ExecStart=/home/YOUR_USERNAME/comfyui-setup/ComfyUI/venv/bin/python main.py --listen 127.0.0.1 --port 8188
+# =====================================
+
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=comfyui
+
+[Install]
+WantedBy=multi-user.target

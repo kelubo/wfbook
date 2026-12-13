@@ -1,0 +1,98 @@
+{
+  "3": {
+    "class_type": "UNETLoader",
+    "inputs": { "unet_name": "flux1-dev-fp16.safetensors" }
+  },
+  "4": {
+    "class_type": "DualCLIPLoader",
+    "inputs": {
+      "clip_name1": "t5xxl_fp16.safetensors",
+      "clip_name2": "clip_l.safetensors",
+      "type": "flux"
+    }
+  },
+  "5": {
+    "class_type": "VAELoader",
+    "inputs": { "vae_name": "ae.safetensors" }
+  },
+  "6": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["4", 0],
+      "text": "nude, natural skin, realistic skin texture, soft studio lighting, accurate anatomy, subtle shadows, high detail, photorealistic, professional figure study"
+    }
+  },
+  "7": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": ["4", 0],
+      "text": "clothing, cloth, fabric, clothes, dressed, garment, uniform"
+    }
+  },
+  "8": {
+    "class_type": "LoadImage",
+    "inputs": { "image": "select_your_photo.png" }
+  },
+  "9": {
+    "class_type": "BrushMaskEditor",
+    "inputs": {
+      "image": ["8", 0],
+      "x": 0,
+      "y": 0,
+      "width": 512,
+      "height": 512,
+      "color": "#FFFFFF",
+      "size": 60
+    }
+  },
+  "10": {
+    "class_type": "VAEEncodeForInpaint",
+    "inputs": {
+      "vae": ["5", 0],
+      "pixels": ["8", 0],
+      "mask": ["9", 0],
+      "grow_mask_by": 8
+    }
+  },
+  "11": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["15", 0],
+      "seed": 42,
+      "steps": 30,
+      "cfg": 1.0,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 0.8,
+      "positive": ["6", 0],
+      "negative": ["7", 0],
+      "latent_image": ["10", 0]
+    }
+  },
+  "12": {
+    "class_type": "VAEDecode",
+    "inputs": { "samples": ["11", 0], "vae": ["5", 0] }
+  },
+  "13": {
+    "class_type": "DepthAnythingV2Estimator",
+    "inputs": {
+      "image": ["8", 0],
+      "resolution": 512
+    }
+  },
+  "14": {
+    "class_type": "ControlNetLoader",
+    "inputs": { "control_net_name": "controlnet-depth-flux.safetensors" }
+  },
+  "15": {
+    "class_type": "ControlNetApplyAdvanced",
+    "inputs": {
+      "model": ["3", 0],
+      "control_net": ["14", 0],
+      "image": ["13", 0],
+      "strength": 0.6,
+      "start_percent": 0.0,
+      "end_percent": 0.8
+    }
+  }
+}

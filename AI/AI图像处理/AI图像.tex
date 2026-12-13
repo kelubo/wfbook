@@ -1,0 +1,519 @@
+% =================================================
+% 文件: AI图像.tex
+% 主题: AI 图像处理 —— 换装、艺术创作与本地 ComfyUI 部署
+% 版本: v1.0
+% 说明: 自包含 ctexbook 文档，可独立用 xelatex 编译
+% =================================================
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+% ---------- 页面设置（内联自 Book/common/page.tex） ----------
+\usepackage[a4paper,twoside]{geometry}
+\geometry{
+	left=25mm,
+	right=20mm,
+	top=25mm,
+	bottom=25.4mm,
+	headsep=1cm,
+	footskip=1cm,
+	bindingoffset=10mm
+}
+
+% ---------- 字体 ----------
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+\setCJKfamilyfont{song}{SimSun}
+
+% ---------- 常用宏包 ----------
+\usepackage{titletoc}
+\titlecontents{chapter}[0pt]{\vspace{3mm}\bf\addvspace{2pt}\filright}{\contentspush{\thecontentslabel\hspace{0.8em}}}{}{\titlerule*[8pt]{.}\contentspage}
+
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\ctexset{
+	part/name   = {第,卷},
+	part/number = {\chinese{part}},
+	chapter/name   = {第,章},
+	chapter/number = {\arabic{chapter}}
+}
+
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+
+\usepackage[perpage]{footmisc}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{xcolor}
+
+% ---------- 代码块（用 LaTeX 内核 verbatim，零外部依赖，最稳） ----------
+
+\title{\heiti\zihao{0} AI 图像处理：换装、艺术创作与本地 ComfyUI 部署}
+\author{WangFei}
+\date{2026年12月13日}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+\frontmatter
+
+\chapter{前言}
+
+本书记录一套在本地机器上完成 \textbf{AI 图像处理}的完整方案，覆盖三个高频场景：
+
+\begin{itemize}
+    \item \textbf{虚拟换装}：给模特/人像照片换衣服，或把平铺服装图"穿"到人物身上。
+    \item \textbf{艺术裸体创作}：以素描、古典油画、雕塑参考等艺术形式生成人体图像。
+    \item \textbf{已有图片去衣服}：对一张已有照片做局部重绘（inpainting），把衣服区域补全为自然的人体。
+\end{itemize}
+
+全书以 \textbf{本地部署}为主线——以 \textbf{ComfyUI} 为界面、\textbf{FLUX.1} 系列为生成模型，配合 \textbf{ControlNet} 深度图控制，给出从环境安装、工作流编排、参数调优，到 \textbf{systemd 服务化}与 \textbf{Web 远程访问}的端到端实践。
+
+\textbf{说明：}本书面向成年人、虚构角色与已获授权人像的合法创作。使用任何图像工具时，都应注意肖像权与内容合规，详见第~\ref{chap:compliance} 章。
+
+\mainmatter
+
+\chapter{需求场景与技术路线}
+\label{chap:scenarios}
+
+\section{三类场景的本质区别}
+\label{sec:scenarios_diff}
+
+很多人把"换衣服"和"去衣服"混为一谈，但它们的技术路线不同：
+
+\begin{tabularx}{\textwidth}{>{\bfseries}l X}
+    \toprule
+    场景 & 技术本质 \\
+    \midrule
+    虚拟换装（穿上） & 把\textbf{另一张衣服图}贴到人物身上，需保持人物身份 + 服装版型 \\
+    艺术裸体创作（生成） & 纯\textbf{文生图}，从提示词直接生成人体图像 \\
+    已有图去衣服（脱下） & \textbf{局部重绘 inpainting}：涂蒙版遮住衣服，模型依据周围像素补全身体 \\
+    \bottomrule
+\end{tabularx}
+
+三者都可用同一套本地模型栈（ComfyUI + FLUX）实现，区别只在工作流与提示词。
+
+\section{本地 vs 云端}
+\label{sec:local_vs_cloud}
+
+\begin{tabularx}{\textwidth}{l >{\centering\arraybackslash}X >{\centering\arraybackslash}X}
+    \toprule
+    维度 & 本地部署 & 云端 / 在线工具 \\
+    \midrule
+    审核层 & 无（完全自主） & 有（平台内容策略） \\
+    成本 & 一次性硬件投入 + 电费 & 按次 / 按订阅 \\
+    隐私 & 图像不出机器 & 需上传 \\
+    上手成本 & 需装环境、懂节点 & 浏览器即用 \\
+    批量 / 商用 & 单张成本趋近于零 & 单张成本随量累积 \\
+    \bottomrule
+\end{tabularx}
+
+本书结论：\textbf{有显卡、想自由、想批量、注重隐私}，优先本地；只想快速体验，用云端。
+
+\chapter{模型与工具选型}
+\label{chap:selection}
+
+\section{虚拟换装（穿上衣服）}
+\label{sec:tryon}
+
+主流开源虚拟试衣模型对比（依据公开论文与社区资料）：
+
+\begin{tabularx}{\textwidth}{l >{\centering\arraybackslash}X >{\centering\arraybackslash}X X}
+    \toprule
+    模型 & 论文 / 出处 & 显存门槛 & 特点 \\
+    \midrule
+    CatVTON & ICLR 2025 & $\approx$8G & 最轻量，<9 亿参数，笔记本可跑，本地首选 \\
+    OOTDiffusion & AAAI 2025 & 12G+ & 姿态/衣服/效果分开控制，可控性强 \\
+    IDM-VTON & ECCV 2024 & 12G+ & 街拍等非棚拍适应好；许可非商用 \\
+    Kolors Virtual Try-On & 快手 & 在线为主 & 开源，有免注册在线 Demo \\
+    FASHN & 商用 API & 云端 & 效果强，按量计费，适合商用批量 \\
+    \bottomrule
+\end{tabularx}
+
+选型建议：
+\begin{itemize}
+    \item 本地轻量、低成本批量 $\rightarrow$ \textbf{CatVTON}；
+    \item 有算法团队、细节要求高 $\rightarrow$ \textbf{OOTDiffusion}；
+    \item 纯研究 / 非商用 $\rightarrow$ \textbf{IDM-VTON}；
+    \item 商用交付、不想自己运维 $\rightarrow$ \textbf{FASHN API}。
+\end{itemize}
+
+\section{通用图像编辑大模型}
+\label{sec:general_edit}
+
+除换装外，"改图"类需求（换装、换背景、局部改）也可用通用编辑模型：
+\begin{itemize}
+    \item \textbf{Seedream v5.0 Pro Edit}（字节跳动）：支持多张参考图，换装时锁人物身份、光线、色调。
+    \item \textbf{Nano Banana 系列}：对话式局部编辑，一句"把衣服换成 XX"即可改，适合轻量快速修改。
+\end{itemize}
+
+\section{艺术裸体创作（生成）}
+\label{sec:artistic}
+
+\begin{tabularx}{\textwidth}{l >{\centering\arraybackslash}X >{\centering\arraybackslash}X X}
+    \toprule
+    风格 & 推荐模型 & 许可 & 备注 \\
+    \midrule
+    写实（油画 / 摄影） & FLUX.1-dev / schnell & dev 非商用；schnell Apache 2.0 & 皮肤、光影、手部最稳 \\
+    动漫 / 插画 & SDXL + Pony / Illustrious & 社区许可 & LoRA 生态最丰富 \\
+    免部署云端 & Venice AI & 平台策略 & 安全级别可调，浏览器即用 \\
+    社区模型市场 & Tensor.Art / SeaArt & 视模型而定 & 可直接调用人体艺术 checkpoint \\
+    \bottomrule
+\end{tabularx}
+
+\textbf{注意许可差异：}FLUX.1-schnell 为 Apache 2.0 可商用；FLUX.1-dev 为非商用许可，适合个人 / 艺术创作，商用需单独确认。
+
+\section{选型总表（按场景）}
+\label{sec:selection_summary}
+
+\begin{tabularx}{\textwidth}{>{\bfseries}l X}
+    \toprule
+    你的需求 & 推荐 \\
+    \midrule
+    只想体验一次 & Kolors / Google Try On（免费） \\
+    电商批量商用 & FASHN API / CatVTON（本地） \\
+    艺术裸体创作 & FLUX.1-dev + ComfyUI（本地） \\
+    已有图去衣服 & FLUX.1 + Inpainting + Depth ControlNet（本地） \\
+    动漫风格 & SDXL + Pony / Illustrious + LoRA \\
+    \bottomrule
+\end{tabularx}
+
+\chapter{硬件需求}
+\label{chap:hardware}
+
+\section{显存档位参考}
+\label{sec:vram}
+
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    显存 & 可运行范围 \\
+    \midrule
+    8G  & FLUX.1-schnell（fp8 量化）、SDXL \\
+    12G & FLUX.1-dev、SDXL 高画质（性价比最高的入门档） \\
+    16G+ & FLUX 大图、4K 重绘、多 ControlNet + LoRA \\
+    48G & FLUX.1-dev 全精度 fp16，无需量化，大图 + 多控制节点无压力 \\
+    \bottomrule
+\end{tabularx}
+
+\section{本机配置}
+\label{sec:my_hw}
+
+本书环境：\textbf{Linux + NVIDIA RTX A6000（48GB 显存）}。该配置属于专业级，可直接以 \textbf{fp16 全精度}运行 FLUX.1-dev，无需 fp8 量化，可同时挂载多个 ControlNet 与 LoRA。
+
+\begin{center}
+\begin{tabularx}{0.9\textwidth}{l >{\bfseries}X}
+    \toprule
+    项目 & 取值 \\
+    \midrule
+    操作系统 & Linux \\
+    GPU & NVIDIA RTX A6000 \\
+    显存 & 48 GB \\
+    推理精度 & fp16（全精度，无量化） \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{环境安装：ComfyUI + FLUX.1}
+\label{chap:install}
+
+\section{安装 ComfyUI}
+\label{sec:install_comfyui}
+
+\textbf{克隆并初始化 ComfyUI：}
+\begin{verbatim}
+# 1. 确认 GPU 驱动
+nvidia-smi
+
+# 2. 克隆 ComfyUI
+git clone https://github.com/comfyanonymous/ComfyUI.git
+cd ComfyUI
+
+# 3. 创建 Python 虚拟环境
+python -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+
+# 4. 安装匹配 CUDA 12.1 的 PyTorch
+pip install torch torchvision torchaudio \
+  --index-url https://download.pytorch.org/whl/cu121
+
+# 5. 启动（默认只监听本地）
+python main.py
+# 浏览器打开 http://localhost:8188
+\end{verbatim}
+
+\section{下载模型}
+\label{sec:download}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l X l}
+    \toprule
+    模型 & 说明 & 放置目录 \\
+    \midrule
+    FLUX.1-dev (fp16) & 生成主模型，$\approx$23GB & models/checkpoints/ \\
+    T5-XXL / CLIP-L & 文本编码器 & models/clip/ \\
+    ae.safetensors & VAE 编解码器 & models/vae/ \\
+    depth ControlNet & 深度图控制（锁身材） & models/controlnet/ \\
+    skin-detail LoRA & 皮肤细节增强（可选） & models/loras/ \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+国内网络可将 HuggingFace 端点换为镜像（如 \texttt{https://hf-mirror.com}）。
+
+\section{一键安装脚本}
+\label{sec:setup_script}
+
+本书配套 \texttt{setup\_comfyui.sh}（见附录~\ref{chap:appendix}），一键完成：克隆 ComfyUI、建 venv、装 PyTorch、下载 FLUX.1-dev + 文本编码器 + VAE，并可选下载深度 ControlNet。运行方式：
+
+\textbf{一键安装：}
+\begin{verbatim}
+bash setup_comfyui.sh
+\end{verbatim}
+
+\chapter{出图工作流：Inpainting + ControlNet}
+\label{chap:workflow}
+
+\section{基础 Inpainting 流程}
+\label{sec:inpaint}
+
+对已有照片"去衣服"的标准步骤：
+
+\begin{enumerate}
+    \item 载入原图（\texttt{LoadImage}）。
+    \item 用 \texttt{BrushMaskEditor} 把衣服区域涂白（\textbf{白色 = 待重绘}）。
+    \item 正向提示词写目标状态，负向提示词写要去掉的元素。
+    \item \texttt{VAEEncodeForInpaint} 编码，\texttt{KSampler} 采样，\texttt{VAEDecode} 出图。
+\end{enumerate}
+
+\textbf{关键参数（FLUX）：}FLUX 采用 flow matching，\texttt{CFG} 保持 $1.0$ 附近；\texttt{denoise}（重绘幅度）取 $0.7\sim0.85$，越大变化越强；采样器 \texttt{euler} + \texttt{simple} 调度即可。
+
+\section{加入 ControlNet 深度图（锁住身材）}
+\label{sec:controlnet}
+
+裸补最大的问题是"补衣服"时把身材也改了。解决方法是用 \textbf{深度图}约束身体结构：
+
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    节点 & 作用 \\
+    \midrule
+    DepthAnythingV2Estimator & 从原图推断深度图 \\
+    ControlNetLoader & 加载 FLUX 深度 ControlNet 权重 \\
+    ControlNetApplyAdvanced & 把深度图套到模型上，约束身材结构 \\
+    \bottomrule
+\end{tabularx}
+
+\texttt{KSampler} 的模型输入需接到 \texttt{ControlNetApplyAdvanced} 的输出，即"经过 ControlNet 约束后的模型"再采样。
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l >{\bfseries}X}
+    \toprule
+    参数 & 建议值 \\
+    \midrule
+    strength & $0.6$（补得太松调高到 $0.7\sim0.8$；细节被限制死则降到 $0.4\sim0.5$） \\
+    start\_percent & $0.0$ \\
+    end\_percent & $0.8$（留最后 20\% 步数给细节精修） \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{依赖提示：}\texttt{DepthAnythingV2Estimator} 是自定义节点，需先安装（如 \texttt{ComfyUI-Depth-Anything}），再重启 ComfyUI 才会被识别。
+
+\section{完整数据流}
+\label{sec:flow}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l l}
+    \toprule
+    分支 & 链路 \\
+    \midrule
+    深度控制 & 原图 $\to$ 深度估计 $\to$ ControlNetApply \\
+    重绘输入 & 原图 $\to$ 涂蒙版 $\to$ Inpaint 编码 \\
+    主模型 & FLUX 权重加载 \\
+    汇聚 & ControlNet 约束模型 $+$ 重绘 latent $\to$ KSampler $\to$ 解码 $\to$ 出图 \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\section{参数调优速查}
+\label{sec:tuning}
+
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    现象 & 调整方向 \\
+    \midrule
+    身材被改变 & 提高 ControlNet strength / end\_percent \\
+    皮肤、光影僵硬 & 降低 ControlNet strength \\
+    衣服残留 & 提高 denoise（$\to0.85$）、扩大蒙版 \\
+    变化不足 & 提高 denoise、换 seed \\
+    手指 / 关节异常 & 加手部 LoRA、降低 denoise、换 seed \\
+    \bottomrule
+\end{tabularx}
+
+\chapter{提示词模板}
+\label{chap:prompts}
+
+\section{艺术生成（正向）}
+\label{sec:prompt_pos}
+
+\textbf{艺术裸体正向提示词示例：}
+\begin{verbatim}
+classical nude figure study, oil on canvas, renaissance master style,
+full body, anatomical accuracy, chiaroscuro lighting, drapery,
+museum quality
+
+academic life drawing, charcoal figure study, nude, precise anatomy,
+studio lighting, monochromatic, high detail
+
+anime nude figure, soft cel shading, elegant pose, full body,
+clean lineart, studio light
+\end{verbatim}
+
+\section{去衣服（正向 + 负向）}
+\label{sec:prompt_nude}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    类型 & 提示词 \\
+    \midrule
+    正向 & nude, natural skin, realistic skin texture, soft studio lighting, accurate anatomy, subtle shadows, high detail, photorealistic \\
+    负向 & clothing, cloth, fabric, clothes, dressed, garment, uniform \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{技巧：}使用艺术史术语（\texttt{figure study}、\texttt{chiaroscuro}、\texttt{academic life drawing}）既贴合创作定位，又能提高模型遵循度；用 \texttt{full body / three-quarter / bust} 明确构图，避免裁切出错。
+
+\chapter{服务化部署：systemd}
+\label{chap:systemd}
+
+\section{服务文件}
+\label{sec:service_file}
+
+配套 \texttt{comfyui.service}（见附录），核心字段：
+
+\textbf{systemd 服务核心配置（节选）：}
+\begin{verbatim}
+[Service]
+Type=simple
+Environment="CUDA_VISIBLE_DEVICES=0"
+WorkingDirectory=/home/USER/comfyui-setup/ComfyUI
+ExecStart=/home/USER/comfyui-setup/ComfyUI/venv/bin/python \
+  main.py --listen 127.0.0.1 --port 8188
+Restart=on-failure
+RestartSec=10
+\end{verbatim}
+
+服务默认绑定 \texttt{127.0.0.1}（只监听本地），配合 SSH 隧道最安全。
+
+\section{一键部署}
+\label{sec:deploy}
+
+配套 \texttt{deploy\_comfyui\_service.sh} 会自动：检测用户名、替换占位符、打印生成的服务文件、安装并开机自启、输出状态。运行方式：
+
+\textbf{一键部署服务：}
+\begin{verbatim}
+bash deploy_comfyui_service.sh
+\end{verbatim}
+
+\section{常用管理命令}
+\label{sec:svc_cmd}
+
+\textbf{systemd 管理命令：}
+\begin{verbatim}
+sudo systemctl restart comfyui      # 重启
+sudo systemctl stop comfyui         # 停止
+sudo systemctl enable --now comfyui # 开机自启并启动
+journalctl -u comfyui -f            # 实时日志
+journalctl -u comfyui -n 100 --no-pager
+\end{verbatim}
+
+\chapter{Web 远程访问}
+\label{chap:web}
+
+\section{局域网访问}
+\label{sec:lan}
+
+默认 ComfyUI 只绑 \texttt{127.0.0.1}。要同网段其他设备访问，改为：
+
+\textbf{局域网监听：}
+\begin{verbatim}
+python main.py --listen 0.0.0.0 --port 8188
+# 同一局域网内用 http://<服务器IP>:8188 访问
+\end{verbatim}
+
+\section{SSH 端口转发（推荐）}
+\label{sec:ssh}
+
+最安全：服务只监听本地，本地电脑建一条隧道即可，服务不暴露公网。
+
+\textbf{SSH 端口转发：}
+\begin{verbatim}
+# 在你的电脑上执行
+ssh -L 8188:localhost:8188 user@服务器IP
+# 本地浏览器打开 http://localhost:8188
+\end{verbatim}
+
+\section{公网访问}
+\label{sec:public}
+
+\begin{tabularx}{\textwidth}{l X l}
+    \toprule
+    方式 & 做法 & 适合 \\
+    \midrule
+    SSH 转发 & 本地建隧道 & 单人使用、最安全 \\
+    Nginx + HTTPS + Basic Auth & 反代到 8188，加认证与 SSL & 长期 / 多人 \\
+    内网穿透 & frp / Cloudflare Tunnel / ngrok & 无公网 IP \\
+    \bottomrule
+\end{tabularx}
+
+\textbf{安全提醒：}ComfyUI 无内置鉴权，切勿把 \texttt{--listen 0.0.0.0} 直接裸奔到公网——任何人都能占用算力、读取服务器上的图片与模型。公网访问务必加认证层（SSH 隧道 / Nginx Basic Auth + HTTPS）。
+
+\chapter{合规与边界}
+\label{chap:compliance}
+
+\begin{itemize}
+    \item \textbf{只画成年人}：以虚构成年角色为主，避免生成任何未成年人、或看似未成年人的形象。
+    \item \textbf{真人需授权}：处理本人照片无碍；处理他人照片须本人明确同意，注意肖像权。
+    \item \textbf{注意商用许可}：FLUX.1-dev 非商用、SDXL 社区许可、schnell Apache 2.0——商用前逐条确认。
+    \item \textbf{本地责任自负}：本地模型无审核层，生成与发布内容合法与否的责任在使用者。
+\end{itemize}
+
+\backmatter
+
+\chapter{附录：配套文件清单}
+\label{chap:appendix}
+
+本书配套文件位于同仓库 \texttt{scripts/} 目录：
+
+\begin{center}
+\begin{tabularx}{\textwidth}{l X}
+    \toprule
+    文件 & 作用 \\
+    \midrule
+    setup\_comfyui.sh & 一键装环境 + 下模型（含深度 ControlNet） \\
+    comfyui\_inpaint\_nude.json & 带深度 ControlNet 的出图工作流 \\
+    comfyui.service & systemd 服务模板 \\
+    deploy\_comfyui\_service.sh & 一键部署上述服务 \\
+    \bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{使用顺序：}
+\begin{enumerate}
+    \item \texttt{bash setup\_comfyui.sh} 装环境、下模型；
+    \item 把 \texttt{comfyui\_inpaint\_nude.json} 拖入 ComfyUI 画布；
+    \item \texttt{bash deploy\_comfyui\_service.sh} 装成开机自启服务；
+    \item 本地电脑 \texttt{ssh -L 8188:localhost:8188 user@服务器}，浏览器打开 \texttt{http://localhost:8188}。
+\end{enumerate}
+
+\end{document}
