@@ -1870,6 +1870,59 @@ G.711一路算上IP/UDP/RTP开销约90 kbps，几条并发通常也就几百kbps
 一句话：网络通是基础，媒体代理让分支不必碰NAT，并发与号码按全公司总量规划。
 这步跑通后，增加一个办公区就是"划好分机段、装一部IP话机、注册进来"的事。
 
+\subsection{设备厂商速览与联系流程}
+
+本节只给选型方向与联系流程，不绑定具体型号，也不展开设备参数——
+型号与报价以售前方案为准。文档不涉及具体厂商实现细节，以下名单仅作选型参考。
+
+\textbf{(1) 厂商速览。}按本项目规模（一条中继、几个办公区、几部话机），国内一线厂商即可，
+不必上Cisco CUCM或Avaya这类项目制平台——价格高、流程重，新项目已较少采用。
+
+\begin{table}[htbp]
+\centering
+\caption{设备厂商速览（选型参考）}
+\label{tab: vendor_overview}
+\begin{tabularx}{\textwidth}{P{3.4cm}P{6.4cm}Y}
+\toprule
+\textbf{厂商} & \textbf{定位} & \textbf{适用} \\
+\midrule
+星纵Yeastar & 国内IP-PBX一线，P系列覆盖中小到集团，SIP Trunk、VPN、QoS、双机热备齐全，代理多 & 中小规模首选 \\
+\addlinespace
+迅时New Rock & 电信级稳定，多分支组网案例多，另有全栈信创机型 & 多分支或国产化信创要求 \\
+\addlinespace
+华为U1900 & 一线大牌，项目制、价格高 & 预算充足或甲方指定 \\
+\addlinespace
+亿联Yealink & IP话机全球一线 & 话机单独选型 \\
+\addlinespace
+Cisco / Avaya & 存量平台，新项目较少采用 & 仅在需兼容已有设备时 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+常见组合：\textbf{星纵或迅时的IP-PBX + 亿联IP话机}，是国内主流、也最容易找到会调试的人手的搭配。
+
+\textbf{(2) 找售前或代理的四条路}，按省事程度排序：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{先问运营商的政企客户经理}。他们熟本地对接生态，常能直接推荐"能对接本家SIP中继"的集成商或代理，避免设备买回来却接不上线路；
+	\item \textbf{官网找售前}。厂商官网一般有"联系我们"或"合作伙伴查询"，填需求后由区域售前对接本地代理；
+	\item \textbf{企业采购平台比价}。在爱采购或京东企业购搜具体型号，直接联系经销商；
+	\item \textbf{让IT同行或甲方推荐}做过类似项目的集成商。
+\end{enumerate}
+
+\textbf{(3) 联系时把需求一次性给全}，避免被销售带偏。至少说清：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item 有一条\textbf{运营商SIP中继}，对接方式待确认（IP白名单还是账号注册），要一台能注册上去的IP-PBX；
+	\item 编码\textbf{G.711 A-law}、号码用\textbf{E.164}格式、能按\textbf{DID转分机}；
+	\item 几个办公区共N部IP话机、需跨区注册，问清是否支持\textbf{RTP媒体代理}（分支不必各自做NAT穿透）；
+	\item 并发几路、分机段如何规划；
+	\item 要求出\textbf{设备清单、报价、对接方案，以及是否含上门调试}；
+	\item 关键一问：有没有\textbf{对接同一家运营商}的成功案例——有案例的代理，调起来最快。
+\end{enumerate}
+
+验收时让对方当场做一次注册演示、拨一通测试电话，比任何参数表都管用。
+
 \section{场景E：模拟电话 + 自建程控交换机，且要求不换原有系统}
 \label{sec:scene_e}
 
