@@ -1652,10 +1652,50 @@ E1/PRI数字中继 & 有，运营商分配 & 可行，PBX把SIP呼叫转到E1出
 	\item 向运营商申请\textbf{SIP中继产品}（电信、联通均有企业级SIP中继），或向第三方SIP服务商申请；
 	\item 获取SIP账号或IP对等配置，以及号码资源；
 	\item 号码需\textbf{实名报备}，外呼用途需报备；
-	\item 直接把配置写入AI平台，客户侧无需任何设备。
+	\item 确认\textbf{交付形态}：是纯云SIP账号（AI平台在公网直接注册），还是\textbf{中继线拉到机房}、需要自行采购设备（见下）。
 \end{enumerate}
 
 这是最干净的方案：客户不需要拥有自己的电话系统，AI平台直接持有线路。代价是线路费用由谁承担需要商务明确。
+
+\subsection{运营商只把中继线拉到机房，设备自己采购}
+
+现实中更常见的是：运营商说"可以给你新开一条SIP中继，但只是把\textbf{一条线拉到机房}，
+后面的设备你自己采购"。这时\textbf{中继线不是一套能打电话的系统}，只是把"水管"拉到了楼下，
+末端还得自己装"水龙头"——即能终结SIP的设备。
+
+先纠正一个高频误解：\textbf{SIP中继本身已经是IP，不需要模拟网关}。模拟网关（FXO/FXS）是给模拟线和E1用的；
+纯SIP中继 + AI外呼，采购清单里没有模拟网关这一项。该买什么，取决于AI平台部署在哪：
+
+\begin{table}[htbp]
+\centering
+\caption{场景D自采设备清单（按AI平台位置分）}
+\label{tab:scene_d_purchase}
+\begin{tabularx}{\textwidth}{P{2.8cm}Y P{3.4cm}}
+\toprule
+\textbf{AI平台位置} & \textbf{必买设备} & \textbf{可不买} \\
+\midrule
+就在机房本地 & 服务器（跑AI）+ 出口路由/防火墙（固定IP、QoS、端口映射）；建议加SBC做注册与防盗打 & IP-PBX（AI自带呼叫控制时） \\
+\addlinespace
+在云端 & SBC或IP-PBX：向运营商注册、终结SIP与RTP，再以SIP对等方式把话务转给云端AI；固定公网IP或VPN & 模拟网关 \\
+\addlinespace
+云端 + 保留人工坐席 & 上一行基础上加IP-PBX + IP话机或软终端；只有接老模拟话机时才加FXS网关 & — \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+无论哪种，核心都是\textbf{一台能注册运营商、又能对接AI的SIP终结设备（SBC或IP-PBX）加上网络出口}，
+其余按是否需要人工坐席决定。公网暴露的SIP端口会持续被扫描盗打，SBC的白名单、注册认证与拓扑隐藏在这个场景里不是可选项。
+
+对接前必须向运营商问清六件事，否则设备买回来也可能接不上：
+
+\begin{enumerate}[label=\arabic*.,leftmargin=2em]
+	\item \textbf{交付形态}：光纤专线还是公网云SIP？光猫/路由由谁提供？
+	\item \textbf{对接方式}：IP白名单还是账号密码注册？
+	\item \textbf{SIP服务器地址与端口}，是否有备用地址；
+	\item \textbf{号码池、主叫显号规则、并发数与CPS}；
+	\item \textbf{RTP端口范围与编码}，国内中继优先G.711 A-law（PCMA）；
+	\item 是否\textbf{强制指定CPE型号}，是否需要做NAT穿透。
+\end{enumerate}
 
 \section{场景E：模拟电话 + 自建程控交换机，且要求不换原有系统}
 \label{sec:scene_e}
