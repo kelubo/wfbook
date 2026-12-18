@@ -1,0 +1,684 @@
+% ============================================================
+% 常见选型
+% 记录常见基础设施 / 运维工具的选型结论与依据，按品类逐章追加。
+% 同目录「产品选择列表.md」的候选厂商清单已并入附录 A（原文件保留），
+% 后续清单增补统一写入本文件，避免两处维护。
+% 等保条款细节另见 信息安全/等保.md。
+% 事实核查日期：2026-11-09；版本基准：JumpServer v5.1.1、禅道开源版 22.6
+% ============================================================
+\documentclass[12pt,UTF8,openany]{ctexbook}
+
+\usepackage[a4paper]{geometry}
+\geometry{left=25mm,right=20mm,top=25mm,bottom=25mm}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+% 允许网址在更多字符处断行（等价 xurl，但不额外依赖宏包）
+\def\UrlBreaks{\do\/\do\-\do\_\do\.\do\?\do\&\do\=\do\#\do\%%
+  \do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l\do\m
+  \do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z
+  \do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M
+  \do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z
+  \do\0\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9}
+\emergencystretch=2em             % 中英文混排长串允许适度放宽断行
+
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.3em plus 0.1em minus 0.05em}
+\renewcommand{\arraystretch}{1.25}
+
+\title{常见选型}
+\author{wfbook}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\noindent
+本文件用于沉淀\textbf{常见基础设施与运维工具的选型结论}：每一类给出明确结论、
+候选方案对比、判定依据以及不适用场景，避免每次重新调研。后续新增品类时按
+\verb|\chapter{品类}| 追加即可，保留原有结论并在变更时注明日期与原因。
+原《产品选择列表》（候选厂商 / 产品清单）已合并为附录~\ref{app:product-list}，
+\verb|产品选择列表.md| 作为历史文件保留，后续清单增补统一写入本文件附录，不再两处维护。
+
+\tableofcontents
+
+% ============================================================
+\chapter{堡垒机}
+\label{chap:bastion}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{开源堡垒机选用 JumpServer 社区版（GPL v3）。}\\[3pt]
+当前采用版本 \textbf{v5.1.1}（2026-10-20 发布，官方标记为 Latest）。\\[3pt]
+商业 / 强监管 / 信创一体机场景另行走商业产品选型，不与本结论冲突。}}
+\end{center}
+
+\noindent
+结论适用于：以 Linux / Windows 主机、网络设备、数据库为主的运维统一入口，
+需要事前授权、事中监控、事后审计，且希望自主可控、无按资产数授权费用的场景。
+JumpServer 由飞致云（FIT2CLOUD）维护，2014 年开源，是目前中文生态与安装量最大的
+开源堡垒机；其社区版基于 GPL v3 免费发布，覆盖 4A 的核心能力。
+2026-09-17 发布 v5.0.0 进入 V5 时代，主题为\textbf{统一原生客户端}与\textbf{内置 AI 能力}。
+
+\section{需求与判定依据}
+
+\subsection*{为什么需要堡垒机}
+
+若无统一入口，运维账号分散在各主机上、共享账号普遍存在、操作无法追溯到人，
+一旦发生误删或越权操作难以定责。堡垒机（运维安全审计系统）把所有运维会话收敛到
+单一入口，并围绕 4A 建立闭环：
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{Authentication 身份鉴别}：一人一号，对接 LDAP / AD / SSO，避免账号共用；
+\item \textbf{Authorization 授权控制}：按用户、用户组、资产节点、账号授权，配合命令过滤与时间授权；
+\item \textbf{Accounting 账号管理}：资产账号集中托管、推送、改密；
+\item \textbf{Auditing 安全审计}：在线 / 历史会话、命令与录像审计、文件上传下载记录、实时监控与阻断。
+\end{itemize}
+
+\subsection*{合规对应}
+
+GB/T 22239-2019《信息安全技术 网络安全等级保护基本要求》（等保 2.0）三级
+「安全计算环境」要求：身份标识唯一且采用两种以上组合鉴别技术、按最小权限分配账户并
+避免共享账户、安全审计覆盖到每个用户并保护审计记录。堡垒机正是集中承载这三类控制点的
+常见技术手段；审计记录留存通常要求不少于 6 个月。需注意\textbf{标准约束的是结果而非产品}，
+选型完成仍需逐条核验实际配置。
+
+\subsection*{选型维度}
+
+\begin{table}[htbp]
+\centering
+\caption{堡垒机选型维度}
+\label{tab:bastion-dims}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{维度} & \textbf{关注点} & \textbf{判定标准} \\
+\midrule
+协议与资产覆盖 & SSH / Telnet、RDP、数据库、Kubernetes、Web 应用、网络设备 & 现有资产类型不能留旁路，否则绕开端仍不可审计 \\
+4A 完整度 & 认证方式、细粒度授权、命令过滤、账号托管与改密 & 授权与审计是刚需；账号改密等可分期补齐 \\
+审计能力 & 会话录像与回放、命令审计、高危命令告警、文件传输记录、Syslog 外送 & 录像可检索、可长期留存、可导出，且与外部日志平台对接 \\
+许可与成本 & 开源许可、按资产 / 用户授权费用、商业支持 & 明确社区版限制与商业功能边界，避免上线后被迫换型 \\
+部署与扩展 & 容器化、高可用、分布式接入、信创与离线环境 & 组件可横向扩展；单点为故障时需有 HA 方案 \\
+生态与维护 & 中文文档、社区活跃度、版本节奏、安全响应 & 有 LTS 线、有公开安全公告与及时修补 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{候选方案对比}
+
+\begin{table}[htbp]
+\centering
+\caption{常见候选方案对比（资料核查：2026 年 11 月）}
+\label{tab:bastion-compare}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{方案} & \textbf{许可与成本} & \textbf{能力覆盖} & \textbf{适用边界} \\
+\midrule
+\textbf{JumpServer 社区版} &
+GPL v3，免费；资产上限 5000 台（自 v4.0 起，v5 沿用）；当前稳定版 v5.1.1 &
+符合 4A：SSH / Telnet、RDP / VNC、数据库、Kubernetes、Web 资产与远程应用；资产树授权、命令过滤、会话录像与命令审计、SFTP 文件管理、作业中心；V5 起提供统一原生客户端与内置 AI（Kael） &
+中文文档完善、社区活跃，适合绝大多数企业自建；RADIUS / 短信二次认证、RBAC 角色管理、工单审批、多组织、账号改密、Oracle / 达梦等数据库、云资产同步属 X-Pack 企业版，需逐项确认 \\
+Teleport Community &
+源码 AGPL-3.0；自 v16（2024 年）起社区版二进制 / 镜像附带商业条款，仅允许员工少于 100 人且年营收低于 1000 万美元的组织免费使用 &
+零信任模型，以短期证书替代静态密钥；统一代理 SSH、Kubernetes、数据库与 Web 应用；会话录制与结构化审计 &
+适合云原生与身份优先的团队；社区版 SSO 仅 GitHub，SAML / OIDC、审批流、多区域 HA 属企业版；组织规模超限即需商业授权 \\
+Apache Guacamole &
+Apache-2.0，免费 &
+纯 HTML5 远程桌面网关，支持 RDP / VNC / SSH，浏览器免客户端 &
+本质是协议网关：细粒度授权、命令审计、录像能力弱或需自行扩展，不适合单独承担 4A 合规 \\
+商业堡垒机 &
+闭源，按资产数 / 模块 / 服务收费 &
+合规资质、工单审批、MFA、数据库审计、信创一体机与原厂支持齐全，开箱即用 &
+适合金融、政务、能源等强监管或信创采购场景；成本高、云原生适配较弱、自主可控性低 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{选择 JumpServer 的依据}
+
+\begin{enumerate}[leftmargin=2em,itemsep=3pt]
+\item \textbf{4A 能力开箱完整}：资产树授权、命令过滤、会话录像与回放、命令审计、文件传输审计、
+      实时监控与阻断、Syslog 外送均在社区版功能表中；登录认证支持 LDAP / AD / CAS / Passkey，
+      MFA 含 OTP（TOTP），直接对应等保三级的身份鉴别与授权审计控制点。
+\item \textbf{资产类型覆盖广}：Linux / Windows / 网络设备 / 数据库 / Kubernetes / Web 站点 /
+      远程应用统一纳管，避免为某类资产再引入第二套入口。V5 的原生客户端进一步把
+      SSH、RDP、VNC、数据库、Web、K8s、RemoteApp / VirtualApp 收敛到一个客户端。
+\item \textbf{自主可控且成本可预期}：GPL v3、可私有化与离线部署，无按资产数授权费用；
+      分层解耦架构（负载层 / 接入层 / 核心层 / 数据层 / 存储层）支持接入节点横向扩容。
+\item \textbf{生态成熟}：Python / Django 后端 + Vue 前端，REST API 可供二次开发；
+      官方文档、白皮书与中文社区资料完备，便于排障和交接。
+\item \textbf{演进路径清晰}：需要短信 / RADIUS 二次认证、工单、多组织、账号改密或商业数据库支持时，
+      可平滑过渡到企业版（X-Pack），不必更换产品；V5 起内置 AI 能力（智能命令推荐、
+      操作风险预警、自动化审计报告方向）由社区版 Kael 网关承载，后续可随版本迭代获得新能力。
+\end{enumerate}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=3pt]
+\item \textbf{资产规模上限}：官方版本对比页注明「v4.0 版本中，社区版可管理的资产数量将被限制在
+      5000 台以下」，2026 年官方定价信息亦为社区版上限 5000 台，v5 沿用；超出需评估企业版或拆分集群。
+\item \textbf{功能边界}：官方版本对比中，\textbf{社区版}含 OTP（TOTP）二次认证、LDAP / AD / CAS /
+      Passkey 登录认证、账号列表与账号模板、作业中心、智能问答、录像云端存储、Kubernetes 运维审计、
+      批量文件传输，以及 MariaDB / MySQL / Redis / MongoDB 数据库资产连接；\textbf{X-Pack 企业版}含
+      RADIUS 与短信二次认证、SAML2 / OpenID / OAuth 单点登录与扫码登录、登录复核、RBAC 角色管理、
+      工单审批、多组织、访问控制、账号 Vault 存储 / 收集 / 改密 / 备份、Oracle / SQL Server /
+      PostgreSQL / ClickHouse / DB2 / 达梦等数据库资产、云资产自动同步、虚拟应用与高清 RDP。
+      选型时须按实际版本逐项核对，不要把企业版能力计入社区版方案。
+      （此处 PostgreSQL 指\textbf{被纳管的数据库资产}，与 v5 后端自身所用数据库是两回事。）
+\item \textbf{等保三级双因素}：三级要求两种以上组合鉴别技术。社区版内置 OTP（TOTP）可与口令组合满足；
+      若需短信 / RADIUS 二次认证或由外部 IdP 提供 SAML2 / OIDC 单点登录，则属企业版能力或需外部
+      认证网关配合，测评前应逐项举证。
+\item \textbf{GPL v3 义务}：基于社区版做二次开发并对外分发时，需遵守 GPL v3 的源码开放与
+      同许可要求；仅内部自用、不分发通常不触发分发义务。
+\item \textbf{安全更新}：堡垒机自身是高价值目标，必须订阅官方安全公告并及时升级。
+      2026-09-09 公告的 JS-2026.09.09（SQL 查询过滤缺陷导致已登录普通用户越权获取管理员
+      Access Key）影响 V3 低于 v3.10.23 LTS、V4 低于 v4.10.19 LTS 的版本；v5.0.0 及之后版本
+      不受该缺陷影响，当前 \textbf{v5.1.1 为安全版本}。历史上另有 2026-07-29、2026-01-14 等公告，
+      升级前应查阅完整漏洞记录。
+\item \textbf{跨大版本升级不可逆}：v4 → v5 后端数据库由 MySQL / MariaDB 切换为 PostgreSQL 16 及以上；
+      官方 v5.0.0 升级脚本接受 v3.10.11 及以上源版本。数据库完成 5.x 迁移后\textbf{不能仅改回 4.x 镜像}，
+      回退必须同时恢复升级前的数据库、应用目录与原始密钥。升级需安排维护窗口，
+      并完整备份数据库、\texttt{/opt/jumpserver}、\texttt{/data/jumpserver} 与
+      \nolinkurl{SECRET_KEY} / \nolinkurl{BOOTSTRAP_TOKEN}；丢失 \nolinkurl{SECRET_KEY} 会导致库中加密的
+      资产账号凭据无法解密。
+\item \textbf{高可用需自行设计}：社区版不含原厂 HA 实施服务，数据库、Redis、Core 与接入组件、
+      录像存储的冗余与备份需自行规划并定期演练恢复。
+\end{itemize}
+
+\section{部署与版本要点}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{版本线}：当前采用 \textbf{v5.1.1}（2026-10-20 发布，官方 Latest）；版本节点为
+      v5.0.0（2026-09-17）→ v5.1.0（2026-10-15）→ v5.1.1。新部署选 V5；
+      v3.10.x / v4.10.x LTS 仍在维护（如 v3.10.24、v4.10.20），但不再作为新装首选。
+      v5.1.1 主要改进：后台任务记录不再持久化原始 args / kwargs、加强高可用场景下数据库与
+      Redis 的持久化写保护、优化重部署完成判定；修复 Access Token 格式校验、
+      Tinker 发布机 NLA 配置与 RDP 刷新流程，以及主备切换相关竞争问题（部分为企业版）。
+\item \textbf{V5 组件（社区版默认容器组合）}：Core（Django API / Web 后端，必启）、
+      Celery（异步任务）、KoKo（SSH / Telnet / SFTP 与 Web Terminal，5.x 起远程桌面实现整合进 KoKo）、
+      Chen（Web 数据库连接）、Kael（AI 网关，Web 端 \texttt{/kael/}）、Web（Nginx 入口）、
+      init（一次性数据库迁移与终端密钥校验）、Redis。\textbf{5.x 不再单独部署独立 Lion 容器}；
+      v4 文档中的 Razor / XRDP / Magnus / Luna / Lina / Video 等组件请以所用版本的官方架构页为准。
+\item \textbf{依赖}：v5 起后端数据库为 \textbf{PostgreSQL 16 及以上}（不再使用 v4 的 MySQL 5.7+ /
+      MariaDB 10.3+）；Redis（v5.1.1 官方安装器配套 Redis 7.4 系列）；Nginx 承担负载与静态资源；
+      录像可存本地或对象存储。官方安装器内置 PostgreSQL，也可外接托管实例。
+\item \textbf{5.1 配置变更}：Core 自 5.1.0 起校验浏览器 WebSocket 的 \texttt{Origin}，须在
+      \texttt{.env} 中显式配置 \nolinkurl{WS_ALLOWED_ORIGINS}（列出全部浏览器来源，与
+      \texttt{DOMAINS} 同步维护），否则任务日志、作业输出、站内消息等功能失效；
+      Kael 自 5.1 起改为转发用户的 Core 会话，\nolinkurl{CHAT_AI_DELEGATION_SECRET}
+      不再使用。升级必须保留原 \nolinkurl{SECRET_KEY}、\nolinkurl{BOOTSTRAP_TOKEN} 及数据库 / Redis 密码。
+\item \textbf{安装方式}：官方提供离线安装包（社区版
+      \nolinkurl{jumpserver-ce-v5.1.1-x86_64.tar.gz}，x86\_64，约 1.5\,GB）、一键脚本、
+      Docker Compose、Helm；离线与信创环境优先用离线包。生产建议容器化部署并分离数据库与录像存储。
+\item \textbf{上线与升级顺序}：新装先纳管少量测试资产验证授权与录像回放，再接入外部认证与 Syslog，
+      最后收敛主机防火墙、只放行来自堡垒机的运维端口，确保无旁路；跨大版本升级则先备份并
+      在独立环境验证恢复，升级后复验原账号登录、凭据解密、主机公钥指纹、历史录像与 Core WebSocket。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item JumpServer 官网：\url{https://jumpserver.org/}
+\item JumpServer 官方文档（安装 / 升级 / 架构 / 环境要求）：\url{https://docs.fit2cloud.com/jumpserver/}
+\item JumpServer V5 发布说明（2026-09-17）：\url{https://www.jumpserver.org/blog/release-20260917.html}
+\item JumpServer v5.1.1 Release Notes：\url{https://github.com/jumpserver/jumpserver/releases/tag/v5.1.1}
+\item JumpServer 版本功能对比（社区版与 X-Pack 边界）：\url{https://jumpserver.org/features.html}
+\item JumpServer 技术白皮书（4A 规范与分层架构）：\url{https://whitepaper.jumpserver.org/}
+\item 官方离线安装文档：\url{https://docs.fit2cloud.com/jumpserver/installation/setup_linux_standalone/offline_install}
+\item 第三方 v5.1.1 组件、依赖与升级路径核验（Pigsty 模板，核验日期 2026-11-06）：
+      \url{https://pigsty.cc/docs/app/jumpserver/}
+\item Teleport Feature Matrix（社区版许可与规模限制）：\url{https://goteleport.com/docs/feature-matrix/}
+\item Apache Guacamole：\url{https://guacamole.apache.org/}
+\item GB/T 22239-2019《信息安全技术 网络安全等级保护基本要求》
+\end{itemize}
+
+\noindent\textit{上述许可、资产上限、版本、组件、依赖与安全公告信息核查于 2026-11-09
+（版本基准 v5.1.1）；后续选型复核时以官方最新版本对比页、发布说明与升级指南为准。}
+
+% ============================================================
+\chapter{项目管理与缺陷跟踪}
+\label{chap:pm}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{研发项目管理 / 缺陷跟踪选用禅道开源版（ZenTao OSS）。}\\[3pt]
+当前采用版本 \textbf{22.6}（2026-09-17 发布），并持续跟进官方补丁与安全公告。\\[3pt]
+需要工时 / 甘特图 / LDAP / CMMI 量化 / IPD 流程时评估其企业版及以上版本。}}
+\end{center}
+
+\noindent
+结论适用于：要把需求、任务、缺陷、用例、测试单与发布串成一条可追溯链路，
+且要求私有化部署、不限使用人数、无按席位授权费用的研发团队。
+禅道（ZenTao）是禅道软件（青岛）有限公司（原易软天创）长期维护的国产开源研发项目管理软件，
+其做法不是「一个可配置的 issue 列表」，而是把\textbf{产品、项目、执行、质量}四层结构
+连同 Scrum / 瀑布 / 看板等管理模型内置到系统里。开源版以
+\textbf{ZPL 1.2 与 AGPL 3.0 双授权}发布，永久免费、不限人数、不限商用，源码开放。
+
+\noindent
+库内 \texttt{Software/项目管理/Zentao/0\_Zentao.md} 记录的是产品介绍与设计理念
+（「468」架构、名字由来、部署形态等），本章只记\textbf{选型结论、判定依据、边界与部署要点}，
+两者分工不重复。
+
+\section{需求与判定依据}
+
+\subsection*{为什么需要专门的项目管理系统}
+
+缺陷若散落在即时消息、表格和邮件里，就无法回答「这个 Bug 由哪条需求引入、
+由哪个用例验证、在哪个版本修复、是否回归通过」。研发项目管理系统的价值在于把
+需求、任务、代码、用例、Bug、测试单、发布相互关联，形成可追溯的闭环，
+并让进度与质量数据可统计、可复盘。选型时要区分两类产品：
+\textbf{问题跟踪器}（以 issue 为核心，靠插件扩展）与
+\textbf{研发全生命周期管理系统}（内置产品—项目—质量模型）。
+
+\subsection*{选型维度}
+
+\begin{table}[htbp]
+\centering
+\caption{项目管理与缺陷跟踪选型维度}
+\label{tab:pm-dims}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{维度} & \textbf{关注点} & \textbf{判定标准} \\
+\midrule
+流程模型覆盖 & Scrum、瀑布、看板、融合敏捷 / 融合瀑布；需求、计划、迭代、发布 & 现有研发流程不必迁就工具；模型可随团队规模切换 \\
+质量与测试管理 & 用例库、用例、测试套件、测试单、测试报告、Bug 缺陷 & 用例执行失败可转 Bug、Bug 可由任务解决，测试过程可追溯 \\
+许可与成本 & 开源许可条款、人数上限、商用限制、商业功能边界 & 免费版边界与版权标识义务须在采购前确认，避免上线后被迫换型 \\
+部署与自主可控 & 私有化 / 离线、数据库外置、备份恢复、信创适配 & 数据留在内网，可做恢复演练；硬件与数据库选型有兼容记录 \\
+集成与扩展 & REST API、Git / GitLab / Jenkins / Nexus、LDAP、通知渠道 & 与现有代码仓库、账号体系、企业 IM 打通，且有二次开发文档 \\
+维护与安全 & 版本节奏、公开安全公告、运行时依赖（PHP / 数据库） & 应用与运行时都要纳入补丁管理，不把「升级应用」等同于「修复漏洞」 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{候选方案对比}
+
+\begin{table}[htbp]
+\centering
+\caption{常见候选方案对比（资料核查：2026 年 11 月）}
+\label{tab:pm-compare}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{方案} & \textbf{许可与成本} & \textbf{能力覆盖} & \textbf{适用边界} \\
+\midrule
+\textbf{禅道开源版} &
+ZPL 1.2 / AGPL 3.0 双授权；永久免费、不限人数、不限商用；当前 22.6 &
+产品、项目集、项目、执行四层结构；需求 / 任务 / Bug / 用例 / 测试单 / 测试报告；Scrum、瀑布、看板与融合模型；看板、文档、BI 基础大屏、DevOps 对接、REST API、多通道通知 &
+中文生态与私有化部署成熟，免费版即覆盖研发主链路；工时、甘特图、LDAP、Excel 导入导出、自定义报表、工单 / 反馈 / 工作流、手机 APP 属企业版及以上 \\
+Redmine &
+GPL v2（或更高），免费自建 &
+Ruby on Rails 的 issue 跟踪器；多项目、角色权限、自定义字段与工作流、甘特图 / 日历 / 工时、SCM 集成，插件生态丰富 &
+适合以问题跟踪为主、有 Ruby 运维能力的团队；测试用例 / 测试单 / 需求—质量一体化需靠插件拼装，插件常滞后于主版本升级，界面较旧 \\
+Jira（Cloud / Data Center） &
+闭源商业，按席位计费；Server 版已于 2024 年 2 月结束支持，新部署只有 Cloud（SaaS）与 Data Center（自管） &
+工作流与字段高度可定制，Scrum / Kanban 原生，Marketplace 数千款应用，与 Bitbucket / CI 工具集成成熟 &
+适合预算充足、已有 Atlassian 生态的大型团队；私有化只能选 Data Center 且成本高，SaaS 形态不满足内网隔离要求 \\
+GitLab（社区版 / 企业版） &
+社区版开源，企业版订阅 &
+Issue、看板、Epics、里程碑、燃尽图；核心优势在代码托管、合并请求与 CI/CD，代码与问题可天然关联 &
+适合已以 GitLab 为研发中枢、只需轻量任务协同的团队；测试用例、测试单、测试报告与产品—项目—质量模型需另配工具 \\
+云禅道 / TAPD / PingCode 等 SaaS &
+按人数订阅（云禅道官网列免费版及 399 / 499 / 599 元每人每年各档） &
+免运维、开箱即用、自动升级，国产 SaaS 的协作体验较好 &
+数据不在自有内网；完全离线、强合规或要求数据自主可控的场景不适用 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{选择禅道的依据}
+
+\begin{enumerate}[leftmargin=2em,itemsep=3pt]
+\item \textbf{免费版即覆盖完整研发链路}：开源版内置需求、计划、发布、路线图、
+      任务、迭代、看板、燃尽图、用例库、测试套件、测试单、测试报告与 Bug 缺陷，
+      并把产品、项目、执行、项目集四层结构串起来，不必先买商业版才能跑通主流程。
+\item \textbf{测试管理是一等公民}：用例执行失败可转 Bug、Bug 可由任务解决，
+      需求、任务、用例、Bug 之间可建立关联；这正是纯 issue 跟踪器最需要用插件补的部分。
+      官网同时说明「所见模块皆有对应的 API 接口」。
+\item \textbf{国产、私有化与信创适配}：支持完全内网部署，官方称已完成 10 余家信创平台
+      适配（统信 UOS、银河麒麟等操作系统，达梦数据库，鲲鹏 / 飞腾 / 龙芯 / 兆芯 / 海光等
+      处理器平台，截至 2025 年 6 月），镜像同时提供 x86\_64 与 arm64；中文文档与社区资料完备。
+\item \textbf{成本可预期}：永久免费、不限使用人数、无时间限制、不限商用，源码开放便于
+      二次开发；不存在按席位增长而线性上涨的授权费用（但须遵守 ZPL 的标识保留义务，见下节）。
+\item \textbf{演进路径清晰}：需要工时 / 甘特图 / LDAP / 工单与工作流选企业版，
+      需要评审 / 基线 / 风险 / CMMI 四五级量化选旗舰版，需要 IPD 需求池与 TR / DCP 评审选 IPD 版；
+      同产品线升级，不必更换系统。开源版已提供基础 DevOps 对接
+      （Git、GitLab、Jenkins、Nexus，代码与需求 / 任务 / Bug 关联、合并请求、
+      SonarQube 扫描），并支持邮件、钉钉、企业微信、飞书通知；
+      更深的代码集成与在线代码评审以企业版及 DevOps 扩展方案为准。
+\end{enumerate}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=3pt]
+\item \textbf{许可义务（最易踩坑）}：禅道开源版默认按 \textbf{ZPL 1.2}
+      （Z PUBLIC LICENSE，禅道自行起草，\emph{不是} Zope Public License，
+      也不是 MIT / Apache 这类宽松许可）授权，可二选一改用 AGPL 3.0。
+      ZPL 允许内部商用、任意台数部署、修改源码而不公开修改部分，
+      但\textbf{必须保留源码、文档与运行界面中的版权标识、名称与链接，不得移除、隐藏或遮挡}；
+      以其对外提供在线服务时还须明确告知用户该服务基于本软件，且不得向用户提供移除标识的工具。
+      若选择 AGPL 分支，则修改后经网络提供服务须提供相应源码。
+      计划把禅道嵌入闭源产品对外分发或提供 SaaS 服务时，应先做法务确认。
+\item \textbf{版本功能边界}：官网版本对比中，\textbf{企业版}新增工作日志 / 工时、
+      甘特图、LDAP 集成、Excel 导入导出、自定义图表 / 透视表 / 大屏 / 报告、
+      反馈管理、工单管理、工作流、手机 APP 与源代码集成；\textbf{旗舰版}新增
+      矩阵、交付物、评审、基线、问题、风险、机会、裁剪、调研、培训及 CMMI 四五级量化管理；
+      \textbf{IPD 版}新增需求池、产品路标、立项、市场管理与 TR / DCP 评审。
+      特别注意\textbf{组织管理中的 LDAP 集成、用户导入导出属于企业版}，
+      若要求与 AD 域账号统一认证，须评估企业版或外围账号同步方案，不要按开源版立项。
+      云禅道是独立的 SaaS 产品线（免费版及 399 / 499 / 599 元每人每年各档，2026-11 官网价格页），
+      与私有部署版功能表不通用。另需注意：官网「开源版功能简介」列有基础 DevOps 对接，
+      而版本对比页把「源代码集成」归在企业版条目下，两处粒度不同；
+      立项时应按目标版本的详细功能表逐项核验，不要默认开源版具备完整代码评审与代码库托管能力。
+\item \textbf{运行时安全（私有部署最易忽略）}：2026-10-21 PHP 官方修复两个解释器内核
+      高危漏洞（CVE-2026-109618、CVE-2026-109619，合称 PHP2Shell，CVSS v4.0 评分 9.2），
+      攻击者无需登录、无需交互即可远程执行代码或读取 PHP 工作进程内存中的口令、
+      Token 与密钥。\textbf{漏洞不在禅道代码里，而在其依赖的 PHP 运行时}，
+      因此升级禅道不等于修复漏洞。禅道 2026-10-22 公告：18.13、21.7.9、22.6
+      及对应收费版的一键安装包已内置修复；PHP 7.4 / 8.1 可安装官方补丁，
+      低于 7.4 必须先升级 PHP；Docker 需拉取修复后镜像；云服务由官方完成更新。
+\item \textbf{禅道自身漏洞与补丁}：22.4.2（2026-08-17）修复
+      CNVD-C-2026-367141 命令执行漏洞，22.4.1（2026-08-20）修复
+      CNVD-C-2026-367139 / 367142 SQL 注入漏洞；补丁线另有 22.6.1 等。
+      应订阅官网「安全公告」栏目，保持应用与补丁级别，并把 PHP、数据库、
+      Web 服务器一并纳入漏洞管理。
+\item \textbf{部署形态与初始安全}：一键安装包内置 Apache + PHP + MySQL，
+      Linux 版必须直接解压到 \texttt{/opt} 目录（先解压再拷贝会破坏属主与权限，
+      不要给整个目录 777 权限）；默认管理员 \texttt{admin} / \texttt{123456}
+      必须在首次登录后立即修改，源码包安装完成后删除 \texttt{install.php}。
+      内置数据库的数据目录与程序目录绑定在一起，生产环境建议改用外置数据库，
+      并定期演练备份恢复。
+\item \textbf{开源版支持范围}：开源版为 QQ 群与论坛社区支持，
+      不含专属客服、落地指导与不限次升级服务；
+      需要 SLA、实施培训或 CMMI 辅导时应计入企业版及服务成本。
+\end{itemize}
+
+\section{部署与版本要点}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{版本线}：当前采用开源版 \textbf{22.6}（2026-09-17 发布，
+      「重构底层、集中优化功能细节」），同日发布企业版 13.6、旗舰版 8.6、IPD 版 5.6；
+      补丁线含 22.6.1。官网历史下载仍列 22.2.stable（2026-05-27）等版本，
+      新部署应取 22.6 系列并核对最新补丁。
+\item \textbf{运行环境}：推荐 Linux + Apache + PHP 8.1 + MySQL / MariaDB，
+      Nginx 其次，不推荐 IIS + PHP 组合，也不建议自行编译 PHP。
+      \textbf{21.7 版本之后要求 MySQL 8.0 以上}（更早版本可用 MySQL 5.5+ / MariaDB）。
+      PHP 需加载 \nolinkurl{pdo, pdo_mysql, json, filter, openssl, mbstring, zlib, curl, gd, iconv}
+      等扩展，企业版与旗舰版另需 zip、xml、ldap、bcmath。
+\item \textbf{安装方式}：Windows / Linux 一键安装包、DEB / RPM 包、
+      Docker 镜像（amd64 / arm64）、源码包与禅道智能应用平台部署；
+      Linux 一键包用 \texttt{zbox start} / \texttt{zbox check} 启停与巡检。
+      完全离线的内网环境需提前带入安装包、扩展包与全部依赖。
+\item \textbf{信创与硬件}：官方称已完成 10 余家信创平台兼容互认（截至 2025-06），
+      采购前须核对\emph{最新}适配清单与目标 CPU / 操作系统 / 数据库组合；
+      官方给出的生产环境参考配置为 16 核 CPU、32 GB 内存、1 TB 以上硬盘，
+      并发人数增加时相应上调。
+\item \textbf{上线顺序}：先在试点项目跑通「需求 $\to$ 任务 $\to$ 用例 $\to$ Bug $\to$
+      测试单 $\to$ 发布」链路并验证角色权限与统计报表，再对接 Git / Jenkins 与
+      钉钉、企业微信、飞书通知，最后完成数据备份、恢复演练、LDAP / 账号策略评估
+      与 PHP 运行时补丁核验。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item 禅道官网：\url{https://www.zentao.net/}
+\item 禅道开源版功能与双授权说明：\url{https://www.zentao.net/zentao-os.html}
+\item 各版本功能对比与云禅道价格：\url{https://zentao.net/price.html}
+\item 开源版 22.6 下载与安装包清单：\url{https://www.zentao.net/redirect-index-35028.html}
+\item 版本发布与补丁列表：\url{https://zentao.net/page/download.html}、\url{https://zentao.net/extension-viewExt-6.html}
+\item ZPL 许可原文：\url{https://github.com/easysoft/zentaolicense}；源码仓库：\url{https://github.com/easysoft/zentaopms}
+\item 源码包安装与 PHP / MySQL 环境要求：\url{https://www.zentao.net/book/zentaopms/2459.html}
+\item 私有化部署环境准备（含信创适配）：\url{https://lib.zentao.net/private-deployment-agile-management-tool-steps-environment}
+\item PHP2Shell 安全公告（2026-10-22）：\url{https://www.zentao.net/download/patch-86832.html}
+\item Redmine：\url{https://www.redmine.org/}；Jira（Server 支持终止说明）：\url{https://www.atlassian.com/software/jira}
+\item 库内已有产品介绍：\texttt{Software/项目管理/Zentao/0\_Zentao.md}
+\end{itemize}
+
+\noindent\textit{上述许可、版本、功能边界、运行环境与安全公告信息核查于 2026-11-09
+（版本基准：禅道开源版 22.6）；后续复核以官网版本对比页、发布说明与安全公告为准。}
+
+% ============================================================
+\chapter{Web 应用防火墙（WAF）}
+\label{chap:waf}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{中小站点 / 个人站点的免费开源 WAF 可选用 SafeLine（雷池）社区版。}\\[3pt]
+作为反向代理接入，核心检测基于智能语义分析算法（无规则引擎）。\\[3pt]
+商业与强监管场景仍须另行评估，不与本结论冲突。}}
+\end{center}
+
+\noindent
+WAF（Web Application Firewall）工作在应用层，对 HTTP/HTTPS 协议的 Web 应用做防护，
+可拦截 SQL 注入、XSS、文件包含等攻击，与传统网络防火墙侧重不同。
+SafeLine 由长亭科技开源，社区版免费；以下为基于公开资料的初步记录，
+不同于堡垒机、禅道章节的完整选型流程，正式采用前请结合实测与自身流量特征评估。
+
+\section{检测原理}
+
+核心检测能力基于\textbf{智能语义分析算法}（无规则引擎）：通过语义分析解析攻击的行为模式来识别并拦截攻击，
+而非依赖特征规则匹配，因此对未知特征的 0day 攻击也具备检测能力。流量处理引擎基于 Nginx 开发。
+
+\begin{table}[htbp]
+\centering
+\caption{传统 WAF 与 SafeLine 的对比（含厂商说法，性能以实测为准）}
+\label{tab:waf-compare}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{维度} & \textbf{传统 WAF} & \textbf{SafeLine（雷池）} \\
+\midrule
+上手 & 配置复杂，容易出错 & 简单易用，屏蔽底层安全细节 \\
+费用 & 免费版功能不足，专业版昂贵 & 免费社区版，个人站点可用 \\
+性能 & 开销大，效果好坏依赖专业硬件 & 延迟不超过 1\,ms，单核 TPS 2000+，无需专用硬件 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{部署要点}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{前置条件}：安装 Docker 与 Compose V2；
+\item \textbf{安装}：在目标目录执行官方 setup 脚本（\url{https://waf-ce.chaitin.cn/release/latest/setup.sh}），再执行 \texttt{docker compose up -d}；
+\item \textbf{管理界面}：浏览器访问 \texttt{https://<host>:9443}，用支持 TOTP 的认证 App 扫码登录；
+\item \textbf{接入}：添加站点后将域名 DNS 指向雷池；若上游有 Nginx / 负载均衡，则把其 upstream 指向雷池；
+\item \textbf{升级}：执行 upgrade 脚本，服务会短暂重启、流量中断，需选合适时间窗。
+\end{itemize}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item 性能数据（1\,ms、单核 TPS 2000+）与 ``Black Hat 军械库'' 等表述来自厂商与推荐文章宣传，选型须以实测为准；
+\item 免费社区版与商业版在功能与 Support 上有边界，强监管 / 等保场景须核验是否满足具体要求；
+\item 作为反向代理引入单点，生产环境需考虑高可用与故障回退（ bypass ）策略。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item GitHub：\url{https://github.com/chaitin/safeline}
+\item 官网：\url{https://waf-ce.chaitin.cn}
+\item 同目录 \texttt{信息安全/firewall/WAF/WAF.md}：基于 ModSecurity + Comodo 规则的 Apache WAF 方案，可对照阅读。
+\end{itemize}
+
+\noindent\textit{以上信息核查于 2026-12-18，来源为开源项目官方仓库与推荐文章；版本与性能数据请以项目最新发布为准。}
+
+% ============================================================
+\chapter{终端与数据库管理工具（TeamIDE）}
+\label{chap:teamide}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{需要在一个界面内管理多种数据库与中间件时，可评估开源工具 TeamIDE。}\\[3pt]
+集成 SSH/FTP、数据库、Redis、Zookeeper、Kafka、Elasticsearch 等，减少多工具切换。\\[3pt]
+Apache-2.0 许可，支持单机与服务器两种运行方式。}}
+\end{center}
+
+\noindent
+TeamIDE（Team $\cdot$ IDE）把数据库客户端、SSH/FTP、Redis、Zookeeper、Kafka、Elasticsearch、
+MongoDB 等管理功能集成在单一界面。服务端用 Go、前端 Vue、客户端 Electron。
+以下为基于公开资料的初步记录，正式采用前请评估团队规模与数据体量。
+
+\section{功能模块}
+
+\begin{table}[htbp]
+\centering
+\caption{TeamIDE 功能模块（据项目 README 核对）}
+\label{tab:teamide-modules}
+\footnotesize
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{模块} & \textbf{主要能力} \\
+\midrule
+终端 & 配置 SSH 连接远程服务器，支持 rz/sz（rz 批量上传）、本地终端、节点终端 \\
+数据库 & MySQL、Oracle、金仓、达梦、神通、SQLite、ODBC 等；库表增删改查、SQL 执行面板、在线建表、导出 SQL \\
+Redis & 键值搜索、模糊查询、增删改；字符串/哈希/列表/集合值编辑 \\
+Zookeeper & 单机/集群增删改查、批量删除 \\
+Kafka & 主题增删改查、推送/消费/删除消息 \\
+Elasticsearch & 索引增删改查、数据操作、索引迁移 \\
+MongoDB & 库/集合/索引管理、数据增删改查 \\
+FTP & 上传下载、移动、重命名、删除、批量传输 \\
+节点 & 多服务器间网络透传，内外网互通 \\
+小工具 & JSON/YAML 转换、时间戳转换、Base64/MD5、二维码生成 \\
+SSH 隧道 & MySQL/Redis/Zookeeper 可经 SSH 隧道连接 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{运行方式}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{单机版}：下载客户端安装包运行，无需配置文件，数据与日志存于用户目录；Arm 架构暂无安装包，单机版需本机有 Chrome；
+\item \textbf{服务器版}：下载 server 包或 Docker 部署，适合团队通过浏览器访问，需配置文件，数据存于程序同级目录。
+\end{itemize}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item 集成工具功能广但单点集中，账号与连接凭据的保管须符合团队安全规范；
+\item 单机版数据与日志明文存于用户目录，涉及生产连接信息时注意访问控制；
+\item 对国产数据库（金仓、达梦、神通）与信创环境的适配须按实际版本验证。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item GitHub：\url{https://github.com/team-ide/teamide}
+\end{itemize}
+
+\noindent\textit{以上功能清单核查于 2026-12-18，来源为项目 README；版本与功能以项目最新发布为准。}
+
+% ============================================================
+\appendix
+\chapter{候选产品清单（原《产品选择列表》）}
+\label{app:product-list}
+\begingroup
+\small
+\setlength{\parskip}{0.15em}
+\renewcommand{\arraystretch}{1.15}
+
+\noindent
+本附录由同目录 \texttt{产品选择列表.md}（最后修订 2022-11-23）合并而来，按原文如实转录，
+仅做版式转换与必要的地区名称规范（如「台湾」记作「中国台湾」）。原文件保留作为历史记录。
+\textbf{以下为当时的候选厂商 / 品牌清单，不是选型结论}，且部分厂商归属与产品线此后可能已变化
+（例如 McDATA 已被 Brocade 收购、FLIR 已并入 Teledyne），实际采购前须重新核验。
+同目录另有 \texttt{产品选择.mm}、\texttt{汽车应急启动电源.mm} 两份 FreeMind 脑图原始素材，
+未并入本文件。
+
+\section*{邮件归档}
+\addcontentsline{toc}{section}{邮件归档}
+
+\noindent
+\begin{tabularx}{\textwidth}{clX}
+\toprule
+\textbf{ID} & \textbf{公司名称} & \textbf{备注} \\
+\midrule
+1 & Softnext & 守内安信息科技 \\
+\bottomrule
+\end{tabularx}
+
+\section*{代码审核}
+\addcontentsline{toc}{section}{代码审核}
+
+\noindent
+\begin{tabularx}{\textwidth}{clX}
+\toprule
+\textbf{ID} & \textbf{软件名称} & \textbf{网址} \\
+\midrule
+1 & RhodeCode & \url{https://rhodecode.com} \\
+2 & Phacility & \url{https://www.phacility.com} \\
+3 & Review Board & \url{https://www.reviewboard.org} \\
+\bottomrule
+\end{tabularx}
+
+\section*{FC 交换机}
+\addcontentsline{toc}{section}{FC 交换机}
+
+\noindent
+\begin{tabularx}{\textwidth}{clX}
+\toprule
+\textbf{ID} & \textbf{公司} & \textbf{备注} \\
+\midrule
+1 & Brocade & \\
+2 & McDATA & 原文记作 Mcdata，已被 Brocade 收购 \\
+3 & Cisco & \\
+4 & Qlogic & \\
+\bottomrule
+\end{tabularx}
+
+\section*{对讲机}
+\addcontentsline{toc}{section}{对讲机}
+
+\noindent
+\begin{tabularx}{\textwidth}{clX}
+\toprule
+\textbf{ID} & \textbf{公司名称} & \textbf{备注} \\
+\midrule
+1 & 欧讯 & \\
+2 & 海能达 & 早期为 HYT 好易通品牌 \\
+3 & 灵通 & \\
+4 & 北峰 & \\
+5 & 科立讯 & \\
+6 & 特易通 & \\
+7 & 宝峰 & \\
+\bottomrule
+\end{tabularx}
+
+\section*{万用表}
+\addcontentsline{toc}{section}{万用表}
+
+\noindent
+\begin{tabularx}{\textwidth}{cll>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{ID} & \textbf{厂商} & \textbf{英文} & \textbf{地址} \\
+\midrule
+1  & 福禄克 & FLUKE    & 美国 \\
+2  & 胜利   & VICTOR   & 深圳 \\
+3  & 优利德 & UNI-T    & \\
+4  & 宝工   & Proskit  & 中国台湾 \\
+5  & 华仪   & MASTECH  & 东莞 \\
+6  & 世达   & SATA     & 美国 \\
+7  & 日置   & HIOKI    & 日本 \\
+8  & 华盛昌 & CEM      & 深圳 \\
+9  & 是德   & Keysight & 美国 \\
+10 & 菲力尔 & FLIR     & 美国 \\
+\bottomrule
+\end{tabularx}
+\endgroup
+
+\end{document}
