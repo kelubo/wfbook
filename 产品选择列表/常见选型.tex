@@ -629,6 +629,67 @@ Mocreak 是一个免费、无广告的图形化部署工具，把 Office 与 Win
 \noindent\textit{以上信息核查于 2026-12-18，来源为官网及项目 README；版本、功能与授权条款以项目最新发布为准。}
 
 % ============================================================
+\chapter{API 网关（物联网/动态流量场景）}
+
+\section{选型结论}
+
+普通后台接口固定、流量稳定，Nginx 足以胜任；但在\textbf{物联网网关 / 工业现场}这类"设备动态增减、大量长连接、需要按设备精细治理"的场景，建议选用\textbf{Apache APISIX}——它构建于 Nginx/OpenResty 之上，以 etcd 为配置中心，把静态配置 + reload 的模式换成动态生效，并补齐鉴权、限流、插件等 API 网关能力。
+
+\section{为什么 Nginx 在物联网场景吃力}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{改配置要 reload}：路由、限流写死在配置文件里，扩容或切节点都要重载；长连接（WebSocket、MQTT）场景下旧 worker 要等连接排空，会造成设备大面积断线重连。
+  \item \textbf{限流粒度粗}：开源版只能整机简单限流，一台设备刷屏会连带拖垮正常设备。
+  \item \textbf{鉴权要自己写}：没有原生令牌校验/密钥管理，只能自己写代码拦截，既冗余又易漏。
+  \item 补充说明：主动健康检查、运行时 API、Dashboard 等网关能力在 Nginx 开源版没有，需商业版 Nginx Plus。
+\end{itemize}
+
+\section{APISIX 的对应优势}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{热更新不中断}：路由、鉴权、限流经 etcd 动态下发，毫秒级生效，无需 reload，设备连接不受影响。
+  \item \textbf{精细化管控}：可按单台设备或单个 IP 限流熔断（limit-count / limit-req / limit-conn），坏设备单独拦下。
+  \item \textbf{安全前置}：内置 key-auth、JWT、mTLS、防重放等插件，非法设备在网关层即被拦截。
+  \item \textbf{插件生态}：100+ 热加载插件，支持 Lua/Go/Java/Python/Wasm；可观测性支持 Prometheus、SkyWalking、OpenTelemetry。
+\end{itemize}
+
+\section{对比一览}
+
+\begin{table}[htbp]
+\centering
+\caption{Nginx 与 APISIX 在不同维度的定位}
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+维度 & Nginx（开源） & Apache APISIX \\
+\midrule
+定位 & Web 服务器/反代/负载均衡 & 完整 API 网关（基于 Nginx/OpenResty + etcd） \\
+配置 & 静态文件 + 优雅 reload & etcd 动态生效，无需 reload \\
+限流 & 整机简单限流 & 按设备/IP 精细限流熔断 \\
+鉴权 & 需脚本自理 & 内置 key-auth/JWT/mTLS 等插件 \\
+长连接 & reload 导致连接波动 & 热更新，连接无感 \\
+许可 & BSD-2 + 商业 Plus & Apache-2.0（全部开源） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item APISIX 引入 etcd 作为配置中心，多一组有状态组件要运维，需保障 etcd 高可用；不如单 nginx.conf 简单。
+  \item "毫秒级生效""按设备熔断"等能力来自厂商与社区资料，实际延迟与稳定性须在自己的设备规模下压测验证。
+  \item 它运行在 Nginx/OpenResty 内核之上，并非取代 Nginx 做通用 Web 服务器；简单静态托管/反代直接用 Nginx 更轻。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item APISIX vs NGINX 对比（API7）：\url{https://www.apiseven.com/apisix-vs-nginx}
+  \item API 网关典型需求与 APISIX 支持（支流科技）：\url{https://apiseven.com/blog/apache-apisix-helps-enterprises-transform-digitally}
+\end{itemize}
+
+\noindent\textit{以上信息核查于 2026-12-19，来源为 APISIX 官方文档与 API7/支流科技资料；具体特性与版本以项目最新发布为准。原文为公众号短文（肆物联云），带推广口吻，结论须结合实际压测。}
+
+% ============================================================
 \appendix
 \chapter{候选产品清单（原《产品选择列表》）}
 \label{app:product-list}
