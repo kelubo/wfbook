@@ -1,0 +1,117 @@
+% !TeX program = xelatex
+% 网络命令新旧对照.tex
+% 整理自一张 Linux 命令对照图（Deprecated / Up-to-Date Alternative / Description），
+% 并合并库内 Linux.pdf「3.3 网络命令（ifconfig/ip/netstat/ss）」一节的用法说明。
+% 图片与来源 PDF 均不保存；Description 栏已译为中文。
+\documentclass[UTF8,openany]{ctexbook}
+
+\usepackage[a4paper]{geometry}
+\geometry{left=2.0cm,right=2.0cm,top=2.2cm,bottom=2.2cm}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,urlcolor=blue]{hyperref}
+
+\title{Linux 网络命令新旧对照}
+\author{wfbook}
+\date{2026年12月18日}
+
+% 命令用等宽字体；空格处可断行，斜杠后补 \allowbreak 以便长命令换行
+\newcommand{\cmd}[1]{\texttt{#1}}
+
+\begin{document}
+\maketitle
+
+\section*{说明}
+
+早期 Linux 用 \texttt{net-tools} 软件包提供的 \cmd{ifconfig}、\cmd{netstat}、\cmd{route}、\cmd{arp} 等命令配置和查看网络，
+这些命令已停止维护（Deprecated）。现代发行版改用 \texttt{iproute2} 软件包，
+以统一的 \cmd{ip} 命令替代 \cmd{ifconfig}/\cmd{route}/\cmd{arp}，以 \cmd{ss} 替代 \cmd{netstat}。
+下表左列为旧命令，中列为推荐的替代命令，右列为中文说明。
+
+\section{网络接口与地址（ifconfig $\to$ ip）}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+\textbf{旧命令（net-tools）} & \textbf{新命令（iproute2）} & \textbf{说明} \\
+\midrule
+\cmd{ifconfig -a} & \cmd{ip addr show}（\cmd{ip a}） & 显示所有网络接口的详细信息 \\
+\cmd{ifconfig eth0 up\textbar{}down} & \cmd{ip link set eth0 up\textbar{}down} & 启用或禁用网卡 eth0 \\
+\cmd{ifconfig eth0 10.0.0.5/24} & \cmd{ip addr add 10.0.0.5/24 dev eth0} & 为 eth0 分配 IP 地址 \\
+\cmd{ifconfig eth0 mtu 9000} & \cmd{ip link set eth0 mtu 9000} & 设置 eth0 的 MTU \\
+\cmd{ifconfig eth0 promisc} & \cmd{ip link set eth0 promisc on} & 开启混杂模式 \\
+\cmd{ifconfig eth0 -promisc} & \cmd{ip link set eth0 promisc off} & 关闭混杂模式 \\
+\cmd{ifconfig eth0:0 10.0.0.8/24} & \cmd{ip addr add 10.0.0.8/24 dev eth0 label eth0:0} & 为 eth0 添加一个带 IP 地址的别名 \\
+\cmd{ifconfig eth0 hw ether 11:22:33:44:55:66} & \cmd{ip link set dev eth0 address 11:22:33:44:55:66} & 修改 eth0 的 MAC 地址 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{连接与端口（netstat $\to$ ss）}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+\textbf{旧命令（net-tools）} & \textbf{新命令（iproute2）} & \textbf{说明} \\
+\midrule
+\cmd{netstat} & \cmd{ss} & 显示所有打开的套接字 \\
+\cmd{netstat -tulpn} & \cmd{ss -tulpn} & 显示所有监听中的 TCP/UDP 连接（含进程 PID 与名称） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{路由（route $\to$ ip route）}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+\textbf{旧命令（net-tools）} & \textbf{新命令（iproute2）} & \textbf{说明} \\
+\midrule
+\cmd{route} & \cmd{ip route show}（\cmd{ip r}） & 显示路由表 \\
+\cmd{route add -net 192.168.2.0/24 dev eth0} & \cmd{ip route add 192.168.2.0/24 dev eth0} & 添加一条到 192.168.2.0/24 的路由 \\
+\cmd{route add default gw 192.168.2.1} & \cmd{ip route add default via 192.168.2.1} & 添加默认网关 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{ARP 邻居表（arp $\to$ ip neigh）}
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.6cm}}
+\toprule
+\textbf{旧命令（net-tools）} & \textbf{新命令（iproute2）} & \textbf{说明} \\
+\midrule
+\cmd{arp -a} & \cmd{ip neigh} & 显示 ARP（邻居）表 \\
+\cmd{arp -s 10.0.0.10 11:22:33:44:55:66 -i eth0} & \cmd{ip neigh add 10.0.0.10 lladdr 11:22:33:44:55:66 dev eth0} & 添加一条静态 ARP 条目 \\
+\cmd{arp -i eth0 -d 10.0.0.10} & \cmd{ip neigh del 10.0.0.10 dev eth0} & 删除一条 ARP 条目 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{常用速查与迁移提示}
+
+\begin{itemize}[leftmargin=2em,itemsep=3pt]
+\item \cmd{ip addr show}：查看网络接口信息（对应旧的 \cmd{ifconfig -a}）；
+\item \cmd{ss -tnlp}：查看监听中的 TCP 端口及进程（对应旧的 \cmd{netstat -tnlp}）；
+\item \cmd{ip route}：查看路由表（对应旧的 \cmd{netstat -rn} / \cmd{route}）；
+\item 常用对象缩写：\cmd{addr}（地址）、\cmd{link}（链路/网卡）、\cmd{route}（路由）、\cmd{neigh}（邻居/ARP）。
+\item \cmd{ip} 命令的对象和动作顺序为 \cmd{ip <对象> <动作> …}，如 \cmd{ip link set eth0 up}。
+\item 新命令参数中，\cmd{dev} 指定设备、\cmd{via} 指定网关、\cmd{lladdr} 指定链路层（MAC）地址。
+\end{itemize}
+
+\noindent\textit{来源：Linux 命令对照图（Deprecated / Up-to-Date Alternative，原图@SuperOps），
+Description 栏译为中文；并合并库内 \texttt{Linux.pdf} 第 3.3 节「网络命令（ifconfig/ip/netstat/ss）」的用法说明。
+图片与来源 PDF 均未保存。整理于 2026-12-18。}
+
+\end{document}
