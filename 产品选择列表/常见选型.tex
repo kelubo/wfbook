@@ -584,6 +584,51 @@ SSH 隧道 & MySQL/Redis/Zookeeper 可经 SSH 隧道连接 \\
 \noindent\textit{以上功能清单核查于 2026-12-18，来源为项目 README；版本与功能以项目最新发布为准。}
 
 % ============================================================
+\chapter{系统部署工具（Mocreak）}
+\label{chap:mocreak}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{需要在一处完成 Windows 与 Office 的下载、安装和部署时，可评估免费开源工具 Mocreak。}\\[3pt]
+图形界面选版本、勾组件、点构建；支持在线与离线两种部署方式。\\[3pt]
+仅面向个人学习与研究等非盈利场景；\textbf{部署的 Office/Windows 仍需正版授权}。}}
+\end{center}
+
+\noindent
+Mocreak 是一个免费、无广告的图形化部署工具，把 Office 与 Windows 的下载、安装流程整合到同一界面。
+项目以 MIT 许可开源（GitHub: \texttt{OdysseusYuan/Mocreak}），官网提供简体中文等多语言版本。
+下为据官网与项目 README 的整理，仅作初步记录；正式使用前请自行核对授权条款与镜像来源。
+
+\section{功能要点}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item Windows：支持 Windows 10/11 各 x64 发行版自选；对不满足 TPM、CPU、内存要求的老机器提供兼容策略；系统组件（画图、Defender、新闻推送等）可按需裁剪。
+\item Office：支持 Office 2016/2019/2021/2024，默认 Office Pro Plus；Word、Excel、PPT、Outlook 等组件任意勾选，可装到非系统分区，安装前自动检测并卸载冲突的旧组件。
+\item 部署方式：在线下载安装、离线安装并行；可用 IMG/ISO 镜像安装预发布版本；支持一次构建中勾选多个应用。
+\item 构建原理：采用原生编译按需构造适配本机的系统，安装期间除必要重启外仍可继续办公。
+\end{itemize}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item \textbf{授权}：工具免费不等于软件免费。它部署的是微软官方安装包而非破解版，Office 与 Windows 仍须自有正版授权；商用对外服务前须先看清项目授权条款（作者声明仅限非盈利、个人学习研究使用）。
+\item \textbf{下载来源}：只认 GitHub 仓库与官网 mocreak.com，网上的“不限速下载站”多为仿冒，存在安全风险。
+\item \textbf{能力边界}：兼容策略解决的是“能否装上”，装好后的性能仍取决于硬件；老机器不宜期待过高。
+\item \textbf{演示用法}：网络视频中出现的“让 AI 助手自动下载并安装到桌面”，依赖 AI 助手的本机任务权限，属第三方演示而非官方部署方式；相关截图自带“AI 生成可能有误”提示，具体步骤须以官方文档为准。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+\item 官网：\url{https://www.mocreak.com/}
+\item GitHub：\url{https://github.com/OdysseusYuan/Mocreak}
+\end{itemize}
+
+\noindent\textit{以上信息核查于 2026-12-18，来源为官网及项目 README；版本、功能与授权条款以项目最新发布为准。}
+
+% ============================================================
 \appendix
 \chapter{候选产品清单（原《产品选择列表》）}
 \label{app:product-list}
