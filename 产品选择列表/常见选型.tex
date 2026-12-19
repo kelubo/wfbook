@@ -4,7 +4,8 @@
 % 同目录「产品选择列表.md」的候选厂商清单已并入附录 A（原文件保留），
 % 后续清单增补统一写入本文件，避免两处维护。
 % 等保条款细节另见 信息安全/等保.md。
-% 事实核查日期：2026-11-09；版本基准：JumpServer v5.1.1、禅道开源版 22.6
+% 事实核查日期：2026-11-09、2026-12-19；版本基准：JumpServer v5.1.1、禅道开源版 22.6
+% 2026-12-19 新增：离线知识库（Kiwix）、轻量文件共享（copyparty）、轻量 CMDB（Z-CMDB Lite）
 % ============================================================
 \documentclass[12pt,UTF8,openany]{ctexbook}
 
@@ -688,6 +689,235 @@ Mocreak 是一个免费、无广告的图形化部署工具，把 Office 与 Win
 \end{itemize}
 
 \noindent\textit{以上信息核查于 2026-12-19，来源为 APISIX 官方文档与 API7/支流科技资料；具体特性与版本以项目最新发布为准。原文为公众号短文（肆物联云），带推广口吻，结论须结合实际压测。}
+
+% ============================================================
+\chapter{离线知识库（Kiwix）}
+\label{chap:kiwix}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{离线知识库选用 Kiwix，内容统一以 ZIM 文件归档。}\\[3pt]
+桌面端为 Kiwix Desktop（Windows 10/11、GNU/Linux），GPLv3 或更高版本。}}
+\end{center}
+
+\noindent
+适用场景：无网、弱网或隔离网环境下仍需查阅公开知识，例如远洋船舶、野外作业、
+应急演练、课堂与内网培训、离线机房。Kiwix 把网站内容预先打包成 ZIM 文件，
+在本地提供浏览与全文检索，不依赖实时联网。
+
+\section{为什么不是在线网页或自建镜像}
+
+\begin{table}[htbp]
+\centering
+\caption{离线知识获取方案对比}
+\small
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+\textbf{方案} & \textbf{优点} & \textbf{局限} \\
+\midrule
+在线网页 & 内容最新、无本地存储压力 & 完全依赖网络；隔离网、船舶、野外不可用 \\
+自建爬虫镜像 & 可定制抓取范围 & 维护成本高；更新与版权合规需自行处理；缺少成熟检索界面 \\
+打印/离线文档 & 制作简单 & 不可全文搜索、体积大、更新困难 \\
+Kiwix + ZIM & 开箱即用、离线可搜、内容包可分发 & 内容时效性取决于 ZIM 版本；大包占空间 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{关键机制}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{ZIM 格式}：OpenZIM 定义的高压缩归档格式，带元数据与索引，
+  一个文件即一套可离线检索的知识库；
+  \item \textbf{内容范围}：以维基百科最常见，但不仅限维基——Stack Exchange、
+  Project Gutenberg、医学参考、生存指南、TED-Ed 等均有现成 ZIM；
+  \item \textbf{分发方式}：可从 Kiwix Library 下载，也可用 BitTorrent 分发大文件，
+  适合批量复制到多台离线机器；
+  \item \textbf{客户端}：Kiwix Desktop 读取并管理本地 ZIM；服务器上可用 \texttt{kiwix-serve}
+  提供局域网访问，本库的 \texttt{project-nomad} 即采用这一方式。
+\end{itemize}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item 内容不是实时的，应根据需要定期更新 ZIM，并在文档中标注所用版本日期；
+  \item 完整中文维基、带视频的 ZIM 体积很大，需提前规划磁盘与分发介质；
+  \item 只适合静态内容浏览与检索，不适合需要登录、交互或动态计算的网站；
+  \item ZIM 内内容各有原始许可，公开 ZIM 不含加密，不应把涉密或私有资料做成 ZIM 分发。
+\end{itemize}
+
+\section{与库内资料的关系}
+
+\texttt{D:/Git/project-nomad/README\_CN.md} 与 \texttt{collections/wikipedia.json}
+已把 Kiwix 作为“信息库”集成：离线维基、医学参考、电子书等通过 Kiwix 提供。
+本章只记录选型结论，具体 ZIM 清单与部署参数以该项目为准。
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item Kiwix Desktop 仓库与说明：\url{https://github.com/kiwix/kiwix-desktop}
+  \item OpenZIM / ZIM 格式：\url{https://openzim.org}
+  \item Kiwix 官网：\url{https://kiwix.org}
+\end{itemize}
+
+\noindent\textit{以上信息核查于 2026-12-19，来源为 Kiwix 官方仓库与项目文档。}
+
+% ============================================================
+\chapter{轻量文件共享（copyparty）}
+\label{chap:copyparty}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{临时或中小团队文件服务器选用 copyparty。}\\[3pt]
+它是单文件 Python 服务，服务端仅需 Python 2/3，所有依赖均可选。}}
+\end{center}
+
+\noindent
+定位：把一台几乎任意设备快速变成文件服务器，提供浏览器上传下载、断点续传、
+多协议访问与细粒度权限。适合内网临时共享、跨设备传文件、NAS 补充、
+U 盘或应急盘启动的便携文件服务；不替代具备完整审批流与归档策略的企业文档系统。
+
+\section{核心能力}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{单文件运行}：\texttt{copyparty-sfx.py} 直接执行，内嵌 \texttt{tar.gz}
+  解压到临时目录；源码明文可审。另有 EXE、PYZ、PyPI 包、Docker 等入口；
+  \item \textbf{传输}：HTTP(S) Web UI 上传/下载、断点续传、去重、批量打包下载；
+  \item \textbf{协议}：HTTP(S)、WebDAV、SFTP、FTP(S)、TFTP、SMB/CIFS；
+  另有 UPnP、mDNS、Zeroconf、HTTP API 与 Prometheus 指标接口；
+  \item \textbf{文件管理}：缩略图、媒体索引、文件搜索、可选 FFmpeg/Pillow 等依赖增强；
+  \item \textbf{平台}：Windows、Linux、macOS、Android、FreeBSD，以及 ARM/ppc64le/riscv64 等架构。
+\end{itemize}
+
+\section{部署与权限要点}
+
+\begin{table}[htbp]
+\centering
+\caption{copyparty 权限字符含义（遵循 README 约定）}
+\small
+\begin{tabularx}{\textwidth}{cX}
+\toprule
+\textbf{字符} & \textbf{含义} \\
+\midrule
+r & 读取：浏览目录、下载、打包下载、查看 filekey/dirkey \\
+w & 写入：上传、移动或复制文件到该目录 \\
+m & 移动：从该目录移出文件或目录 \\
+d & 删除：删除文件或目录 \\
+. & 显示隐藏文件（dots） \\
+g / G & 只下载（g）；上传者还能看到自己的 filekey（G） \\
+h & 目录返回 \texttt{index.html} \\
+a / A & 管理（a：上传时间/IP/重载配置）；A 等价于 \texttt{rwmda.} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent
+卷（volume）把 URL 路径映射到本地目录，账号与权限按卷分别配置；支持用户组、
+IP/CIDR 限制、filekeys/dirkeys、HTTPS、反向代理 real-ip 与 Cloudflare Tunnel。
+部署时只开放需要的协议端口，路径映射遵循最小权限。
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item README 明确标注 SMB/CIFS 为 unsafe、slow，不建议跨公网使用；
+  \item 单文件意味着功能集中、攻击面较大：公网暴露必须启用 HTTPS、强密码、
+  IP 限制与失败登录封禁，并放在反向代理之后；
+  \item 高级功能（缩略图、媒体索引、转码）依赖可选组件，离线环境需提前准备；
+  \item 适合“快速把文件摆过去”的场景；长期知识沉淀仍应进入版本库或资料库。
+\end{itemize}
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item copyparty 官方仓库与 README：\url{https://github.com/9001/copyparty}
+\end{itemize}
+
+\noindent\textit{以上信息核查于 2026-12-19，来源为项目 README；具体参数与许可以仓库最新说明为准。}
+
+% ============================================================
+\chapter{轻量 CMDB（Z-CMDB Lite）}
+\label{chap:z-cmdb-lite}
+
+\section{选型结论}
+
+\begin{center}
+\fbox{\parbox{0.86\textwidth}{\centering
+\textbf{5--50 人团队做资产台账、端口暴露面分析与等保备查，可选 Z-CMDB Lite。}\\[3pt]
+定位为轻量落地工具，不替代 iTop / NetBox 等成熟 CMDB。}}
+\end{center}
+
+\noindent
+仓库地址为 \url{https://github.com/Zer00n/z-cmdb.git}，注意用户名是两个零
+（\texttt{Zer00n}），不是 \texttt{Zer0On}。技术栈为 Python 3.11 + FastAPI +
+SQLAlchemy 2.0 + SQLite 3（WAL） + Vue 3/Vite/TypeScript，Alembic 管理迁移；
+可用 Docker Compose 部署，也提供 Windows 下 \texttt{dev-start.bat} 本地启动。
+项目采用 MIT 许可；首次启动默认账号 \texttt{admin / Admin@123456}，必须立即修改。
+
+\section{核心工作流：扫描导入与人工兜底}
+
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+  \item 在跳板机或运维终端运行 \texttt{nmap}，输出 XML（\texttt{-oX}）；
+  \item 上传 XML 到“扫描批次”，平台解析并与现有资产做差异分析；
+  \item 差异分为\textbf{新发现 / 变更 / 消失 / 恢复}四类，人工审核端口变化后确认导入；
+  \item 消失主机不立即删除，\texttt{missing\_count} 累计超过阈值才标记为离线，
+  避免临时关机的机器被误判。
+\end{enumerate}
+
+\section{功能覆盖}
+
+\begin{table}[htbp]
+\centering
+\caption{Z-CMDB Lite 功能与选型含义}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+\textbf{模块} & \textbf{要点} \\
+\midrule
+资产台账 & 物理服务器、虚拟机、云服务器、网络设备、其他五类；按 IP、主机名、
+资产编号、业务系统、应用名全文搜索；多维筛选、批量修改、CSV 导出 \\
+资产详情 & 基本信息 / 端口 / 应用三个标签页；端口与应用双向同步，
+手工新增应用写端口表，nmap 导入时由 service name 生成应用记录 \\
+拓扑图 & LLM 生成 drawio 初稿；数据先脱敏（IP、业务系统、OS 版本），
+支持 DeepSeek / OpenRouter / Ollama，核心资产可强制走本地模型 \\
+安全报表 & 资产分布、端口暴露 Top、扫描覆盖率、影子资产、危险端口告警 \\
+审计日志 & 记录登录、增删改、导出、LLM 调用；SQLite 触发器在数据库层禁止
+UPDATE / DELETE \\
+用户与权限 & super\_admin / admin / auditor 三角色；必须至少创建一个 auditor
+才能解锁完整功能，对应等保职责分离要求 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{边界条件与风险}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item 作者明确说明暂不建议直接用于生产环境，尚未完成安全测试；
+  建议本地运行、随用随启，不要 Docker 常驻并暴露公网；
+  \item SQLite 单文件适合 5--50 人量级；万级资产或高并发场景应换 PostgreSQL
+  与成熟 CMDB；
+  \item LLM 拓扑只是初稿，需在 drawio 中人工校验；脱敏与本地模型策略要按资产敏感度配置；
+  \item 审计触发器只防普通 SQL 改写，直接编辑 SQLite 文件仍可绕过；
+  \item 默认口令、JWT 密钥文件与上传大小限制必须在首次部署时处理。
+\end{itemize}
+
+\section{与库内 CMDB 资料的衔接}
+
+\texttt{wfbook/信息系统/CMDB/CMDB.md} 已记录 CMDB 概念、CI 关系模型、
+iTop / NetBox / Ralph 对比与“避免退化成固定资产管理”的方法论；
+本章只补充一个轻量落地示例，不重复理论。引入前仍应先明确：
+是否需要 CI 关系与服务影响分析、是否接入变更流程、数据由谁负责保鲜。
+
+\section{参考资料}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item Z-CMDB Lite 仓库：\url{https://github.com/Zer00n/z-cmdb}
+  \item 懒猫微服应用商店条目（功能摘要与安装形态）：\url{https://lazycat.cloud/appstore/detail/cloud.lazycat.app.z-cmdb-lite}
+\end{itemize}
+
+\noindent\textit{核查于 2026-12-19；项目仍在迭代，特性以仓库最新发布为准。}
 
 % ============================================================
 \appendix
