@@ -11,6 +11,7 @@
 
 \usepackage[a4paper]{geometry}
 \geometry{left=25mm,right=20mm,top=25mm,bottom=25mm}
+\usepackage{graphicx}
 \usepackage{array}
 \usepackage{tabularx}
 \usepackage{multirow}
@@ -953,6 +954,39 @@ iTop / NetBox / Ralph 对比与“避免退化成固定资产管理”的方法�
 \end{tabularx}
 \end{table}
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{Images/网线线缆10品牌.jpg}
+\caption{网线线缆常见品牌（弱电行业网整理图，原图保留）}
+\label{fig:cable-brands}
+\end{figure}
+
+\section{类别对照：Cat5 至 Cat8}
+
+\begin{table}[htbp]
+\centering
+\caption{双绞线类别对照}
+\label{tab:cable-categories}
+\footnotesize
+\begin{tabularx}{\textwidth}{llll>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{类别} & \textbf{速率} & \textbf{带宽} & \textbf{距离} & \textbf{屏蔽与常见应用} \\
+\midrule
+Cat5   & 100 Mbps   & 100 MHz  & 100 m & 非屏蔽 UTP；家庭办公基础网络 \\
+Cat5e  & 1 Gbps     & 100 MHz  & 100 m & 非屏蔽 UTP；家庭办公、小型企业 \\
+Cat6   & 1 Gbps     & 250 MHz  & 100 m & UTP/STP；办公网络千兆以太网 \\
+Cat6a  & 10 Gbps    & 500 MHz  & 100 m & UTP/STP；数据中心高速网络 \\
+Cat7   & 10 Gbps    & 600 MHz  & 100 m & 双层屏蔽 S/FTP；数据中心、工业网络 \\
+Cat8   & 25/40 Gbps & 2000 MHz & 30 m  & 双层屏蔽 S/FTP；数据中心高速应用 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent
+表中距离与速率为各类别的典型上限，必须配合对应等级的模块、配线架与测试报告才成立。
+Cat6 在缩短链路（约 55\,m 以内）时可支持 10 Gbps，超出则应按 Cat6A 设计；
+Cat8 的 30\,m 限制来自 25/40GBASE-T 的信道长度要求，不能等同于“线材只能做 30\,m”。
+
 \section{比选时应先固定的硬指标}
 
 品牌只决定候选范围，链路是否合格由以下指标决定：
@@ -977,7 +1011,8 @@ iTop / NetBox / Ralph 对比与“避免退化成固定资产管理”的方法�
 供货周期与预算为准。综合布线的系统构成与标准参见
 \texttt{wfbook/智能建筑.md} 与 \texttt{wfbook/数据中心/新建文本文档.md}。
 
-\noindent\textit{资料来源：弱电行业网公众号整理图（2026-07-04 截图），原图未入库；品牌定位按图中公开介绍提炼。}
+\noindent\textit{资料来源：弱电行业网公众号整理图（2026-07-04 截图），原图保留于 \texttt{Images/}；
+品牌定位按图中公开介绍提炼，类别参数按图示摘录并结合标准说明。}
 
 % ============================================================
 \appendix

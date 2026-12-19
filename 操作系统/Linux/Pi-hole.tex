@@ -1,0 +1,98 @@
+% ============================================================
+% Pi-hole：DNS 级广告与跟踪过滤
+% 2026-12-19 根据公众号截图整理，独立成篇，不改动 Linux.tex。
+% ============================================================
+\documentclass[12pt,UTF8,openany]{ctexbook}
+\usepackage[a4paper]{geometry}
+\geometry{left=25mm,right=20mm,top=25mm,bottom=25mm}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\def\UrlBreaks{\do\/\do\-\do\_\do\.\do\?\do\&\do\=\do\#\do\%%
+  \do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j\do\k\do\l\do\m
+  \do\n\do\o\do\p\do\q\do\r\do\s\do\t\do\u\do\v\do\w\do\x\do\y\do\z
+  \do\A\do\B\do\C\do\D\do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M
+  \do\N\do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X\do\Y\do\Z
+  \do\0\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9}
+\emergencystretch=2em
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.3em plus 0.1em minus 0.05em}
+\renewcommand{\arraystretch}{1.25}
+
+\title{Pi-hole：DNS 级广告与跟踪过滤}
+\author{wfbook}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\chapter{项目定位}
+
+Pi-hole 是开源的 DNS 层广告与跟踪过滤项目，把家庭或小型网络内的广告域名解析到“黑洞”，
+使网络中的电视、手机、电脑在 DNS 查询阶段就取不到广告资源，不必逐台安装客户端。
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item 仓库：\url{https://github.com/pi-hole/pi-hole}
+  \item 资料截图时（2026-06-03）Star 约 57.2k，仍在持续增长；
+  \item 常见部署形态：树莓派等低功耗单板机、虚拟机或容器，承担内网 DNS 服务器角色；
+  \item 一句话概括：把全家广告吸进“黑洞”的开源 DNS 服务器。
+\end{itemize}
+
+\chapter{架构组成}
+
+\noindent
+Pi-hole 并不是单一进程，而是三部分的组合：
+
+\begin{table}[htbp]
+\centering
+\caption{Pi-hole 的三个组成部分}
+\label{tab:pihole-parts}
+\begin{tabularx}{\textwidth}{ll>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{组成} & \textbf{角色} & \textbf{职责} \\
+\midrule
+FTLDNS & 核心 & 负责 DNS 解析、域名屏蔽判定与查询统计数据的收集 \\
+CLI    & 命令行 & 安装配置、白名单/黑名单维护、系统状态诊断 \\
+Web 仪表盘 & 图形界面 & 查询统计、屏蔽比例、客户端管理与名单维护 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent
+这种“核心 + CLI + Web”的架构，让它可以长期运行在低功耗设备上，
+同时保留脚本化维护与可视化查看两条路径。
+
+\chapter{工作方式与边界}
+
+\section{生效路径}
+
+\begin{enumerate}[leftmargin=2em,itemsep=2pt]
+  \item 内网设备把 Pi-hole 设为 DNS 服务器（通常由 DHCP 下发）；
+  \item 设备发起域名查询时，Pi-hole 对照广告/跟踪域名列表；
+  \item 命中黑名单的域名返回黑洞地址或 NXDOMAIN，广告资源无法加载；
+  \item 其余查询转发到上游 DNS，并把结果缓存以加快后续访问。
+\end{enumerate}
+
+\section{能力边界}
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item 只能拦截\textbf{依赖域名解析}的广告；同域投放、IP 直连、加密 DNS（DoH/DoT）会绕过；
+  \item 过度拦截可能误伤正常服务，需要维护白名单；
+  \item 截图提到“广告被屏蔽后出现备选广告”，说明广告网络会针对域名屏蔽做规避，
+  这是持续博弈而不是一次配置即可一劳永逸；
+  \item 不做内容审查、不替代防火墙，也不处理 HTTPS 流量本身。
+\end{itemize}
+
+\chapter{与库内资料的关系}
+
+\texttt{wfbook/操作系统/Linux/Linux.tex} 的软路由章节已有两行最小示例：
+dnsmasq hosts 黑名单，以及一行 Docker 启动 Pi-hole 的命令。本文件只补充架构、
+生效路径与能力边界，不重复这些命令。实际部署还要处理：上游 DNS 选择、
+客户端 DHCP 指向、Web 管理面的访问控制与 HTTPS、名单的定期更新。
+
+\noindent\textit{资料来源：公众号截图（2026-06-03），原图去留待确认；项目数据以 GitHub 仓库最新发布为准。}
+
+\end{document}
