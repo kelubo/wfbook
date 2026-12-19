@@ -920,6 +920,66 @@ iTop / NetBox / Ralph 对比与“避免退化成固定资产管理”的方法�
 \noindent\textit{核查于 2026-12-19；项目仍在迭代，特性以仓库最新发布为准。}
 
 % ============================================================
+\chapter{网线线缆常见品牌}
+\label{chap:cable-brands}
+
+\section{选型结论}
+
+\noindent
+综合布线项目应先确定\textbf{标准、链路等级与验收方式}，再在合格品牌池中按供货渠道、
+检测报告与质保条件比选。下表是弱电行业常见的十家线缆/布线品牌及各自侧重，
+作为候选清单使用；\textbf{序号不是性能或质量排名}。
+
+\begin{table}[htbp]
+\centering
+\caption{网线线缆常见品牌及定位}
+\label{tab:cable-brands}
+\footnotesize
+\begin{tabularx}{\textwidth}{cll>{\raggedright\arraybackslash}X}
+\toprule
+\textbf{序号} & \textbf{品牌} & \textbf{英文} & \textbf{定位与侧重} \\
+\midrule
+01 & 康普   & COMMSCOPE      & 全球布线与网络基础设施品牌，端到端链路方案 \\
+02 & 罗格朗 & LEGRAND        & 建筑电气与综合布线品牌，面板/模块与建筑弱电集成 \\
+03 & 西蒙   & SIMON          & 综合布线与信息面板品牌，信息面板与连接器件 \\
+04 & 普天   & PUTIAN         & 通信线缆与布线系统品牌，通信线缆及系统配套 \\
+05 & 泛达   & PANDUIT        & 数据中心与布线管理品牌，高密度布线、标识与理线 \\
+06 & 大唐电信 & DATANG TELECOM & 通信技术与线缆配套品牌 \\
+07 & 清华同方 & TONGFANG       & 信息化与综合布线解决方案品牌 \\
+08 & 一舟   & SHIP           & 综合布线与机房基础设施品牌，机柜与配线产品 \\
+09 & 大唐保镖 & DATANG BODYGUARD & 机柜配套与网络布线品牌 \\
+10 & 秋叶原 & CHOSEAL        & 线缆连接与音视频配套品牌，民用与工程线缆 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{比选时应先固定的硬指标}
+
+品牌只决定候选范围，链路是否合格由以下指标决定：
+
+\begin{itemize}[leftmargin=2em,itemsep=2pt]
+  \item \textbf{链路等级}：Category 5e / 6 / 6A / 7 / 8，对应带宽与速率；
+  双绞线水平链路一般不超过 100\,m。
+  \item \textbf{导体材质}：无氧铜与铜包铝（CCA）在直流电阻、PoE 载流与接头可靠性上差异明显，
+  工程链路优先无氧铜。
+  \item \textbf{屏蔽形式}：UTP / FTP / SFTP；强电磁干扰环境选屏蔽并做好全程接地，
+  否则屏蔽层反而可能引入噪声。
+  \item \textbf{燃烧性能}：CM / CMR / CMP 以及 GB 31247 分级；人员密集场所优先低烟无卤阻燃。
+  \item \textbf{PoE 能力}：IEEE 802.3af/at/bt 的功率等级与线对占用，大功率 PoE 应留足线径与散热余量。
+  \item \textbf{验收与质保}：用福禄克 DSX 一类认证测试仪做永久链路测试并留存报告；
+  同时核对渠道、防伪与厂商链路质保，避免“品牌对、渠道错”。
+\end{itemize}
+
+\section{边界说明}
+
+该图属于公众号整理的品牌清单，便于建立候选池，但不包含检测数据、市占率或权威排名；
+不能据此断定某品牌在所有项目中更优。实际选型仍以项目规范、第三方检测报告、
+供货周期与预算为准。综合布线的系统构成与标准参见
+\texttt{wfbook/智能建筑.md} 与 \texttt{wfbook/数据中心/新建文本文档.md}。
+
+\noindent\textit{资料来源：弱电行业网公众号整理图（2026-07-04 截图），原图未入库；品牌定位按图中公开介绍提炼。}
+
+% ============================================================
 \appendix
 \chapter{候选产品清单（原《产品选择列表》）}
 \label{app:product-list}
