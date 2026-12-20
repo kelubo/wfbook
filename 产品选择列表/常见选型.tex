@@ -1022,6 +1022,44 @@ Cat8 的 30\,m 限制来自 25/40GBASE-T 的信道长度要求，不能等同于
 品牌定位按图中公开介绍提炼，类别参数按图示摘录并结合标准说明。}
 
 % ============================================================
+\chapter{远程桌面（TailRemote）}
+\label{ch:tailremote}
+
+\noindent\textbf{结论}：需要``浏览器即客户端、被控端极小、走自有 Tailscale 网络''的远程桌面时，
+可评估 TailRemote；它不适合替代有中继、有账号体系的商用远控，也不是无人值守服务器的首选。
+
+\subsection{它解决什么问题}
+传统远控（TeamViewer / AnyDesk / RustDesk）要么装客户端、要么走厂商中继、要么付费。
+TailRemote 把被控端压到 \textbf{0.5\,MB 以下}（官网标 macOS\,0.54\,MB / Win\,0.52\,MB /
+Omarchy\,0.26\,MB），用纯 C 的 TailRTC 引擎替代 libwebrtc，不打包 Electron / Chromium；
+被控端启动后给出一条私有 HTTPS 链接和二维码，\textbf{手机、iPad、任意笔记本用浏览器打开即可控制}，
+观看端不装任何软件。
+
+\subsection{核心机制}
+\begin{itemize}[noitemsep]
+  \item \textbf{网络与认证}：默认跑在 Tailscale 的 WireGuard tailnet 上，端到端 TLS + DTLS-SRTP，
+  P2P 直连、无中继、无第三方账号；访问控制交给 tailnet 的 ACL。也可切 LAN / 自建 VPN 模式
+  （Headscale、NetBird、ZeroTier 或任意 WireGuard）。
+  \item \textbf{隐私}：官网声明不运行中继服务器、零遥测、无会话元数据采集；
+  \textbf{AGPL-3.0} 开源免费，无付费档、无席位限制。
+  \item \textbf{性能}：硬件 HEVC（H.265）最高 120\,fps，Apple 用 VideoToolbox、Windows 用
+  NVENC/AMF/QuickSync、Omarchy 用 VA-API/NVENC；码率与流模式可实时切换。
+  \item \textbf{功能}：HiDPI 虚拟显示器与屏幕匹配、远程唤醒/解锁（含锁屏与 UAC）、
+  剪贴板同步、三区文件拖放、移动触控板手势、可脚本化 CLI（\texttt{tailremote status/display/update}）。
+\end{itemize}
+
+\subsection{边界与风险}
+\begin{itemize}[noitemsep]
+  \item 被控端仍需安装一个小主机程序，并需要先有 Tailscale 或可用的 LAN/VPN。
+  \item 浏览器保留的组合键（Cmd/Ctrl+W、Alt+Tab 等）需把页面开成 PWA / \texttt{--app} 窗口并启用 Keyboard Lock 才能透传。
+  \item 跨机修改键映射、多语言布局已做物理扫描码处理，但移动端重度输入仍不如原生客户端顺手。
+  \item 官网数据为其自述，选型时应以实际网络条件下的实测帧率与延迟为准。
+\end{itemize}
+
+\noindent\textit{核查于 2026-12-20，来源为项目官网 \url{https://tailremote.com/}；
+截图为短视频平台推荐画面（2026-12-19），宣传性描述未采信。}
+
+% ============================================================
 \appendix
 \chapter{候选产品清单（原《产品选择列表》）}
 \label{app:product-list}
