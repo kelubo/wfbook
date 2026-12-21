@@ -350,6 +350,84 @@ pip install Cython
 
 安装后，通过 \texttt{xinference-local} 启动服务，即可开始使用。
 
+\section{与 Ollama 的性能对比：为什么常感觉 Ollama 更快}
+\label{sec:xinference_vs_ollama}
+
+实际使用中经常有这样的体感：同样的模型，Ollama 跑起来比 Xinference 快。这不是错觉，原因主要有四层。
+
+\subsection{Xinference 只是平台，速度取决于底层引擎}
+
+Xinference 是一个多引擎管理平台，本身不解决"一个模型怎么跑快"的问题，而是解决"一堆不同类型的模型怎么统一管起来"的问题。它的速度完全取决于加载模型时选了哪个引擎：
+
+\begin{itemize}
+    \item 默认倾向 \textbf{Transformers 引擎}——纯 Python 实现，几乎没做推理优化，速度比 vLLM/llama.cpp 慢好几倍。
+    \item 加载时必须显式指定 \texttt{model\_engine="vllm"}，才会调 vLLM 引擎，此时速度由 vLLM 决定，与裸 vLLM 相当。
+\end{itemize}
+
+而 Ollama 底层统一是 \textbf{llama.cpp}（GGUF），所以"感觉快"很可能是 Xinference 用了默认 Transformers 引擎造成的。
+
+\subsection{量化格式不同}
+
+同一个模型名，两边拿到的权重精度不一样：
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|p{3cm}|p{5cm}|p{5cm}|}
+        \hline
+        \textbf{项目} & \textbf{Ollama} & \textbf{Xinference（vLLM 引擎）} \\
+        \hline
+        格式 & GGUF（Q4\_K\_M，约 4.5 bit/weight） & AWQ/GPTQ（约 4 bit）或 FP16 \\
+        \hline
+        适用 & 单请求、单用户，对显存更省 & 高并发，AWQ 吞吐高 \\
+        \hline
+    \end{tabular}
+    \caption{Ollama 与 Xinference 的量化格式差异}
+\end{table}
+
+社区实测的规律：单用户时，\textbf{量化格式才是决定速度的关键，引擎本身差距不大}。同量化对齐后，Ollama（Q4\_K\_M，约 62 tok/s）与 vLLM（FP16，约 71 tok/s）的差距可缩到个位数百分比。体感 Ollama 更快，往往是因为它用了更低精度的 GGUF。
+
+\subsection{vLLM 的显存预占与首 token 延迟}
+
+\begin{itemize}
+    \item vLLM 启动时默认 \texttt{gpu-memory-utilization 0.90}，把约 90\% 显存预占给 KV cache 池（PagedAttention 的设计）。48GB 卡上会预占约 43GB，留给程序的空间很小。
+    \item Ollama/llama.cpp 很保守，只加载权重 + 实际上下文所需 KV cache，剩下的显存全留着。
+    \item 体感上，vLLM 因预占和批处理池化，\textbf{首 token 延迟往往比 llama.cpp 高}——虽然后续生成更快，但用户先感受到的是"慢了一拍"。
+\end{itemize}
+
+\subsection{并发数：真正的分水岭}
+
+\begin{table}[htbp]
+    \centering
+    \begin{tabular}{|p{2cm}|p{3cm}|p{3cm}|p{2cm}|}
+        \hline
+        \textbf{并发} & \textbf{Ollama 吞吐} & \textbf{vLLM 吞吐} & \textbf{比值} \\
+        \hline
+        1（单人） & ~62 tok/s & ~71 tok/s & ~1.1× \\
+        \hline
+        8 & ~82 tok/s & ~187 tok/s & ~2.3× \\
+        \hline
+        50 & ~155 tok/s & ~920 tok/s & ~5.9× \\
+        \hline
+        100+ & 平台期，排队 & 随 batch 继续扩展 & ~15–20× \\
+        \hline
+    \end{tabular}
+    \caption{不同并发下的吞吐对比（社区实测，量级参考）}
+\end{table}
+
+\textbf{单用户下两者其实很接近}；一旦多人并发，vLLM 才甩开 Ollama。如果只是一个人在验证，Ollama 体感快完全正常。
+
+\subsection{小结}
+
+\begin{itemize}
+    \item 单人、同一个 GGUF：Ollama 略快（少一层 wrapper，约 5--15\%）。
+    \item 单人、Xinference 用 Transformers 引擎：Xinference 慢很多——\textbf{引擎选错了}。
+    \item 单人、Xinference 用 vLLM 引擎：差不多，差距只在量化精度。
+    \item 多人并发：vLLM/Xinference 快 10--20×——这是它的主场。
+    \item 单卡想跑满体验：Ollama 更省心，vLLM 要手动调 \texttt{--gpu-memory-utilization}。
+\end{itemize}
+
+\textbf{实践建议}：用 vLLM 时显式指定 \texttt{--gpu-memory-utilization 0.62}、\texttt{--max-model-len} 别开满、量化选 AWQ；用 Xinference 试水时务必选 vLLM 引擎（\texttt{model\_engine="vllm"}），不要用默认的 Transformers，否则体感会差出好几倍。
+
 \section{Docker 镜像}
 \label{sec:docker_install}
 
