@@ -149,9 +149,58 @@ Semaphore 采用 open-core 模式，Community 免费（MIT），Pro 与 Enterpri
 
 PORTAL 已实现登录桥接（签同域 JWT cookie，Assets 加 \texttt{/api/v1/sso/bridge} 换发本系统 token）。Semaphore Community 不支持 OIDC，暂时无法接入这套机制——只能作为独立登录的系统存在。若将来确实需要统一认证，评估两个选项：升级 Semaphore Pro 接 OIDC，或把 PORTAL 的登录态通过反向代理以自定义头传给 Semaphore（需自行验证可行性与安全性）。
 
-\section{ANVIL 原型定位}
+\section{ANVIL 原型定位（2026-12-22 修订）}
 
-ANVIL 的 12 页原型（项目/清单/凭据/模板/作业/调度/用户/角色/设置）是很好的产品蓝图与接口契约，但在确定采用 Semaphore 之后，其定位从「自研后端的目标态」降级为「UI 参考与需求灵感」。不值得为它重写后端——那是自研一个 AWX 替代品，投入与长期维护成本都远高于直接使用成熟方案。
+用户试用过 Semaphore 后认为\textbf{功能偏弱}，于 2026-12-22 拍板\textbf{自研}（详见第 8 章）。
+ANVIL 的 12 页原型（项目/清单/凭据/模板/作业/调度/用户/角色/设置）回归原定位：
+作为自研的\textbf{需求基线}——其中 \texttt{api.js} 的 54 个桩函数签名与返回结构已整理为接口契约，
+\texttt{mock.js} 的角色/权限模型（三角色、七权限点）提取为 RBAC 设计参考。
+
+\chapter{自研决策与开源代码复用（2026-12-22 定）}
+
+\section{决策}
+
+\textbf{不走 Semaphore、不走 AWX，自研 ANVIL。}
+
+\begin{itemize}[leftmargin=3em]
+    \item 用户试用过 Semaphore，判断功能偏弱，无法满足需求。
+    \item AWX 依赖 K8S 且停发（见第 2 章），排除。
+    \item 自研过程中\textbf{允许参考其他开源项目的设计；许可证合适的，直接复用其代码}。
+\end{itemize}
+
+\section{候选项目许可证核查（2026-12-22）}
+
+\begin{table}[htbp]
+\centering
+\caption{候选项目许可证与复用结论}
+\begin{tabularx}{\textwidth}{lllX}
+\toprule
+\textbf{项目} & \textbf{许可证} & \textbf{语言} & \textbf{复用结论} \\
+\midrule
+Semaphore UI & MIT & Go & \textbf{可直接复用代码}（保留版权与许可声明）。执行引擎、调度器、日志流等核心难点优先参考 \\
+AWX & Apache 2.0 & Python & 可复用代码（保留 NOTICE）。但 Django/K8S 技术栈与自研差异大，以架构与数据模型参考为主 \\
+ansible-runner & Apache 2.0 & Python & 可复用代码。语言不同，以「作业目录封装、参数构造、stdout 流式回收」的设计参考为主 \\
+Ansible 本体 & GPL-3.0 & Python & \textbf{代码不得抄入}自研服务。通过子进程调用 \texttt{ansible-playbook} 二进制不构成衍生作品，调用方式不受限 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{复用的法律边界}
+
+\begin{enumerate}[leftmargin=3em]
+    \item \textbf{MIT / Apache 2.0 的代码可以搬}，条件是：在 ANVIL 仓库保留原版权声明与许可证文本（建 \texttt{THIRD-PARTY-NOTICES}），Apache 2.0 的还需保留 NOTICE 文件中的内容。复用代码无需开源 ANVIL 自身。
+    \item \textbf{GPL-3.0 的代码不能碰}。Ansible 本体是 GPL——凡是想把 Ansible 的 Python 源码片段抄进 ANVIL 的念头都要打消，否则 ANVIL 整体被传染成 GPL。
+    \item \textbf{进程隔离是合法边界}。自研服务以子进程方式调用 \texttt{ansible-playbook}（GPL）不属于衍生作品，这是 AWX/Semaphore 共同采用的合法模式。
+    \item \textbf{Semaphor Pro/Enterprise 的功能与代码不要碰}（专有许可），只参考 MIT 的 Community 版仓库。
+\end{enumerate}
+
+\section{复用策略建议}
+
+\begin{itemize}[leftmargin=3em]
+    \item \textbf{从 Semaphore 搬（MIT，Go 同栈，直接抄）}：作业子进程生命周期管理（启动/取消/超时/退出码）、stdout/stderr 流式写库与 WebSocket 推送、Cron 调度器、SSH 密钥落库加密与临时文件投放。这是自研里最费工的三块，抄作业价值最高。
+    \item \textbf{从 AWX / ansible-runner 参考（Apache 2.0，设计为主）}：作业目录规范（project/inventory/artifact 分离）、RBAC 数据模型、作业重放与差量视图。
+    \item \textbf{自己写（无现成参考，也是自研的价值所在）}：PORTAL SSO 桥接（复用 Assets 的 \texttt{/api/v1/sso/bridge} 模式）、CMDB 对接（系统间只走 API）、MySQL 约定（\texttt{192.168.4.100} 独立库）、Nginx \texttt{/anvil/} 分流纳入 PORTAL 导航页。
+\end{itemize}
 
 \chapter{资料来源}
 
@@ -160,6 +209,10 @@ ANVIL 的 12 页原型（项目/清单/凭据/模板/作业/调度/用户/角色
     \item Semaphore UI 与 AWX 对比（2026）：\url{https://semaphoreui.com/zh/blog/awx-vs-semaphore}
     \item Semaphore v2.20 发布说明：\url{https://semaphoreui.com/zh/releases/semaphore-v2_20}
     \item Semaphore 版本功能矩阵：\url{https://semaphoreui.com/docs/editions}
+    \item Semaphore UI 服务条款（版本许可法律框架）：\url{https://semaphoreui.com/zh/legal/terms-of-service}
+    \item Semaphore UI 仓库（MIT）：\url{https://github.com/semaphoreui/semaphore}
+    \item AWX 仓库（Apache 2.0）：\url{https://github.com/ansible/awx}
+    \item ansible-runner 仓库（Apache 2.0）：\url{https://github.com/ansible/ansible-runner}
     \item AWX 发布状态分析（2026-11）：\url{https://kestra.io/resources/infrastructure/awx-release-status}
 \end{itemize}
 
