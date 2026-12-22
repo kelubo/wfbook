@@ -1,0 +1,166 @@
+\documentclass[12pt,UTF8]{ctexbook}
+
+% 页面设置（独立配置，不依赖外部模板，保证单独可编译）
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.8cm,bottom=2.6cm]{geometry}
+
+% 字体与中文回退
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+% 表格与排版
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% 脚注每页重新编号
+\usepackage[perpage]{footmisc}
+
+% 段落间距
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+
+\title{Ansible Web 界面选型：从 AWX 到 Semaphore UI}
+\author{}
+\date{2026年12月22日}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\chapter{背景与结论}
+
+\section{问题的提出}
+
+生产环境没有 Kubernetes。需要用 Web 界面管理 Ansible playbook 的执行——任务模板、清单、凭据、定时调度、日志审计。AWX 需要 K8S，为它单独部署一套集群不合适。
+
+\section{核心结论}
+
+\textbf{结论：选用 Semaphore UI Community 版，不走 AWX，也不自研。}
+
+理由有三：
+
+\begin{enumerate}[leftmargin=3em]
+    \item \textbf{AWX 已经不是一个可安装的成品}。最后一个正式发布是 24.6.1（2024-07-02）；2026-11-16 维护者从仓库移除了发布流水线，Web UI 也从 AWX 拆出到 \texttt{ansible/ansible-ui} 单独开发。当前 \texttt{devel} 分支虽有提交，但没有受支持的安装路径，也没有新的发布时间表。
+    \item \textbf{Semaphore UI 无 K8S 依赖}。Go 编写的单一二进制，可配 SQLite（内置）、MySQL 或 PostgreSQL；最低 1 核/512\,MB，数分钟装好。
+    \item \textbf{Community 版免费且覆盖核心需求}。任务模板、清单、凭据、调度、RBAC、REST API、Webhook、通知、执行历史都在免费版里。
+\end{enumerate}
+
+\chapter{AWX 现状（截至 2026 年 12 月）}
+
+\section{发布状态}
+
+\begin{itemize}[leftmargin=3em]
+    \item 最后一次正式发布：AWX 24.6.1，2024-07-02；AWX Operator 2.19.1 同日。
+    \item 2024-07 起以「大规模重构」为由暂停发布，重构已合入 \texttt{devel} 分支。
+    \item 2026-04-30 宣布 Web UI 从 AWX 移除，开发转到 \texttt{ansible/ansible-ui}。
+    \item 2026-11-16 合入 PR（ansible/awx\#16803）移除发布流水线，理由是「AWX 不再发布版本，流水线是死代码」。
+    \item 结论：作为「可安装的开源产品」实际处于停滞；要正式支持只能转向商业的 AAP。
+\end{itemize}
+
+\section{部署依赖}
+
+AWX 自 v18.0.0 起不再官方支持单机 Docker 用于生产。推荐路径是 Kubernetes + AWX Operator，另需 \texttt{kustomize} 3.5.1+ 和 PostgreSQL 15。建议最小资源 4 核/8\,GB。为它单独引入一套 K8S 集群，运维成本远超收益。
+
+\chapter{Semaphore UI 分析}
+
+\section{定位}
+
+Semaphore UI 是自托管的开源 Web 界面与 API，用于运行 Ansible、Terraform/OpenTofu、Terragrunt、Bash、Python、PowerShell 自动化任务。Go 编写，MIT 许可，单一二进制，无外部运行时依赖。服务端可运行在 Linux、macOS、Windows、FreeBSD。
+
+\section{与 AWX 对比}
+
+\begin{table}[htbp]
+\centering
+\caption{AWX 与 Semaphore UI Community 对比（2026-12）}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+\textbf{维度} & \textbf{AWX} & \textbf{Semaphore UI Community} \\
+\midrule
+部署方式 & K8S + Operator & 二进制 / DEB / RPM / Docker / Helm \\
+必需依赖 & K8S、kustomize、PostgreSQL 15 & 无（内置 SQLite） \\
+最小资源 & 4 核 / 8\,GB & 1 核 / 512\,MB \\
+安装耗时 & 数小时 & 数分钟 \\
+数据库 & PostgreSQL 15 & SQLite / MySQL / PostgreSQL \\
+任务模板 & 支持 & 支持 \\
+清单管理 & 静态 + 动态 & 静态 / Git / 动态插件 / NetBox \\
+凭据管理 & 支持 & Key Store（加密） \\
+调度 & 支持 & Cron + 单次 \\
+RBAC & 对象级细粒度 & 项目级，四种角色 \\
+REST API & 完整 & 完整（含 Swagger UI） \\
+Webhook & 支持 & 支持 \\
+通知 & 邮件、Slack 等 & 邮件、Slack、Teams、Telegram 等 \\
+可视化工作流 & 支持 & 需 Pro \\
+远程 Runner & 执行服务器 / 作业 Pod & 全局 Runner 可用；项目 Runner 需 Pro \\
+LDAP / OIDC / 2FA & 支持 & 需 Pro \\
+版本状态 & 停发 & v2.20（2026-10），活跃 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{版本与功能分档}
+
+Semaphore 采用 open-core 模式，Community 免费（MIT），Pro 与 Enterprise 需许可证。
+
+\begin{itemize}[leftmargin=3em]
+    \item \textbf{Community}：Ansible/Terraform/Bash/Python/PowerShell 模板、清单、凭据、调度、RBAC、REST API、Webhook、通知、任务历史、审计历史、全局 Runner、MCP Server。
+    \item \textbf{Pro}（\$20/月起）：项目 Runner、Runner 标签路由、Docker 执行器、Workflows、外部密钥存储（Vault/OpenBao）、Terraform HTTP 状态后端、2FA TOTP、LDAP/AD、OIDC SSO、任务摘要与日志导出、SIEM 导出。
+    \item \textbf{Enterprise}：高可用、自定义角色、K8S 执行器、IdP 组映射、AWS/Azure 密钥、精细任务级权限。
+\end{itemize}
+
+\subsection{Community 版的关键缺口}
+
+\begin{enumerate}[leftmargin=3em]
+    \item \textbf{无 OIDC/LDAP}。当前 PORTAL 已实现同域 JWT 登录桥接，但 Semaphore Community 接不进来——只能用它自己的本地账号。要统一认证必须上 Pro。
+    \item \textbf{无可视化 Workflows}。单 playbook 任务模板不受影响；需要多步骤编排时才成为瓶颈。
+    \item \textbf{无容器化执行}。Community 只在安装 Semaphore 的机器上直接跑任务，没有 Docker/K8S 执行器隔离。
+\end{enumerate}
+
+\chapter{落地到现有环境}
+
+\section{部署形态}
+
+复用现有基础设施，不新增集群：
+
+\begin{enumerate}[leftmargin=3em]
+    \item 安装：在 \texttt{192.168.4.19} 上直接装二进制，或用 Docker + SQLite 起步。
+    \item 数据库：小规模用内置 SQLite 即可；若要统一运维，可指向 \texttt{192.168.4.100:3306} 上的 MySQL，建独立库。
+    \item 入口：Nginx 增加 \texttt{location \^{}\textasciitilde{} /semaphore/} 反代到本地 3000 端口，与 CMDB/Assets 同属一套路径分流模式，纳入 PORTAL 导航页。
+    \item 执行环境：Ansible 需装在 runner 上；额外 Python 包通过 \texttt{/etc/semaphore/requirements.txt} 挂载，容器启动时自动安装。
+\end{enumerate}
+
+\section{必须注意的坑}
+
+\begin{enumerate}[leftmargin=3em]
+    \item \textbf{备份 \texttt{SEMAPHORE\_ACCESS\_KEY\_ENCRYPTION}}。这是加密数据库中 SSH 私钥和凭据的主密钥，丢失后所有密钥无法解密。
+    \item \textbf{v2.20 起 extra vars 不再走命令行}，改为 Ansible Vault 加密文件传递，值中的 Jinja2 不再被求值。迁移旧任务时要检查变量写法。
+    \item \textbf{Action 与 Nginx 前缀冲突}。Semaphore 自带 Web 服务和 API 在同一端口，反代时注意 \texttt{proxy\_pass} 末尾不加斜杠，保留 \texttt{/semaphore/} 前缀；若前端资源路径写成绝对路径 \texttt{/assets/}，需评估是否与 Assets 系统的 \texttt{/assets/} 冲突。
+    \item \textbf{执行隔离}。Community 版任务直接在本机执行，需限定该主机的权限边界，不要把无关凭据放在同一台机器上。
+\end{enumerate}
+
+\chapter{与现有系统的关系}
+
+\section{PORTAL SSO}
+
+PORTAL 已实现登录桥接（签同域 JWT cookie，Assets 加 \texttt{/api/v1/sso/bridge} 换发本系统 token）。Semaphore Community 不支持 OIDC，暂时无法接入这套机制——只能作为独立登录的系统存在。若将来确实需要统一认证，评估两个选项：升级 Semaphore Pro 接 OIDC，或把 PORTAL 的登录态通过反向代理以自定义头传给 Semaphore（需自行验证可行性与安全性）。
+
+\section{ANVIL 原型定位}
+
+ANVIL 的 12 页原型（项目/清单/凭据/模板/作业/调度/用户/角色/设置）是很好的产品蓝图与接口契约，但在确定采用 Semaphore 之后，其定位从「自研后端的目标态」降级为「UI 参考与需求灵感」。不值得为它重写后端——那是自研一个 AWX 替代品，投入与长期维护成本都远高于直接使用成熟方案。
+
+\chapter{资料来源}
+
+\begin{itemize}[leftmargin=3em]
+    \item Semaphore UI 官方文档：\url{https://semaphoreui.com/docs/}
+    \item Semaphore UI 与 AWX 对比（2026）：\url{https://semaphoreui.com/zh/blog/awx-vs-semaphore}
+    \item Semaphore v2.20 发布说明：\url{https://semaphoreui.com/zh/releases/semaphore-v2_20}
+    \item Semaphore 版本功能矩阵：\url{https://semaphoreui.com/docs/editions}
+    \item AWX 发布状态分析（2026-11）：\url{https://kestra.io/resources/infrastructure/awx-release-status}
+\end{itemize}
+
+\end{document}
