@@ -1554,6 +1554,14 @@ Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理�
   \item \textbf{实测顺序}：先调大现有模型 \texttt{num\_ctx} 复测同一张图；仍不佳再对比 \texttt{qwen3-vl:8b}（敏感图用去审查版）；批量文字与公式转录另配 DeepSeek-OCR 作专用工具。
 \end{itemize}
 
+\subsection{A6000（48 GB）上的两款去审查视觉模型对照}
+
+以现用的 Qwen3.8-27B 去审查版与 Qwen3-VL-8B 去审查版为例。A6000 的 48 GB 约合 44.7 GiB，按 OrcaRouter 的上下文分配规则（显存小于 24 GiB 给 4K、小于 48 GiB 给 32K、大于 48 GiB 给 256K），前者实际得到 32K 上下文而非 4K，故「4K 截断」并非该卡上的主要瓶颈。
+
+两者底座相差一代且规模相差约三倍：Qwen3.8-27B（2026，27B dense）对比 Qwen3-VL-8B-Instruct（2025-10，8.8B dense）。共有基准 RealWorldQA 为 85.9 对 71.5，ERQA 为 65.5 对 45.8；Qwen3.8-27B 的 OmniDocBench 1.5 达 91.1，Qwen3-VL-8B 的 DocVQA 为 96.1、OCRBench 为 89.6、OCRBench-V2 中文为 61.2。因此在这张卡上，8B 版本属于「更小、更快、更防图像拒答」的副手，而非看图质量的升级；注意 \texttt{:8b} 等同 \texttt{:8b-thinking}，需要直出答案应用 \texttt{:8b-instruct}。
+
+A6000 上提升识别质量的实际顺序：先把主力升至 \texttt{:q5\_K\_M}（20 GB）、\texttt{:q6\_K}（23 GB）乃至 \texttt{:q8\_0}（30 GB，仍余约 14 GiB 给 KV cache），并显式设置 \texttt{/set parameter num\_ctx 65536}；对超大图先裁剪关键区域再输入，避免 Ollama 按视觉 token 上限降采样；提示词明确要求逐字转录与阅读顺序；纯文字/公式抽取可再常驻 \texttt{deepseek-ocr:3b}（6.7 GB）作为专用工具。
+
 \chapter{推理模型}
 
 \section{OpenThinker}
