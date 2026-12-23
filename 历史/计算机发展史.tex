@@ -6,6 +6,9 @@
 
 \documentclass[12pt,UTF8]{ctexbook}
 
+% 设置纸张信息。
+\input{../../Book/common/page}
+
 \usepackage{tabularx}
 \usepackage{multirow}
 \usepackage{booktabs}
@@ -219,5 +222,45 @@ ENIAC 留下的两个问题在这一段分别得到解决：\textbf{程序怎么
 \subsection{本段小结}
 
 三国的起步差距其实只有十来年，但能不能把芯片做成\textbf{可量产、可降价、有软件生态}的工业品，决定了此后几十年的分野。下一段讲\textbf{个人电脑与软件革命}：机器从机房走进桌面，并继续带上中国与苏联的对照。
+
+\section{个人电脑与软件革命（1975 — 1990 年代）}
+
+这一段里，硬件与软件两条线并进：计算机从机房里的专用设备，变成摆在桌面上、由普通个人使用的工具。
+
+\subsection{硬件：从发烧友套件到开放标准}
+
+1975 年，MITS 推出 \textbf{Altair 8800}（Intel 8080、1 KB 内存，靠拨动开关输入），被普遍视为第一台个人电脑；盖茨与艾伦为它编写 BASIC，随后创办微软。1977 年苹果的 \textbf{Apple II} 带彩色图形、开箱即用，第一次把 PC 做成面向大众的商品。
+
+真正定下行业规矩的是 1981 年 8 月 12 日的 \textbf{IBM PC 5150}（Intel 8088、4.77 MHz、64 KB、MS-DOS）：IBM 公开详细规格、采用现成器件，兼容机厂商迅速跟上，PC 从一家公司的产品变成一种\textbf{开放标准}。图形界面则沿 Xerox Alto（1973）$\to$ Apple Lisa（1983）$\to$ \textbf{Macintosh}（1984）落地，再由 Windows 3.0（1990）、Windows 95（1995）普及到大众。
+
+\subsection{软件：从硬件附赠品变成独立产业}
+
+更早的根基在大型机时代就已铺好：FORTRAN（1957）、COBOL（1959）、ALGOL（1960）让程序摆脱机器码；1969--1973 年贝尔实验室的 \textbf{Unix 与 C 语言}奠定了现代操作系统与系统编程的底子。
+
+进入 PC 时代，\textbf{MS-DOS}（1981）、\textbf{Lotus 1-2-3}（1983，电子表格让 PC 成为商业刚需）、WPS（1988）把软件推成独立产业。硬件逐渐趋同之后，操作系统与应用生态才是真正的胜负手——微软正是借 IBM PC 的开放标准确立了地位。
+
+\subsection{同期的中国与苏联}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+国家 & 时间 & 代表成果与意义 \\
+\midrule
+中国 & 1977 年 & \textbf{DJS-050}：中国第一台微型计算机 \\
+中国 & 1983 年 & \textbf{CCDOS}：汉字操作系统，解决西文 DOS 显示汉字的难题 \\
+中国 & 1985 年 & \textbf{长城 0520CH}：首台高级中文微型计算机，年产破万台，微机产业化起点 \\
+中国 & 1984 年起 & 中科院计算所公司（\textbf{联想}前身）成立，从汉卡起步转向自有品牌 PC \\
+中国 & 1988 年 & \textbf{WPS} 问世；此前王选的汉字激光照排推动报业告别铅字 \\
+苏联 & 1970 年代起 & 主力为兼容 IBM/360 的 \textbf{ES EVM} 大型机，民用个人电脑几乎空白 \\
+苏联 & 1984 年 & 帕基特诺夫在 \textbf{Elektronika 60}（8 KB 内存、字符终端）上写出\textbf{《俄罗斯方块》}，1986 年移植到西方家用机后风靡全球 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+中文输入、显示与排版是这一时期最鲜明的本土贡献；而《俄罗斯方块》既展示了苏联程序员的功底，也折射出其短板：缺少可量产的民用硬件与规范的软件版权产业，成果难以转化为商业生态。
+
+\subsection{本段小结}
+
+PC 把算力交到个人手里，软件与生态成为新的高地。下一段讲\textbf{互联网与全球化}：ARPANET、TCP/IP、万维网，以及中国 1994 年全功能接入互联网。
 
 \end{document}
