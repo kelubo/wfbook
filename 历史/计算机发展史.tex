@@ -16,6 +16,7 @@
 \usepackage{amsmath}
 \usepackage{xcolor}
 \usepackage{graphicx}
+\graphicspath{{Images/}}
 \usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
 
 \title{计算机发展史}
@@ -53,6 +54,13 @@
 \end{tabularx}
 \end{center}
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{pascaline.png}
+\caption{帕斯卡加法器（Pascaline，1642）及其实现自动进位的齿轮机构}
+\label{fig:pascaline}
+\end{figure}
+
 \subsection{这一阶段的特征}
 
 齿轮加手摇，一次只能算一步，算什么、下一步做什么全靠人操作。它们是\textbf{计算器}，还不会“按程序自动跑”。
@@ -63,11 +71,25 @@
 
 1801 年，法国人\textbf{雅卡尔}在巴黎工业展上推出用\textbf{穿孔卡片}控制提花的织机：钩针遇到孔就穿过去提起经线，没孔就被挡住。一串卡片连起来，就是一连串可替换的指令——信息可以编码、可以存储、可以换一套卡片改做另一种花样。它被视为\textbf{第一台可编程的机器}，也给了巴贝奇最关键的启发。
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.45\textwidth]{jacquard_cards.png}
+\caption{雅卡尔织机使用的穿孔卡片串：有孔与无孔决定经线是否提起}
+\label{fig:jacquard}
+\end{figure}
+
 \subsection{差分机：自动，但只专攻一件事}
 
 1822 年，英国数学家\textbf{巴贝奇}致信皇家学会，提出用差分法自动计算并打印航海天文数表（把复杂函数化为反复加减）。设计目标达 20 位有效数字、6 级差分、蒸汽驱动、重约 2 吨。
 
 但由于机械加工精度与经费所限，1832 年只造出 6 位、二级差分的半成品，1843 年英国政府正式停止资助；1991 年伦敦科学博物馆按原图纸造出\textbf{差分机二号}并成功运转。它的局限也很明确：\textbf{只能算设定的多项式，是专用机，不是通用计算机}。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{difference_engine_no2.png}
+\caption{伦敦科学博物馆按巴贝奇原图纸造出的差分机二号}
+\label{fig:diff-engine}
+\end{figure}
 
 \subsection{分析机：通用计算机的第一张完整蓝图}
 
@@ -127,9 +149,23 @@
 \end{tabularx}
 \end{center}
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{colossus.png}
+\caption{Colossus（巨人计算机）机柜：1943 年英国为破译德军密码研制的专用电子计算机}
+\label{fig:colossus}
+\end{figure}
+
 \subsection{ENIAC 的规格与短板}
 
 ENIAC 约使用 1.8 万只真空管（不同资料记为 17468 / 18000 / 18800 只）、7000 只二极管、1500 个继电器，重约 27 吨（30 美吨），占地约 167 平方米，耗电约 $150\,\mathrm{kW}$，每秒约 5000 次加减运算——比机电式快上千倍，算一次弹道比炮弹飞到目标还快。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\textwidth]{eniac.png}
+\caption{ENIAC（1946）：操作人员正在设置机柜上的开关与配线}
+\label{fig:eniac}
+\end{figure}
 
 但它有个致命短板：换一道题，得人工拨动 6000 多个开关、重新插拔配线，准备几小时甚至一两天；真空管还常因烧坏而停机。说白了，它虽然是电子的，\textbf{“程序”仍然靠接线}，还没真正实现巴贝奇与艾达设想的“把步骤存进机器”。
 
@@ -174,6 +210,13 @@ ENIAC 留下的两个问题在这一段分别得到解决：\textbf{程序怎么
 
 差距十分直观：ENIAC 耗电约 $150\,\mathrm{kW}$、重约 27 吨、占地约 167 平方米；而 1954 年贝尔实验室为美国空军研制的 \textbf{TRADIC}（约 800 只晶体管）功耗不到 $100\,\mathrm{W}$，体积不到 1 立方米。到 1958 年 RCA 501、1959 年 IBM 7090，全晶体管计算机成为主流，这一阶段被称为\textbf{第二代计算机}；同期磁芯存储器（1953）、FORTRAN 语言（1957）等软硬件配套也陆续成熟。
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{core_memory.png}
+\caption{磁芯存储器阵列：每个铁氧体小磁环保存 1 bit，断电后磁化方向不丢失}
+\label{fig:core-memory}
+\end{figure}
+
 \subsection{本段小结}
 
 存储程序解决了“怎么指挥机器”，晶体管解决了“用什么造机器”，两条线合流，计算机才真正从实验室里的庞然大物走向可用的通用工具。下一段讲\textbf{集成电路与摩尔定律}：把整块电路做进一小片硅，随后引出微处理器与个人电脑。
@@ -187,6 +230,13 @@ ENIAC 留下的两个问题在这一段分别得到解决：\textbf{程序怎么
 1958 年 9 月，德州仪器的\textbf{基尔比}在锗片上做出第一块\textbf{集成电路}（IC）：电阻、电容、晶体管做在同一块半导体上，再用细金线相连；他因此获 2000 年诺贝尔物理学奖。1959 年，仙童半导体的\textbf{诺伊斯}改用硅平面工艺，把连线也一并做在片子上，这才形成可批量生产的原型。
 
 1965 年，仙童研发总监\textbf{摩尔}预言芯片上可容纳的元件数约\textbf{每年翻一番}，1975 年修订为\textbf{约每两年翻一番}（流行的“18 个月”并非他本人提出的数字）。它并非物理定律，而是整个行业据此排产、投资、攻关的自我实现预言。1968 年诺伊斯与摩尔创办英特尔；1971 年推出的 \textbf{Intel 4004} 把运算与控制核心集成到一颗芯片上，约 2300 个晶体管——\textbf{微处理器}诞生，CPU 从此成为一块可量产、能持续降价的芯片。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.65\textwidth]{intel_4004.png}
+\caption{Intel 4004（1971）：首款商用微处理器，片内约集成 2300 个晶体管}
+\label{fig:intel-4004}
+\end{figure}
 
 \subsection{同期的苏联：起步很早，后期掉队}
 
@@ -233,6 +283,13 @@ ENIAC 留下的两个问题在这一段分别得到解决：\textbf{程序怎么
 
 真正定下行业规矩的是 1981 年 8 月 12 日的 \textbf{IBM PC 5150}（Intel 8088、4.77 MHz、64 KB、MS-DOS）：IBM 公开详细规格、采用现成器件，兼容机厂商迅速跟上，PC 从一家公司的产品变成一种\textbf{开放标准}。图形界面则沿 Xerox Alto（1973）$\to$ Apple Lisa（1983）$\to$ \textbf{Macintosh}（1984）落地，再由 Windows 3.0（1990）、Windows 95（1995）普及到大众。
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.65\textwidth]{ibm_pc_5150.png}
+\caption{IBM PC 5150（1981）与 5151 单色显示器：开放标准由此确立}
+\label{fig:ibm-pc-5150}
+\end{figure}
+
 \subsection{软件：从硬件附赠品变成独立产业}
 
 更早的根基在大型机时代就已铺好：FORTRAN（1957）、COBOL（1959）、ALGOL（1960）让程序摆脱机器码；1969--1973 年贝尔实验室的 \textbf{Unix 与 C 语言}奠定了现代操作系统与系统编程的底子。
@@ -269,7 +326,16 @@ PC 把算力交到个人手里，软件与生态成为新的高地。下一段�
 
 \subsection{从阿帕网到 TCP/IP}
 
-1969 年 10 月 29 日深夜，UCLA 向斯坦福研究院发送「LOGIN」，只传出前两个字母 \textbf{LO} 系统便崩溃——这条残缺消息成了分组交换网络的第一声。1972 年电子邮件出现，雷·汤姆林森选用 \textsf{@} 作地址分隔符。
+1969 年 10 月 29 日深夜，UCLA 向斯坦福研究院发送「LOGIN」，只传出前两个字母 \textbf{LO} 系统便崩溃——这条残缺消息成了分组交换网络的第一声。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\textwidth]{arpanet_1969.png}
+\caption{ARPANET 最初的四个节点（1969）：UCLA、SRI、UCSB 与犹他大学}
+\label{fig:arpanet-1969}
+\end{figure}
+
+1972 年电子邮件出现，雷·汤姆林森选用 \textsf{@} 作地址分隔符。
 
 真正的分水岭是 1973--1974 年卡恩与瑟夫提出的 \textbf{TCP/IP}：1983 年 1 月 1 日 ARPANET 切换到这套\textbf{开放、免费}的协议，被视为现代互联网的生日，同年域名系统（DNS）启用。此后任何计算机只要遵循协议就能接入互联，这正是它与封闭专用网络最根本的不同。
 
@@ -306,6 +372,13 @@ PC 把算力交到个人手里，软件与生态成为新的高地。下一段�
 
 2007 年 1 月，苹果发布第一代\textbf{iPhone}（同年 6 月上市），多点触控与全屏浏览器把电话变成能装应用的迷你电脑；2008 年 Android 首款手机上市，同年 7 月 \textbf{App Store} 上线，首批约 500 款应用。真正改变产业形态的是“应用商店”：软件第一次绕过光盘与 PC，直接分发到每个人手里，个人开发者也能面向全球用户。
 
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{iphone_1st_gen.png}
+\caption{初代 iPhone（2007）：多点触控与全屏浏览器把电话变成随身电脑}
+\label{fig:iphone-1}
+\end{figure}
+
 带宽把终端真正激活。中国于 2009 年 1 月发放 3G 牌照、2013 年 12 月发放 TD-LTE 4G 牌照（我国主导的 TD-LTE 首次与世界发展同步）、2019 年 6 月发放 5G 商用牌照。3G 让移动上网起步，4G 直接催生短视频、移动支付、外卖与网约车的全面爆发：2011 年 1 月微信上线，2016 年抖音出现，手机成为大多数人的第一台“计算机”。
 
 \subsection{算力：从买机器到租算力}
@@ -338,5 +411,28 @@ PC 把算力交到个人手里，软件与生态成为新的高地。下一段�
 \subsection{本段小结}
 
 从机房里的 ENIAC 到口袋里的手机，再到云端的算力与对话框，计算机走完了“专用机器 --- 通用工具 --- 随身基础设施 --- 协作智能”的道路。回望从算盘、齿轮、穿孔卡片到真空管、晶体管、芯片与大模型这八段历程，贯穿始终的是两条主线：\textbf{把步骤交给机器}，以及\textbf{把算力变得更便宜、更普遍}。
+
+\section{配图来源与许可说明}
+
+本节图片取自公开历史资料，对应的 Wikimedia Commons 条目与许可类型如下；正式出版或再分发前，请按原页要求核对署名与许可条款。
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+图片 & Commons 条目 & 许可 / 说明 \\
+\midrule
+图~\ref{fig:pascaline} & \href{https://commons.wikimedia.org/wiki/File:CHM_Artifacts_Pascaline_calculator_(2632674049).jpg}{Pascaline} & 计算机历史博物馆藏品照，CC 许可 \\
+图~\ref{fig:jacquard} & \href{https://commons.wikimedia.org/wiki/File:Jacquard.loom.cards.jpg}{Jacquard.loom.cards} & 雅卡尔穿孔卡片，公开素材 \\
+图~\ref{fig:diff-engine} & \href{https://commons.wikimedia.org/wiki/File:Difference_Engine_No._2.jpg}{Difference Engine No. 2} & 伦敦科学博物馆展品照，CC 许可 \\
+图~\ref{fig:colossus} & \href{https://commons.wikimedia.org/wiki/File:Colossus.jpg}{Colossus} & 英国国家档案馆，\textbf{公有领域}（英国王室版权） \\
+图~\ref{fig:eniac} & \href{https://commons.wikimedia.org/wiki/File:Classic_shot_of_the_ENIAC_(full_resolution).jpg}{Classic shot of the ENIAC} & 美国陆军照片，\textbf{公有领域}；建议保留“U.S. Army Photo”字样 \\
+图~\ref{fig:core-memory} & \href{https://commons.wikimedia.org/wiki/Category:Core_memory}{Category:Core memory} & 磁芯存储器板特写，公开素材 \\
+图~\ref{fig:intel-4004} & \href{https://commons.wikimedia.org/wiki/Category:Intel_4004}{Category:Intel 4004} & Intel 4004 芯片照，公开素材 \\
+图~\ref{fig:ibm-pc-5150} & \href{https://commons.wikimedia.org/wiki/File:IBM_PC_5150.jpg}{IBM PC 5150} & CC BY-SA 3.0 / GFDL，需署名 \\
+图~\ref{fig:arpanet-1969} & \href{https://commons.wikimedia.org/wiki/Category:ARPANET_maps}{Category:ARPANET maps} & ARPANET 早期节点图，公开素材 \\
+图~\ref{fig:iphone-1} & \href{https://commons.wikimedia.org/wiki/File:IPhone_1st_Gen.svg}{IPhone 1st Gen} & CC BY-SA 4.0，需署名 \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
 \end{document}
