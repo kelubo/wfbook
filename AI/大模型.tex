@@ -50,7 +50,7 @@
 
 \title{\heiti\zihao{0} 模型}
 \author{WangFei}
-\date{\today}
+\date{2026年6月5日}
 
 \begin{document}
 
@@ -1512,6 +1512,47 @@ SmolVLM2 是一个轻量级视觉语言模型，专为边缘设备和资源受�
 \subsection{janus-pro}
 
 Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理解与生成。
+
+\section{本地视觉模型选型（2026年12月）}
+
+本节面向 Ollama / GGUF 本地部署，按「图片识别、中文 OCR、文档图表」的实际需求给出选型与排障要点。
+
+\subsection{先看配置：为什么原生视觉模型也常「看不清」}
+
+以 \texttt{orcarouter/Qwen3.8-27B-Uncensored:q4\_K\_M} 为例，其底座 Qwen3.8-27B 是原生视觉语言模型（官方 OmniDocBench 1.5 为 91.1、RealWorldQA 为 85.9），去审查构建保留了视觉塔并打包了 mmproj。若实测识别弱，通常先排查以下四点，而非直接换模型：
+
+\begin{enumerate}
+  \item \textbf{上下文窗口过小}：该系列 tag 未锁死 \texttt{num\_ctx}，Ollama 依据显存自动分配（显存 $<24$ GiB 时仅 4K，$<48$ GiB 时 32K）。高分辨率图片会消耗数千视觉 token，4K 下被迫降采样或截断，细节丢失最明显。用 \texttt{/set parameter num\_ctx 131072} 或 \texttt{OLLAMA\_CONTEXT\_LENGTH} 调大。
+  \item \textbf{思考模式默认开启}：推理链占满输出预算会显得「没看清」，非推理任务可切 instruct 模式并调大 \texttt{num\_predict}。
+  \item \textbf{量化损失}：q4\_K\_M（18 GB）对细字与标注有损，显存允许时升 q5\_K\_M（20 GB）或 q6\_K（23 GB）。
+  \item \textbf{提示词与输入分辨率}：明确要求「逐字转录并按阅读顺序输出」优于笼统的「描述图片」；大图先裁剪关键区域再输入，识别率提升显著。
+\end{enumerate}
+
+\subsection{主流候选对比}
+
+\begin{tabular}{|p{3.0cm}|p{3.5cm}|p{2.7cm}|p{3.6cm}|}
+\hline
+用途 & 推荐模型 & 体积 & 说明 \\
+\hline
+通用视觉 + 中文 OCR & Qwen3-VL 8B / 32B & 6.2 GB / 21 GB & 官方 Ollama 库自带 mmproj；支持 32 语言 OCR，OCRBench 89.6（8B），DocVQA 96.1（8B） \\
+\hline
+需去审查（医学/解剖图） & huihui\_ai/qwen3-vl-abliterated 8B / 32B & 6.1 GB / 21 GB & 只改文本层、不动视觉层，不再拒答图像分析；需 Ollama $\ge$ 0.12.7 \\
+\hline
+纯 OCR / 文档转 Markdown & DeepSeek-OCR 3B；DeepSeek-OCR 2（社区 Q4） & 6.7 GB（F16）；约 2.7 GB（Q4） & 专用模型，不适合通用问答；需特定提示词，官方 tag 无 Q4\_K\_M \\
+\hline
+文档图表解析最高分 & InternVL3.5 8B & 约 8 GB & OmniDocBench EN 32.2（高于 Qwen3-VL 8B 的 25.5）；无官方 Ollama 版，须手动配 mmproj \\
+\hline
+视觉 + 推理 / 工具调用 & Gemma 4 12B / 26B / 31B & 7.7～20 GB & 2026 年新家族，综合能力强；中文 OCR 与图表弱于 Qwen3-VL \\
+\hline
+\end{tabular}
+
+\subsection{踩坑提醒}
+
+\begin{itemize}
+  \item \textbf{mmproj 陷阱}：从 Hugging Face 以 \texttt{ollama run hf.co/...} 导入 GGUF 视觉模型时，常只拉主权重而漏掉视觉投影文件（mmproj），模型会静默退化为纯文本模型。解决办法是用双 \texttt{FROM} 行的 Modelfile 同时加载主权重与 mmproj，或改用 \texttt{llama-server --mmproj}；官方库标签（qwen3-vl、qwen2.5vl、gemma3、gemma4、deepseek-ocr）已内置投影器。
+  \item \textbf{Llama 4 不适合本地中文场景}：Q4\_K\_M 体积达 67 GB / 245 GB，且官方支持语言不含中文。
+  \item \textbf{实测顺序}：先调大现有模型 \texttt{num\_ctx} 复测同一张图；仍不佳再对比 \texttt{qwen3-vl:8b}（敏感图用去审查版）；批量文字与公式转录另配 DeepSeek-OCR 作专用工具。
+\end{itemize}
 
 \chapter{推理模型}
 
