@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 520" width="680" height="520">
+  <defs>
+    <marker id="arrBlue" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 z" fill="#1976d2"/>
+    </marker>
+    <marker id="arrOrange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 z" fill="#e65100"/>
+    </marker>
+    <marker id="arrGreen" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 z" fill="#2e7d32"/>
+    </marker>
+    <marker id="arrPurple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 z" fill="#6a1b9a"/>
+    </marker>
+  </defs>
+  <rect width="680" height="520" fill="#f7f9fc"/>
+  <rect width="680" height="46" fill="#1e3a5f"/>
+  <text x="20" y="30" fill="#ffffff" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="20" font-weight="bold">磁芯存储器：重合电流法与穿线结构</text>
+
+  <!-- 左：单个磁环四线 -->
+  <rect x="18" y="58" width="320" height="278" rx="10" fill="#ffffff" stroke="#d5dce6" stroke-width="1.5"/>
+  <text x="34" y="84" fill="#1e3a5f" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="15" font-weight="bold">单个磁环穿过的四根线（经典 4 线制）</text>
+
+  <!-- 导线（先画线，磁环压在上面，再画穿过孔心的线以体现穿孔） -->
+  <line x1="38" y1="196" x2="318" y2="196" stroke="#1976d2" stroke-width="3" marker-end="url(#arrBlue)"/>
+  <line x1="178" y1="100" x2="178" y2="314" stroke="#e65100" stroke-width="3" marker-end="url(#arrOrange)"/>
+  <line x1="118" y1="136" x2="248" y2="266" stroke="#2e7d32" stroke-width="2.6" stroke-dasharray="7,4" marker-end="url(#arrGreen)"/>
+  <line x1="118" y1="256" x2="248" y2="126" stroke="#6a1b9a" stroke-width="2.6" stroke-dasharray="7,4" marker-end="url(#arrPurple)"/>
+
+  <!-- 铁氧体磁环 -->
+  <circle cx="178" cy="196" r="37" fill="none" stroke="#8d6e63" stroke-width="18"/>
+  <circle cx="178" cy="196" r="46" fill="none" stroke="#5d4037" stroke-width="1.5"/>
+  <circle cx="178" cy="196" r="28" fill="none" stroke="#5d4037" stroke-width="1.5"/>
+
+  <!-- 孔中心重新描过一小段线，体现"从孔中穿过" -->
+  <line x1="150" y1="196" x2="206" y2="196" stroke="#1976d2" stroke-width="3.2"/>
+  <line x1="178" y1="168" x2="178" y2="224" stroke="#e65100" stroke-width="3.2"/>
+  <line x1="160" y1="178" x2="196" y2="214" stroke="#2e7d32" stroke-width="2.8" stroke-dasharray="6,3"/>
+  <line x1="160" y1="214" x2="196" y2="178" stroke="#6a1b9a" stroke-width="2.8" stroke-dasharray="6,3"/>
+
+  <!-- 标签 -->
+  <rect x="32" y="102" width="112" height="24" rx="4" fill="#e3f2fd"/>
+  <text x="40" y="119" fill="#0d47a1" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">X 地址线（行）</text>
+  <rect x="208" y="102" width="118" height="24" rx="4" fill="#ffe0b2"/>
+  <text x="216" y="119" fill="#bf360c" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">Y 地址线（列）</text>
+  <rect x="32" y="272" width="124" height="24" rx="4" fill="#f3e5f5"/>
+  <text x="40" y="289" fill="#4a148c" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">Z 禁止线（写 0）</text>
+  <rect x="204" y="272" width="124" height="24" rx="4" fill="#e8f5e9"/>
+  <text x="212" y="289" fill="#1b5e20" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">S 读出线（斜穿）</text>
+  <text x="34" y="324" fill="#555555" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5">铁氧体小磁环：顺时针 / 逆时针磁化 = 1 / 0</text>
+
+  <!-- 右：3x3 阵列 -->
+  <rect x="350" y="58" width="312" height="278" rx="10" fill="#ffffff" stroke="#d5dce6" stroke-width="1.5"/>
+  <text x="366" y="84" fill="#1e3a5f" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="15" font-weight="bold">重合电流选址（3×3 示意）</text>
+
+  <!-- X 行线 -->
+  <line x1="374" y1="132" x2="608" y2="132" stroke="#1976d2" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <line x1="374" y1="192" x2="608" y2="192" stroke="#1976d2" stroke-width="3" marker-end="url(#arrBlue)"/>
+  <line x1="374" y1="252" x2="608" y2="252" stroke="#1976d2" stroke-width="2" marker-end="url(#arrBlue)"/>
+  <!-- Y 列线 -->
+  <line x1="414" y1="100" x2="414" y2="280" stroke="#e65100" stroke-width="2" marker-end="url(#arrOrange)"/>
+  <line x1="494" y1="100" x2="494" y2="280" stroke="#e65100" stroke-width="3" marker-end="url(#arrOrange)"/>
+  <line x1="574" y1="100" x2="574" y2="280" stroke="#e65100" stroke-width="2" marker-end="url(#arrOrange)"/>
+  <!-- S 与 Z 整板穿线（虚线示意） -->
+  <line x1="374" y1="278" x2="606" y2="106" stroke="#2e7d32" stroke-width="1.4" stroke-dasharray="5,4"/>
+  <line x1="374" y1="106" x2="606" y2="278" stroke="#6a1b9a" stroke-width="1.4" stroke-dasharray="5,4"/>
+
+  <!-- 9 个磁环 -->
+  <g fill="none" stroke="#795548" stroke-width="5">
+    <circle cx="414" cy="132" r="10"/><circle cx="494" cy="132" r="10"/><circle cx="574" cy="132" r="10"/>
+    <circle cx="414" cy="192" r="10"/><circle cx="494" cy="192" r="10"/><circle cx="574" cy="192" r="10"/>
+    <circle cx="414" cy="252" r="10"/><circle cx="494" cy="252" r="10"/><circle cx="574" cy="252" r="10"/>
+  </g>
+  <!-- 选中交叉点高亮 -->
+  <circle cx="494" cy="192" r="18" fill="none" stroke="#f57f17" stroke-width="2.5"/>
+  <rect x="512" y="158" width="98" height="22" rx="4" fill="#ffffff" fill-opacity="0.9"/>
+  <text x="518" y="174" fill="#e65100" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12" font-weight="bold">I/2 + I/2 = I</text>
+  <text x="366" y="302" fill="#444444" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5">仅交叉点超过翻转阈值；其余磁环只受半电流 I/2，不翻转</text>
+  <text x="366" y="322" fill="#444444" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5">S 线蛇形穿全板感应脉冲，Z 线通反向半电流以禁止写 1</text>
+
+  <!-- 下方说明卡片 -->
+  <rect x="18" y="348" width="644" height="154" rx="10" fill="#ffffff" stroke="#d5dce6" stroke-width="1.5"/>
+  <text x="34" y="374" fill="#1e3a5f" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="14" font-weight="bold">四线的作用与演进</text>
+
+  <circle cx="42" cy="398" r="5" fill="#1976d2"/><text x="54" y="403" fill="#333333" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">X / Y：两根地址线各通半电流，叠加后选中唯一交叉点（逻辑“与”）</text>
+  <circle cx="42" cy="422" r="5" fill="#2e7d32"/><text x="54" y="427" fill="#333333" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">S（Sense）：读出线。磁环翻转时感应出脉冲表示原存 1，无脉冲为 0；读出破坏原值，须立即重写</text>
+  <circle cx="42" cy="446" r="5" fill="#6a1b9a"/><text x="54" y="451" fill="#333333" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="12.5">Z（Inhibit）：禁止线。写 0 时通反向半电流抵消部分 X/Y 电流，使该磁环不致翻转</text>
+
+  <line x1="34" y1="462" x2="646" y2="462" stroke="#e0e6ee" stroke-width="1"/>
+  <text x="34" y="481" fill="#1e3a5f" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5" font-weight="bold">注：</text>
+  <text x="62" y="481" fill="#444444" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5">经典 3D 磁芯（IBM 1410、阿波罗计算机）为 4 线；后期工艺将 S 与 Z 合并为一条 Sense/Inhibit 线，故为 3 线。</text>
+  <text x="62" y="497" fill="#444444" font-family="Microsoft YaHei, SimHei, sans-serif" font-size="11.5">一块 64×64 存储板有 4096 个磁环，每环穿 4 根线，共需手工穿线 16384 次。</text>
+</svg>
