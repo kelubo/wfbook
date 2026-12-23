@@ -1562,6 +1562,24 @@ Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理�
 
 A6000 上提升识别质量的实际顺序：先把主力升至 \texttt{:q5\_K\_M}（20 GB）、\texttt{:q6\_K}（23 GB）乃至 \texttt{:q8\_0}（30 GB，仍余约 14 GiB 给 KV cache），并显式设置 \texttt{/set parameter num\_ctx 65536}；对超大图先裁剪关键区域再输入，避免 Ollama 按视觉 token 上限降采样；提示词明确要求逐字转录与阅读顺序；纯文字/公式抽取可再常驻 \texttt{deepseek-ocr:3b}（6.7 GB）作为专用工具。
 
+\subsection{OrcaRouter 四款去审查模型横评（A6000 视角）}
+
+\begin{tabular}{|p{3.2cm}|p{3.0cm}|p{1.1cm}|p{5.6cm}|}
+\hline
+模型 & 底座 / 架构 & 视觉 & 显存与定位 \\
+\hline
+Qwen3.8-27B-Uncensored & Qwen3.8-27B，27B dense & 有 & 18 GB（q4\_K\_M）至 30 GB（q8\_0）；完整 mmproj、视觉塔未动，唯一同时满足看图、去审查、A6000 可跑的主力 \\
+\hline
+Qwen4-35B-A3B-abliterated & Qwen4-35B-A3B，35B MoE（3B 激活），1M 上下文 & 无 & 文件 33 GB，11.5 GB n-gram 表自动置 CPU，GPU 约 23.6 GB @32K；明确不含视觉编码器，仅作纯文本/代码助手 \\
+\hline
+Qwen3.8-Flash-Next-Uncensored & Qwen4 架构 MoE，约 177B 总 / 6B 激活 & 有 & Ollama tag 为 Apple Silicon 专用 MLX；GGUF 最小约 76 GB（q4\_K\_M 120 GB），MoE 需全权重常驻，A6000 48 GB 无法运行 \\
+\hline
+OrcaCyber-Nano-1.0 & 与 Qwen3.8-27B 同底座，262K & 有 & 16.6 GB（latest）/ 13.9 GB（mix-13g），自带 mmproj 与 MTP；面向防御性安全的后训练（逆向、漏洞分析、代码审计、截图），无视觉基准，未声明去审查 \\
+\hline
+\end{tabular}
+
+结论：以图片识别为目标时，四款中只有现用的 Qwen3.8-27B-Uncensored 适合作为 A6000 上的主力，升档至 \texttt{q6\_K} 即可；OrcaCyber-Nano-1.0 视觉底座相同但用途偏向安全分析；Qwen4-35B-A3B 无视觉；Flash-Next 需苹果统一内存或多卡大显存。版本要求分别为 Ollama 0.17.1+、0.40.21+、MLX 引擎、0.40.16+。
+
 \chapter{推理模型}
 
 \section{OpenThinker}
