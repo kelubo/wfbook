@@ -1,0 +1,56 @@
+% =================================================
+% 文件: 计算机原理小课堂.tex
+% 说明: 每次一个知识点的计算机原理连载笔记
+% =================================================
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+% 设置纸张信息。
+\input{../../Book/common/page}
+
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\title{\heiti\zihao{0} 计算机原理小课堂}
+\author{WangFei}
+\date{2026年12月24日}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\chapter{从开关到比特}
+
+\section{第 1 讲：从开关到比特——计算机为什么只认 0 和 1}
+
+一切从一只开关开始。CPU 里数以亿计的晶体管，本质上都是可控开关：导通时电路输出高电平，截止时输出低电平。电路不认识“数字”，只辨认电压落在哪个区间——比如高于 2.0\,V 算 1、低于 0.8\,V 算 0，中间是过渡区。只要干扰没大到把电压推过阈值，信息就不会错。
+
+为什么不用十进制？要在同一根线上区分 10 个电压档（0--9），每档之间余量极小，稍有噪声、温漂或长线衰减就会判错；而只需区分“高 / 低”两档，电路最简单、抗干扰最强、速度也最快。二进制不是计算机“喜欢”0 和 1，而是\textbf{物理上最可靠的选择}。
+
+从一位到一字：
+
+\begin{center}
+\begin{tabularx}{0.92\textwidth}{ccc}
+\toprule
+单位 & 是什么 & 能表示多少种状态 \\
+\midrule
+位（bit） & 一个开关、一个 0 或 1 & 2 种 \\
+字节（Byte） & 8 个位 & $2^8=256$ 种（0--255） \\
+字长 & CPU 一次能同时处理的位数（32 / 64 位） & 决定单次运算范围与寻址能力 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+一个具体的例子：大写字母 \texttt{A} 在计算机里存成一个字节 \texttt{01000001}（十进制 65），这是 ASCII 编码；一个常用汉字在 UTF-8 下通常占 3 个字节。所以文字、图片、声音到了最底层，全都是一长串 0 和 1。
+
+一句话记住：晶体管用高/低电平造出了位，位组成字节，字节再被编码成一切信息。下一讲看几个开关怎么组合出“与、或、非”逻辑门，进而搭出能做加法的电路。
+
+\end{document}
