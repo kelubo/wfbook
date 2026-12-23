@@ -194,6 +194,20 @@
     \item \textbf{工作负载管理}：智能分配资源给不同的应用
 \end{itemize}
 
+\subsection*{处理器在线重配置：能增能减，但有边界}
+
+常有人说“大型机的 CPU 不是核心部件，可以随时增减”，这种说法只对了一半。CPU 依然是大型机最核心的运算与控制资源：z/OS 的通用处理器（CP）容量以 MSU 计量，直接决定软件授权费用与机器档次。之所以显得“可以增减”，是因为大型机把处理器像内存、I/O 通道一样做成了\textbf{可池化、可在线重配置的资源}，并配有备用处理器（spare）在故障时自动顶替——强调的是不依赖单颗 CPU、坏一颗不停机，而非 CPU 不重要。
+
+按层次区分，所谓“增加和减少”有以下三种，边界各不相同：
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{逻辑 CPU 调配}：通过 PR/SM 在逻辑分区（LPAR）之间重新分配处理器，z/OS 可用 \texttt{CONFIG CPU ONLINE/OFFLINE} 上线或下线 CPU，工作负载管理器（WLM）也可自动调整；这一过程可不停机完成。前提是分区激活时预留了备用处理器，或 z10 及以后机型允许直接在线修改分区定义，且操作系统支持并发配置；系统最后一颗在线 CPU 不能下线。
+    \item \textbf{容量按需激活（Capacity on Demand）}：CUoD 用于永久激活、On/Off CoD 用于临时激活，管理员通过 HMC 获取密钥启用\textbf{已物理装机但尚未激活}的处理器，可不停机生效。但上限受机型已装硬件与 book 配置约束，并需相应商务授权，并非无限增加。
+    \item \textbf{物理硬件加装}：增加处理器 book 或进行硬件升级，部分机型支持并发升级（CIU）不停机完成，部分仍需停机并由 IBM 实施，谈不上“随时”。
+\end{itemize}
+
+另需注意：z/OS 在 \texttt{HiperDispatch=NO} 模式下仅支持前 64 个 CPU 上线；处理器故障时的 spare 自动切换属于可靠性容错机制，与人工调整容量是两回事。一句话概括：\textbf{能不停机增减的是逻辑处理器与已装未启用的容量，而不是随意插拔物理 CPU}（依据 IBM z/OS \texttt{CONFIG CPU} 文档与 PR/SM、Capacity on Demand 手册）。
+
 \chapter{大型机的应用场景}
 \label{chap:applications}
 
