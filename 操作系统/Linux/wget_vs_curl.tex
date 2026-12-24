@@ -1,0 +1,237 @@
+% wget vs cURL：Linux 命令行下载工具对比
+% 基于 book 模板
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+% 设置纸张信息（内联，保证单文件独立编译）。
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+
+% 设置字体，并解决显示难检字问题。
+\xeCJKsetup{AutoFallBack=true}
+\setCJKfamilyfont{hei}{SimHei}
+\setCJKfamilyfont{kai}{KaiTi}
+
+% 目录 chapter 级别加点。
+\usepackage{titletoc}
+\titlecontents{chapter}[0pt]{\vspace{3mm}\bf\addvspace{2pt}\filright}{\contentspush{\thecontentslabel\hspace{0.8em}}}{}{\titlerule*[8pt]{.}\contentspage}
+
+% 支持目录点击跳转
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% 设置 part 和 chapter 标题格式。
+\ctexset{
+	part/name= {第,卷},
+	part/number={\chinese{part}},
+	chapter/name={第,篇},
+	chapter/number={\arabic{chapter}}
+}
+
+% 图片相关设置。
+\usepackage{graphicx}
+\graphicspath{{Images/}}
+
+% 设置署名格式。
+\newenvironment{shuming}{\hfill\zihao{4}}
+
+% 注脚每页重新编号，避免编号过大。
+\usepackage[perpage]{footmisc}
+
+% 设置古文原文格式。
+\newenvironment{yuanwen}{\bfseries\zihao{4}}
+
+% 设置段落间距
+\setlength{\parskip}{0.8em plus 0.2em minus 0.1em}
+
+% 列表格式支持，列表项向右偏移。
+\usepackage{enumitem}
+
+% 表格相关
+\usepackage{array}
+\usepackage{booktabs}
+
+% 代码展示
+\usepackage{listings}
+\lstset{
+	basicstyle=\ttfamily\small,
+	breaklines=true,
+	frame=single,
+	tabsize=2
+}
+
+\title{\heiti\zihao{0} wget vs cURL \\ 命令行下载工具深度对比}
+\author{WangFei}
+\date{2026年7月28日}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+
+\frontmatter
+\chapter{前言}
+
+在 Linux 命令行环境中，一切皆文件，网络也无非是「远程文件系统」的延伸。正因如此，文件下载是系统管理员和开发者最频繁的操作之一。而在 GNU/Linux 生态中，提起命令行下载，两个名字永远绕不开：\textbf{wget} 与 \textbf{cURL}。
+
+两者同为命令行 HTTP 客户端，都能下载文件、提交表单，也都能写进 Shell 脚本。然而，\textbf{它们的底层设计哲学截然不同}：一个追求极致的专一与简洁，另一个力图成为网络协议的"瑞士军刀"。
+
+本文将从历史渊源、技术架构、功能边界和典型场景四个维度，对二者做一次系统性的审视。
+
+\mainmatter
+
+\chapter{wget 与 cURL 的历史渊源}
+
+\section{wget：为鲁棒下载而生}
+
+wget 诞生于 1996 年，由 Hrvoje Nikšić 开发，最初名为 \texttt{GetURL}。它的设计动机只有一个：\textbf{在不稳定的网络条件下可靠地下载文件}。
+
+这个动机深深烙印在 wget 的一切行为中——
+\begin{itemize}[leftmargin=2cm]
+	\item \textbf{断点续传}：网络中断后自动从断点恢复，无需重新开始
+	\item \textbf{递归抓取}：沿 HTML 链接深度遍历，完整镜像整个站点
+	\item \textbf{重试机制}：连接失败后按指数退避策略自动重试
+	\item \textbf{时间戳感知}：只下载比本地副本更新的文件
+\end{itemize}
+
+这些特性在九十年代拨号上网的时代具有极高价值——连接随时可能中断，千辛万苦下载到 90\% 的文件若是因掉线而前功尽弃，损失的不只是时间，还有电话费。
+
+\section{cURL：为网络传输而生}
+
+cURL 的故事则开始于 1998 年。Daniel Stenberg 开发了一款基于 \texttt{libcurl} 的命令行工具，最初只是想做 HTTP GET 请求。然而，\texttt{libcurl} 高度模块化的架构使它天然具备可扩展性——
+
+\begin{itemize}[leftmargin=2cm]
+	\item 1998 年：支持 HTTP
+	\item 1999 年：增加 FTP 上传
+	\item 2001 年：引入 HTTPS（SSL/TLS）
+	\item 2010 年后：陆续加入 SCP、SFTP、SMTP、MQTT 等
+\end{itemize}
+
+如今 cURL 支持的协议已达 \textbf{26 种}\footnote{含 DICT、FILE、FTP(S)、GOPHER(S)、HTTP(S)、IMAP(S)、LDAP(S)、MQTT、POP3(S)、RTMP(S)、RTSP、SCP、SFTP、SMB(S)、SMTP(S)、TELNET、TFTP、WS(S)}，涵盖文件传输、邮件收发、目录服务、物联网消息等。可以说，cURL 对互联网协议的支持广度，已经超过了许多专用客户端。
+
+\chapter{技术架构对比}
+
+\section{wget：一切靠自己}
+
+wget 是一个\textbf{单体程序}，不暴露公共 API，不提供动态链接库。它直接调用操作系统的 Socket API 构建 HTTP/FTP 请求，所有协议逻辑内聚在一个可执行文件中。
+
+\begin{itemize}[leftmargin=2cm]
+	\item \textbf{优点}：部署简单，二进制文件即可用；自包含性强，API 变更不影响它
+	\item \textbf{缺点}：无法被其他程序作为网络库调用；新协议支持需改动整个程序
+\end{itemize}
+
+\section{cURL：库 + 壳的分离设计}
+
+cURL 的架构是典型的\textbf{库–工具分离模式}：底层 \texttt{libcurl} 是对所有协议的统一抽象层，暴露 C 语言 API；上层 \texttt{curl} 命令行工具只是\texttt{libcurl} 的一个前端。
+
+\begin{itemize}[leftmargin=2cm]
+	\item \textbf{优点}：任何程序均可链接 \texttt{libcurl} 获得网络能力\footnote{PHP 的 cURL 扩展、Python 的 PycURL、Node.js 的 node-libcurl 均基于此。}；新增协议只需升级库，所有依赖程序一并受益
+	\item \textbf{代价}：运行依赖 \texttt{libcurl.so}，增加一个动态库依赖
+\end{itemize}
+
+这种设计带来了巨大的生态杠杆：\texttt{libcurl} 被超过 6 亿台设备内置使用，覆盖汽车、电视、路由器、打印机等嵌入式设备。
+
+\chapter{功能边界：到底谁比谁强}
+
+\section{不是所有的"优势"都成立}
+
+在比较这两个工具时，有几个广为流传的说法需要审视。
+
+\subsection{wget 比 cURL 下载更快？}
+
+\textbf{这是一个误区}。下载速度的决定因素是\textbf{网络带宽和延迟}，而非工具本身。两者的 HTTP 协议栈在处理能力上处于同一量级，实测差异完全落在网络抖动的误差范围内。
+
+wget 在「完成一次涉及断点续传的大型递归下载」场景下\emph{实际更快}，但这并非因为单次 TCP 传输快，而是因为它\textbf{不需要用户手动处理断点恢复的逻辑}，减少的是\emph{人工时间}而非\emph{网络时间}。
+
+\subsection{wget 支持更智能的默认值？}
+
+确切地说，两者默认值的区别体现了设计目标的分野：
+
+\begin{itemize}[leftmargin=2cm]
+	\item \textbf{wget 默认行为}：自动跟随重定向、自动使用 cookies、输出到文件
+	\item \textbf{cURL 默认行为}：不跟随重定向（需 \texttt{-L}）、不处理 cookies、输出到 stdout
+\end{itemize}
+
+这不是谁更"智能"的问题。cURL 选择\textbf{最小默认行为}，把控制权完全交给用户——在将 cURL 用作 HTTP API 调试工具时，不自动跟随重定向恰恰是\textbf{正确的}，因为你需要看到 301/302 的响应。
+
+\subsection{gzip 压缩是 cURL 专属优势？}
+
+wget 同样默认发送 \texttt{Accept-Encoding: gzip} 请求头，并且在收到压缩响应时自动解压。两者在 HTTP 压缩方面的能力\textbf{完全等价}。
+
+\section{真正的差异}
+
+\begin{table}[htbp]
+\centering
+\caption{wget 与 cURL 核心差异对照}
+\begin{tabular}{@{}p{3cm} p{5cm} p{5cm}@{}}
+\toprule
+\textbf{维度} & \textbf{wget} & \textbf{cURL} \\
+\midrule
+定位 & 专一下载工具 & 通用网络传输工具 \\
+\addlinespace
+协议支持 & HTTP/HTTPS、FTP/FTPS & 26 种协议（含 SMTP、LDAP、SCP、MQTT 等） \\
+\addlinespace
+递归下载 & \textbf{原生支持}（--recursive、--level、--mirror） & 需自行编写递归脚本 \\
+\addlinespace
+断点续传 & \textbf{自动}处理（--continue），内置重试+指数退避 & 需手动使用 \texttt{-C -} 并自行处理重试逻辑 \\
+\addlinespace
+输出目标 & 默认写入文件（文件名自动推断） & 默认输出到 stdout（常用 \texttt{-o} 或重定向） \\
+\addlinespace
+URL 批量   & 支持从文件读取 URL 列表（\texttt{-i}） & 支持大括号展开\footnote{如 \texttt{curl http://example.com/file[1-100].txt} -O} \\
+\addlinespace
+SSL/TLS    & 依赖 GnuTLS（默认编译），功能完整 & 支持多种 TLS 后端\footnote{OpenSSL、GnuTLS、NSS、mbedTLS、WolfSSL 等}，\texttt{--cacert} 指定证书 \\
+\addlinespace
+代理       & 支持 HTTP/HTTPS 代理 & 支持 HTTP/HTTPS、SOCKS4/5 代理 \\
+\addlinespace
+架构       & 单体程序，无 API & 库 + 工具分离，libcurl 可嵌入任何程序 \\
+\addlinespace
+首次发布   & 1996 年 & 1998 年 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\chapter{选型建议}
+
+到这里，结论其实已经很清楚了：\textbf{没有绝对的"好"与"坏"，只有场景的"适合"与"不适合"}。
+
+\section{场景—工具速查表}
+
+\begin{table}[htbp]
+\centering
+\caption{典型场景选型}
+\begin{tabular}{@{}p{6cm} c@{}}
+\toprule
+\textbf{场景} & \textbf{推荐工具} \\
+\midrule
+快速下载单个文件 & wget \\
+\addlinespace
+镜像（克隆）整个网站 & \textbf{wget}（\texttt{wget -mkp} 一键完成） \\
+\addlinespace
+从 FTP 服务器批量下载 & \textbf{wget}（原生递归 + 断点续传） \\
+\addlinespace
+在不稳定网络下下载大文件 & \textbf{wget}（自动重试 + 断点续传） \\
+\addlinespace
+调试 REST API、查看 HTTP 响应头 & \textbf{cURL}（\texttt{-v/-i} 详细输出） \\
+\addlinespace
+在程序内网络通信 & \textbf{libcurl}（C/C++/PHP/Python 全覆盖） \\
+\addlinespace
+需要 SOCKS5 代理访问 & \textbf{cURL}（原生 SOCKS 支持） \\
+\addlinespace
+测试非 HTTP 协议（FTPS、SMTP、MQTT） & \textbf{cURL}（多协议支持） \\
+\addlinespace
+Shell 脚本中获取 API 返回并用于后续逻辑 & \textbf{cURL}（stdout 输出可直接管道处理） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{结论}
+
+一个简洁的原则：
+
+\begin{quote}
+\textbf{下载文件用 wget，网络交互用 cURL。}
+\end{quote}
+
+如果任务是「把网上的东西拿到本地」——一个文件、一个目录树、一个静态站点——wget 提供了经二十余年打磨的最短路径。如果任务是「和网络上的服务对话」——一个 RESTful API、一个表单提交、一个需要指定多种请求头的 HTTP 调用——cURL 提供了最完备的控制面。
+
+\backmatter
+
+\end{document}
