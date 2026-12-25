@@ -244,19 +244,29 @@ $1\leq x\leq 65535$），因此该方式生成的单元
 需要对外开放时直接用参数重装，不必手改单元：
 \end{sloppypar}
 
+\begin{sloppypar}
+注意 \texttt{service stop} 只停进程、不卸载单元；带不同参数再次
+\texttt{service install} 会报 \texttt{Error: A service with different settings is already
+installed. Stop and uninstall it before changing its settings; model data is preserved.}，
+即参数变更必须走官方 \texttt{service uninstall} 再重装（\texttt{XINFERENCE\_HOME} 下的模型数据与日志会保留）：
+\end{sloppypar}
+
 \begin{lstlisting}
 xinference service stop
+xinference service uninstall
 xinference service install --start --host 0.0.0.0 --port 9997
 systemctl --user cat xinference.service
 systemctl --user status xinference --no-pager
 ss -lntp | grep 9997
+curl http://127.0.0.1:9997/v1/models
 \end{lstlisting}
 
 \begin{sloppypar}
-若重装时旧单元未被覆盖，先执行 \texttt{systemctl --user stop xinference \&\& rm -f
-/root/.config/systemd/user/xinference.service \&\& systemctl --user daemon-reload} 再重装；
-或把单元中 \texttt{--host 127.0.0.1} 改为 \texttt{--host 0.0.0.0}（或指定内网 IP，更安全），
-然后 \texttt{systemctl --user daemon-reload} 与 \texttt{systemctl --user restart xinference}。
+生成的单元 \texttt{/root/.config/systemd/user/xinference.service} 中
+\texttt{ExecStart} 会带上 \texttt{"--host" "0.0.0.0" "--port" "9997"} 参数，
+\texttt{ss -lntp} 应看到 \texttt{0.0.0.0:9997}。若不想用官方 CLI，也可手工把单元里的
+\texttt{--host 127.0.0.1} 改为 \texttt{--host 0.0.0.0}（或指定内网 IP，更安全），
+再执行 \texttt{systemctl --user daemon-reload} 与 \texttt{systemctl --user restart xinference}。
 监听地址变更后，在另一台机器用 \texttt{curl http://服务器IP:9997/v1/models} 验证；
 5.1.0 的首次管理员初始化仍须完成（见下节），且 \texttt{0.0.0.0} 会暴露到所有网卡，
 生产环境应配合防火墙、反向代理与鉴权，不要直接暴露公网。
@@ -1435,10 +1445,11 @@ pip install torch==2.0.1+cu118
 xinference-local -H 0.0.0.0
 \end{lstlisting}
 
-解决方案二：用官方服务 CLI 重装时显式指定监听地址（见第~\ref{sec:install_miniconda3}）：
+解决方案二：用官方服务 CLI 卸载旧单元后重装并显式指定监听地址（见第~\ref{sec:install_miniconda3}）：
 
 \begin{lstlisting}
 xinference service stop
+xinference service uninstall
 xinference service install --start --host 0.0.0.0 --port 9997
 ss -lntp | grep 9997
 \end{lstlisting}
