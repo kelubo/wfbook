@@ -177,6 +177,35 @@ pip install -U pip setuptools wheel
 pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 \end{lstlisting}
 
+\subsection{首次建环境报 CondaToSNonInteractiveError 的处理}
+
+Anaconda 对 \texttt{repo.anaconda.com} 官方频道强制要求接受服务条款（ToS），非交互执行 \texttt{conda create -y} 时会报：
+
+\begin{lstlisting}
+CondaToSNonInteractiveError: Terms of Service have not been accepted for the following channels.
+- https://repo.anaconda.com/pkgs/main
+- https://repo.anaconda.com/pkgs/r
+\end{lstlisting}
+
+方案 A（按提示接受，状态按用户保存，需与建环境同一用户执行）：
+
+\begin{lstlisting}
+conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main
+conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
+conda create -n xinference python=3.11 -y
+\end{lstlisting}
+
+方案 B（推荐：改用社区频道 \texttt{conda-forge}，无需接受 Anaconda 商业条款，且包更新更快）：
+
+\begin{lstlisting}
+conda create -n xinference python=3.11 -y -c conda-forge --override-channels
+# 或永久切换：
+conda config --add channels conda-forge
+conda config --set channel_priority strict
+\end{lstlisting}
+
+旧版 conda 若无 \texttt{conda tos} 子命令，先 \texttt{conda update -n base -c conda-forge conda}，或直接用方案 B。
+
 \subsection{安装 Xinference 本体}
 
 \begin{lstlisting}
@@ -206,7 +235,7 @@ nohup env XINFERENCE_MODEL_SRC=modelscope \
 
 新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、\texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。
 
-若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径 \texttt{/home/<用户>/miniconda3/envs/xinference/bin/xinference-local}，并把该 \texttt{bin} 目录加入 \texttt{Environment="PATH=..."}，否则会调用到系统 Python。
+若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径（普通用户如 \texttt{/home/<用户>/miniconda3/envs/xinference/bin/xinference-local}，root 安装则为 \texttt{/root/miniconda3/envs/xinference/bin/xinference-local}），并把该 \texttt{bin} 目录加入 \texttt{Environment="PATH=..."}，否则会调用到系统 Python。生产环境建议以普通用户运行 Xinference 服务，避免模型代码以 root 权限执行。
 
 \subsection{验收与启动首个模型}
 
