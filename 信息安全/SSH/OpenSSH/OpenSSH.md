@@ -864,6 +864,30 @@ ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa root@公�
 sed -i 's/^PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && sshd -t && systemctl reload sshd
 ```
 
+### 故障排查：Ubuntu `ssh.service` 启动失败（exit-code / Start request repeated too quickly）
+
+`systemctl status ssh.service` 中 `Failed with result 'exit-code'`、`A start job for unit ssh.service has failed`、`Start request repeated too quickly`、`restart counter is at 5` 都是 systemd 的笼统结果，**不包含 sshd 退出的真正原因**。先取真实错误行：
+
+```bash
+sudo systemctl reset-failed ssh.service
+sudo /usr/sbin/sshd -t -e            # 校验配置并把错误打到 stderr，最常一次定位
+sudo journalctl -u ssh.service -n 40 --no-pager
+```
+
+按报错对症处理：
+
+| `sshd -t` / journalctl 的关键报错 | 原因 | 修复 |
+|---|---|---|
+| `/etc/ssh/sshd_config line XX: Bad configuration option ...` / `... is not allowed` | 配置语法错误或选项不被当前 OpenSSH 支持，常见于搬用旧配置，或 `/etc/ssh/sshd_config.d/*.conf` 覆盖 | 注释/修正报错行（主配置与 `sshd_config.d/` 都要查）→ `sshd -t` 通过 → `sudo systemctl restart ssh` |
+| `Missing privilege separation directory: /run/sshd` | `/run/sshd` 缺失（重启后 tmpfs 清空，或 unit 的 `RuntimeDirectory=sshd` 被覆盖） | `sudo install -d -m 0755 /run/sshd` → `sudo systemctl restart ssh` |
+| `Bind to port 22 on 0.0.0.0 failed: Address already in use` | 22 端口被占用；Ubuntu 上常见是 `ssh.socket` 已监听 22，与 `ssh.service` 冲突 | `sudo ss -tlnp \| grep ':22\b'`、`sudo systemctl status ssh.socket`；二选一：禁用 socket 激活（`sudo systemctl disable --now ssh.socket` 后启 `ssh.service`）或只保留 socket 激活 |
+| `Could not load host key` / `no hostkeys available` | 主机密钥丢失或权限错 | `sudo ssh-keygen -A`；`sudo chmod 600 /etc/ssh/ssh_host_*_key`、`sudo chmod 644 /etc/ssh/ssh_host_*_key.pub` |
+| `Bad owner or permissions on /etc/ssh/sshd_config` | 属主/权限不符（要求 root:root，且不可被组/其他人写） | `sudo chown root:root /etc/ssh/sshd_config && sudo chmod 644 /etc/ssh/sshd_config`，`sshd_config.d/` 同样检查 |
+| `PAM unable to dlopen(...)` | PAM 模块缺失或升级后残留旧引用 | 见上一节 PAM 处理，或 `sudo apt install --reinstall openssh-server` |
+| 以上均正常仍退出 | 软件包/依赖损坏、AppArmor 拦截 | `sudo journalctl -u ssh.service -b -o cat` 看完整行，`sudo aa-status \| grep sshd`，`sudo apt install --reinstall openssh-server` |
+
+两点提醒：`systemctl reset-failed ssh` **只清失败计数、不修根因**，配置没改对之前反复 `restart` 仍会失败；改动前先 `sudo cp -a /etc/ssh/sshd_config /etc/ssh/sshd_config.bak`，并保留一个已登录会话（物理控制台/带外）验证新连接成功后再退出。
+
 ## 使用公钥认证
 
 公钥认证比密码登录安全多了，因为它不受暴力密码攻击的影响。可以给你的私钥加上密码来增加一些强化保护规则。
