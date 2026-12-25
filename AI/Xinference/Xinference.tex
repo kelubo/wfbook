@@ -6,8 +6,17 @@
 
 \documentclass[12pt,UTF8]{ctexbook}
 
-% 设置纸张信息。
-\input{../../../Book/common/page}
+% 设置纸张信息（内联，保证独立可编译）。
+\usepackage[a4paper,twoside]{geometry}
+\geometry{
+	left=25mm,
+	right=20mm,
+	top=25mm,
+	bottom=25.4mm,
+	headsep=1cm,
+	footskip=1cm,
+	bindingoffset=10mm
+}
 
 % 设置字体，并解决显示难检字问题。
 \xeCJKsetup{AutoFallBack=true}
@@ -61,7 +70,7 @@
 
 \title{\heiti\zihao{0} Xinference}
 \author{WangFei}
-\date{\today}
+\date{2026年7月25日}
 
 \begin{document}
 
@@ -142,12 +151,86 @@ Xinference 的架构由两部分组成：
 \section{安装方式}
 \label{sec:installation_methods}
 
-Xinference 在 Linux、Windows、MacOS 上都可以通过 \texttt{pip} 来安装。安装方式根据所需的推理引擎有所不同。
+Xinference 在 Linux、Windows、MacOS 上都可以通过 \texttt{pip} 来安装。按官方文档（Xinference 5.x），\textbf{要求 Python 3.11 或更高版本}，提供一键安装（基于 uv，自动准备 Python 3.12 与隔离工具环境）、\texttt{pip} 与 Docker Compose 三种方式。
 
-\section{安装所有依赖}
+自较新版本起，\textbf{模型虚拟环境默认开启}：启动模型时 Xinference 会为该模型与引擎自动准备虚拟环境并安装所声明的依赖（Transformers / vLLM / SGLang / xllamacpp / MLX 等），因此通常只需 \texttt{pip install xinference}，无需预先安装 \texttt{xinference[all]} 或各引擎 extra。仅当以 \texttt{XINFERENCE\_ENABLE\_VIRTUAL\_ENV=0} 关闭模型虚拟环境、或 Worker 无法联网时，才需要按后文手动安装后端。
+
+\section{miniconda3 环境下从零安装}
+\label{sec:install_miniconda3}
+
+以 Ubuntu + miniconda3 + RTX 4090 D 48\,GB 改装卡为例。先确保 NVIDIA 驱动正常（\texttt{nvidia-smi} 能出表）；驱动故障见 \texttt{AI/NVIDIA驱动无法通信排障.tex}。建议以普通用户安装 conda，不要用 root。
+
+\subsection{安装 miniconda3 并建立独立环境}
+
+\begin{lstlisting}
+# 已装 miniconda3 可跳过前四行
+wget https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O ~/miniconda.sh
+bash ~/miniconda.sh -b -p $HOME/miniconda3
+source ~/miniconda3/bin/activate
+conda init bash && source ~/.bashrc      # 或重开终端
+
+conda create -n xinference python=3.11 -y
+conda activate xinference
+which python && python --version         # 必须指向 ~/miniconda3/envs/xinference/bin/python
+pip install -U pip setuptools wheel
+# 国内网络可配置镜像：
+pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+\end{lstlisting}
+
+\subsection{安装 Xinference 本体}
+
+\begin{lstlisting}
+pip install xinference
+\end{lstlisting}
+
+不建议安装 \texttt{xinference[all]}：依赖冲突多，还会触发 \texttt{verovio} 编译（需要 \texttt{swig}）。仅当关闭模型虚拟环境时才手动装后端：
+
+\begin{lstlisting}
+export XINFERENCE_ENABLE_VIRTUAL_ENV=0
+pip install "xinference[vllm]"           # GPU 高并发推荐
+# 或 pip install "xinference[transformers]"
+\end{lstlisting}
+
+手动装 vLLM 前，应先按 \texttt{AI/RTX4090D\_Ubuntu\_CUDA\_PyTorch安装指南.tex} 安装与系统驱动匹配的 CUDA 版 PyTorch（如 \texttt{cu130} / \texttt{cu132}）；自动模型虚拟环境模式下由 Xinference 自行安装。
+
+\subsection{启动服务与开机自启}
+
+\begin{lstlisting}
+# 国内模型源用 ModelScope，避免 Hugging Face 下载受阻
+XINFERENCE_MODEL_SRC=modelscope xinference-local -H 0.0.0.0 --port 9997
+
+# 后台运行
+nohup env XINFERENCE_MODEL_SRC=modelscope \
+    xinference-local -H 0.0.0.0 --port 9997 > ~/xinference.log 2>&1 &
+\end{lstlisting}
+
+新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、\texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。
+
+若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径 \texttt{/home/<用户>/miniconda3/envs/xinference/bin/xinference-local}，并把该 \texttt{bin} 目录加入 \texttt{Environment="PATH=..."}，否则会调用到系统 Python。
+
+\subsection{验收与启动首个模型}
+
+\begin{lstlisting}
+xinference --version
+curl http://127.0.0.1:9997/v1/models
+xinference launch --model-name qwen2.5:7b-instruct --model-type LLM --model-engine vllm
+\end{lstlisting}
+
+浏览器访问 \texttt{http://<服务器IP>:9997} 打开 Web UI。首次启动模型会下载权重并安装引擎依赖，耗时较长，Worker 需可访问 PyPI 与模型源。48\,GB 改装卡按 46068\,MiB 显存规划，权重建议放独立 TLC 盘（系统盘 Ti600 为 QLC）。
+
+\subsection{conda 环境常见坑}
+
+\begin{itemize}
+    \item \texttt{python} / \texttt{pip} / \texttt{xinference-local} 指到系统路径：先 \texttt{conda activate xinference}，用 \texttt{which} 逐一确认均落在 \texttt{~/miniconda3/envs/xinference/bin/}。
+    \item 官方现要求 Python $\geq 3.11$，旧教程中的 3.8 / 3.10 已过时。
+    \item \texttt{llama-cpp-python} 自 v1.6.0 起已移除，llama.cpp 后端统一为 \texttt{xllamacpp}，不要照旧教程安装。
+    \item 模型下载慢：设置 \texttt{XINFERENCE\_MODEL\_SRC=modelscope} 或 \texttt{HF\_ENDPOINT=https://hf-mirror.com}。
+\end{itemize}
+
+\section{安装所有依赖（旧版手动方式，通常不需要）}
 \label{sec:install_all}
 
-如果希望能够推理所有支持的模型，可以用以下命令安装所有需要的依赖：
+\textbf{说明}：模型虚拟环境默认开启时无需本节操作。仅在关闭模型虚拟环境（\texttt{XINFERENCE\_ENABLE\_VIRTUAL\_ENV=0}）且希望一次装齐全部后端时，才用以下命令：
 
 \begin{lstlisting}
 pip install "xinference[all]"
@@ -159,7 +242,7 @@ pip install "xinference[all]"
 pip install 'xinference[sglang]'
 \end{lstlisting}
 
-\section{按引擎安装}
+\section{按引擎安装（仅关闭模型虚拟环境时需要）}
 \label{sec:install_by_engine}
 
 \subsection{Transformers 引擎}
@@ -184,7 +267,7 @@ pip install flashinfer -i https://flashinfer.ai/whl/cu124/torch2.4
 
 \subsection{Llama.cpp 引擎}
 
-Xinference 通过 xllamacpp 或 llama-cpp-python 支持 gguf 格式的模型：
+Xinference 自 v1.6.0 起通过 \texttt{xllamacpp} 支持 gguf 格式的模型（\texttt{llama-cpp-python} 已移除）：
 
 \begin{lstlisting}
 pip install xinference
@@ -284,8 +367,8 @@ pip install "xinference[transformers]"
 # 仅 vLLM 引擎（高性能 GPU）
 pip install "xinference[vllm]"
 
-# 仅 llama.cpp 引擎（GGUF 量化）
-pip install "xinference[llama-cpp]"
+# 仅 llama.cpp 引擎（GGUF 量化）：xinference[llama-cpp] 已移除，改装 xllamacpp
+pip install -U xllamacpp
 \end{lstlisting}
 
 这样可以彻底绕过 verovio 的编译问题。
@@ -308,7 +391,7 @@ pip install Cython
 
 \subsection{错误4：Python 版本不匹配}
 
-官方要求 Python ≥ 3.8，但实测 Python 3.10 或 3.11 最为稳定。建议避免使用 3.12 或 3.9 等易出问题的版本。
+官方文档当前要求 Python $\geq 3.11$（一键安装器默认准备 3.12），推荐 3.11 或 3.12；Python 3.10 及以下已不受支持，旧笔记中"Python $\geq 3.8$、3.10/3.11 最稳定"的说法已过时。
 
 \subsection{错误5：PyTorch CUDA 版本不匹配}
 
@@ -330,7 +413,7 @@ pip install Cython
         \hline
         vLLM & \texttt{pip install "xinference[vllm]"} & 高性能 GPU 推理（批量） \\
         \hline
-        llama.cpp & \texttt{pip install "xinference[llama-cpp]"} & GGUF 量化模型（CPU/GPU） \\
+        llama.cpp & 模型虚拟环境自动装 \texttt{xllamacpp} & GGUF 量化模型（CPU/GPU） \\
         \hline
         SGLang（独立） & \texttt{pip install 'xinference[sglang]'} & 特定优化后端 \\
         \hline
@@ -342,7 +425,7 @@ pip install Cython
 \section{安装总结建议}
 \label{sec:installation_summary}
 
-首选策略：根据实际使用场景，安装特定后端（如 [transformers] 或 [vllm]），而非 [all]。
+首选策略：直接 \texttt{pip install xinference}（conda 独立环境 + Python 3.11/3.12），让模型虚拟环境按需安装引擎依赖；只有关闭模型虚拟环境时，才按场景安装特定后端（如 \texttt{[transformers]} 或 \texttt{[vllm]}），而非 \texttt{[all]}。
 
 若必须使用 [all]：请先安装 swig、build-essential 和 python3-dev，并在安装完成后再次运行同一条命令修复依赖。
 
@@ -1031,8 +1114,8 @@ xinference-local --log-level debug
 
 \begin{lstlisting}
 <XINFERENCE_HOME>/logs
-    └── local_1699503558105
-        └── xinference.log
+    +-- local_1699503558105
+        +-- xinference.log
 \end{lstlisting}
 
 \section{环境变量}
