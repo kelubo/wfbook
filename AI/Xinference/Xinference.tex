@@ -291,6 +291,24 @@ python -m pip --version
 也可用绝对路径直接绕过 PATH 问题，例如 \texttt{/opt/miniconda3/envs/xinference/bin/xinference --version}。避免用 \texttt{conda run -n xinference ...} 与激活态混用。
 \end{sloppypar}
 
+\subsection{\texttt{pip show} 显示 \texttt{Version: 0.0.0} 的空壳包}
+
+若 \texttt{python -m pip show xinference} 显示 \texttt{Version: 0.0.0}、\texttt{Requires:} 为空，且环境 \texttt{bin/} 下没有 \texttt{xinference-local} / \texttt{xinference}，说明安装中断或 pip 源拉到了占位包，须卸载后换干净源重装：
+
+\begin{lstlisting}
+python -m pip show -f xinference | head -40
+python -m pip config list
+df -h /opt                        # 排除磁盘满导致安装中断
+python -m pip uninstall -y xinference
+python -m pip index versions xinference | head -5
+python -m pip install --no-cache-dir -U -i https://pypi.org/simple xinference
+# 或国内镜像：
+python -m pip install --no-cache-dir -U -i https://pypi.tuna.tsinghua.edu.cn/simple xinference
+which xinference xinference-local && xinference --version
+\end{lstlisting}
+
+若 \texttt{pip index versions} 列出的最高版本就是 \texttt{0.0.0}，说明当前 pip 源被污染或指向内部占位包，必须换源。\texttt{uninstall} 后若 \texttt{site-packages} 下仍有 \texttt{xinference*} 残留目录，手动删除后再装；正常应输出真实版本号，且 \texttt{bin/} 至少出现 \texttt{xinference-local}。
+
 \section{安装所有依赖（旧版手动方式，通常不需要）}
 \label{sec:install_all}
 
