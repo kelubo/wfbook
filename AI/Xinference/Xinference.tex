@@ -587,7 +587,7 @@ helm install xinference xinference/xinference -n xinference --version <version>
 \section{启动本地服务}
 \label{sec:start_local_server}
 
-使用以下命令拉起本地的 Xinference 服务：
+使用以下命令拉起本地的 Xinference 服务（在已激活的 conda 环境中执行；新版另提供 \texttt{xinference service install --start} 服务 CLI，见第~\ref{sec:install_miniconda3}）：
 
 \begin{lstlisting}
 xinference-local --host 0.0.0.0 --port 9997
