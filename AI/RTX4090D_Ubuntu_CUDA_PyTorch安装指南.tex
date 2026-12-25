@@ -1,0 +1,183 @@
+% RTX 4090D 48GB Ubuntu 下 CUDA / PyTorch / 推理框架安装指南
+% 创建日期：2026年12月25日
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{tabularx,multirow,booktabs,enumitem,amsmath,xcolor}
+\usepackage{graphicx}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\xeCJKsetup{AutoFallBack=true}
+
+\title{RTX 4090D 48\,GB Ubuntu 下 CUDA / PyTorch / 推理框架安装指南}
+\author{}
+\date{2026年12月25日}
+
+\begin{document}
+\maketitle
+
+\chapter{适用实机与版本选择}
+
+本指南针对 2026 年 12 月 25 日核对的 Ubuntu 主机 \texttt{ubun}：Core Ultra 9 285K、华硕 ProArt Z890-CREATOR WIFI、RTX 4090 D 48\,GB 改装卡（设备 ID \texttt{10de:2685}，可用显存 46068\,MiB，算力 8.9，功耗墙 425\,W）、单条 32\,GB DDR5 4800 CL40、致态 Ti600 2\,TB。当前 \texttt{python3} 可用但未安装 \texttt{torch}，NVIDIA 驱动已正常工作。
+
+\section{先查驱动版本}
+
+PyTorch 的 pip wheel \textbf{自带 CUDA 运行时库}，不需要预先安装完整 CUDA Toolkit；唯一硬性前提是系统 NVIDIA 驱动足够新：
+
+\begin{verbatim}
+nvidia-smi                     # 表头 Driver Version / CUDA Version
+cat /proc/driver/nvidia/version
+\end{verbatim}
+
+按驱动版本选择 PyTorch 的 CUDA 版本（Linux x86\_64 最低驱动要求取自 CUDA 13.2 发行说明与 CUDA 兼容性指南）：
+
+\begin{center}
+\begin{tabularx}{\textwidth}{XXX}
+\toprule
+\textbf{系统驱动版本} & \textbf{对应 CUDA 分支} & \textbf{PyTorch pip 索引} \\
+\midrule
+$\ge 595.45.04$ & CUDA 13.2（R595） & \texttt{cu132}（最新稳定，推荐） \\
+$\ge 580.65.06$ & CUDA 13.0（R580） & \texttt{cu130}（13.x 次版本兼容可跑 13.2，新特性需 R595） \\
+$\ge 570.26$ & CUDA 12.8（R570） & \texttt{cu128}（稳定保守选择） \\
+$< 570.26$ & --- & 先升级驱动，否则 \texttt{torch.cuda.is\_available()} 为 False \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{注意}：\texttt{nvidia-smi} 表头的 \texttt{CUDA Version} 表示驱动最高支持的 CUDA 版本，而不是已安装的 Toolkit 版本，不可误认为"已经装好 CUDA"。
+
+\section{驱动过低时先升级（可跳过）}
+
+\begin{verbatim}
+ubuntu-drivers devices
+sudo ubuntu-drivers install               # 自动选签名驱动，兼容 Secure Boot
+# 或指定大版本：sudo apt install nvidia-driver-580-server
+sudo reboot
+\end{verbatim}
+
+\chapter{Python 环境与 PyTorch 安装}
+
+\section{建立虚拟环境}
+
+Ubuntu 24.04 起系统 Python 受 PEP 668 保护，直接 \texttt{pip install} 会报 \texttt{externally-managed-environment}，必须使用虚拟环境：
+
+\begin{verbatim}
+sudo apt update
+sudo apt install -y python3-venv python3-pip build-essential
+python3 --version                         # 需 3.10–3.14（PyTorch 当前要求）
+python3 -m venv ~/venv/ai
+source ~/venv/ai/bin/activate
+pip install --upgrade pip
+\end{verbatim}
+
+\section{安装 PyTorch（CUDA 版）}
+
+在已激活的虚拟环境中，按第一章查到的驱动版本三选一：
+
+\begin{verbatim}
+# 驱动 >= 595.45.04（推荐）
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu132
+
+# 驱动 >= 580.65.06
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+
+# 驱动 >= 570.26
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+\end{verbatim}
+
+PyTorch 官网当前给出的 Linux / Pip / Python 默认命令即 \texttt{pip3 install torch --index-url}
+\url{https://download.pytorch.org/whl/cu132}；\texttt{torchvision} 按需添加。
+
+\section{验收（含 SM 数核对）}
+
+\begin{verbatim}
+python3 - <<'PY'
+import torch
+p = torch.cuda.get_device_properties(0)
+print(torch.__version__, torch.version.cuda, torch.cuda.is_available())
+print(p.name, p.multi_processor_count, p.total_memory // 1024**2)
+PY
+\end{verbatim}
+
+预期输出：CUDA 版本为 13.x（或 12.8）、\texttt{is\_available()=True}、设备名 \texttt{NVIDIA GeForce RTX 4090 D}、\textbf{SM 数 114}（即 14592 个 CUDA 核，标准 4090 为 128）、显存约 \texttt{46068 MiB}。
+
+\section{何时才需要另装 CUDA Toolkit}
+
+只运行 PyTorch / vLLM 官方预编译包时\textbf{不需要}。只有在源码编译自定义 CUDA 扩展（如 flash-attn、vLLM 从源码构建、自行编写 CUDA 核）时才需要 \texttt{nvcc}：
+
+\begin{enumerate}[label=\arabic*.]
+\item 到 NVIDIA 官网 \url{https://developer.nvidia.com/cuda-downloads} 选择 Linux $\to$ x86\_64 $\to$ Ubuntu $\to$ \texttt{runfile (local)}；
+\item 安装时\textbf{只勾选 CUDA Toolkit，取消勾选 Driver}，保留现有驱动；
+\item 装完设置 \texttt{export PATH=/usr/local/cuda/bin:\$PATH}（即把 CUDA 的 \texttt{bin} 目录加入 \texttt{PATH}），用 \texttt{nvcc --version} 验证。
+\end{enumerate}
+
+不建议直接用 \texttt{apt install nvidia-cuda-toolkit}，Ubuntu 软件源中的版本通常明显滞后。
+
+\chapter{推理框架与模型选型}
+
+\section{vLLM（推荐：多人共享、OpenAI 兼容 API）}
+
+\textbf{务必使用独立虚拟环境}：vLLM 与特定 PyTorch / CUDA 版本强绑定，避免与 \texttt{~/venv/ai} 混装。
+
+\begin{verbatim}
+python3 -m venv ~/venv/vllm
+source ~/venv/vllm/bin/activate
+pip install --upgrade pip
+pip install vllm
+\end{verbatim}
+
+启动 Qwen 服务（按 46068\,MiB 可用显存留余量）：
+
+\begin{verbatim}
+vllm serve Qwen/Qwen2.5-32B-Instruct --dtype bfloat16 \
+    --max-model-len 8192 --gpu-memory-utilization 0.90
+# 72B 量化版（AWQ 约 40 GB，需压缩上下文）
+vllm serve Qwen/Qwen2.5-72B-Instruct-AWQ \
+    --max-model-len 4096 --gpu-memory-utilization 0.92
+\end{verbatim}
+
+\section{Ollama（最省事，单用户快速体验）}
+
+不依赖 PyTorch，一条命令安装并自带模型库：
+
+\begin{verbatim}
+curl -fsSL https://ollama.com/install.sh | sh
+ollama run qwen2.5:32b
+\end{verbatim}
+
+\section{llama.cpp（量化与 CPU/GPU 混合推理）}
+
+\begin{verbatim}
+sudo apt install -y cmake build-essential
+git clone https://github.com/ggml-org/llama.cpp
+cd llama.cpp && cmake -B build -DGGML_CUDA=ON && cmake --build build -j$(nproc)
+\end{verbatim}
+
+\section{48\,GB 显存下的模型选型参考}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{XXXX}
+\toprule
+\textbf{模型规模} & \textbf{BF16 权重} & \textbf{Q4/AWQ 量化} & \textbf{本机可行性} \\
+\midrule
+7B / 14B & 14 / 28\,GB & 5 / 9\,GB & 从容，长上下文、高并发 \\
+32B & 64\,GB（放不下） & 约 20\,GB & 甜点，BF16 不可、Q4/AWQ 很宽裕 \\
+72B & 144\,GB（放不下） & 约 40--45\,GB & 贴顶，需短上下文、低并发，KV cache 紧张 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+算力 8.9（Ada）支持 FP8 与 BF16，若模型提供 FP8 权重可优先使用。48\,GB 改装卡无 MIG，多人共享时显存是唯一硬约束，具体调度见书库 \texttt{AI/GPU工作站多人共享设置.md}。
+
+\chapter{常见坑与资料来源}
+
+\begin{enumerate}[label=\arabic*.]
+\item \texttt{torch.cuda.is\_available()} 为 False：先查 \texttt{torch.version.cuda} 是否为 \texttt{None}（误装 CPU 版 wheel），否则即驱动低于对应 CUDA 最低版本。
+\item \texttt{externally-managed-environment}：未使用虚拟环境，按第二章建 venv。
+\item 显存按 46068\,MiB 规划，不要按理论 49152\,MiB 计算；vLLM 的 \texttt{--gpu-memory-utilization} 建议保持在 0.90 以下。
+\item 系统盘 Ti600 为 QLC，模型权重与缓存建议放独立 TLC 盘，避免频繁写盘拖慢与损耗。
+\end{enumerate}
+
+\textbf{资料来源}：PyTorch 官方安装页 \url{https://pytorch.org/get-started/locally/}；NVIDIA CUDA 13.2 Release Notes（驱动对应表）；CUDA Minor Version Compatibility 文档；本机动手核对输出（\texttt{dmidecode} / \texttt{lspci} / \texttt{nvidia-smi}），2026 年 12 月 25 日。
+
+\end{document}
