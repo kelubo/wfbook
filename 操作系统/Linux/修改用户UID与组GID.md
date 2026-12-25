@@ -1,4 +1,4 @@
-Linux中修改用户UID和组GID的方法
+# Linux中修改用户UID和组GID的方法
 时间 2016-04-20 21:30:14 虫虫开源
 原文
   http://www.sijitao.net/2401.html
