@@ -171,6 +171,25 @@ curl -L --fail --max-time 600 -o /dev/null \
 
 若该 curl 约 60 秒就断，则是 Nexus 侧 HTTP Read timeout 未生效或 Auto blocking 再次触发，需回界面检查并 `Invalidate cache`。
 
+### 6. 真正根因：Nexus JVM 堆打满（2026-12-25 实测）
+
+`repository` 为非 Docker 部署，日志在 `/opt/sonatype-work/nexus3/log/nexus.log`（`/etc/systemd/system/nexus.service` 通过 `/etc/init.d/nexus start` 启动；`TimeoutSec=600` 仅为 systemd 启停超时）。日志显示 15:43:22 配置已为 `autoBlock=false, blocked=false, remoteUrl=https://pypi.tuna.tsinghua.edu.cn/`，但 15:46:58 起堆占用从 88% 持续飙升至 **97%（2.6 GB / 2.6 GB）**，反复报 `CRITICAL heap usage`，`G1 Old Gen` 1.4 GB、`Eden` 1.2 GB 无法回收。
+
+Nexus 代理大 wheel 时会在 JVM 堆中缓冲，默认仅 2.6 GB 堆，连续回源 `torch`（521.8 MiB）与 `nvidia-*` 大包即撑爆堆，导致 Nexus 停止向客户端吐数据，表现为 curl 长时间 0 字节、pip 报 `ReadTimeoutError`。
+
+处理：
+
+1. 查看物理内存与堆参数并调大 `-Xmx` 至 4G（内存充足时 `-Xms2G -Xmx4G`）：
+   ```bash
+   free -h
+   grep -nE 'Xms|Xmx|MaxDirectMemorySize' /etc/init.d/nexus
+   find /opt /usr -name 'nexus.vmoptions' 2>/dev/null
+   cat /opt/sonatype-work/nexus3/etc/nexus.properties | grep -iE 'jvm|heap|memory'
+   ```
+2. `systemctl restart nexus` 释放堆，恢复后点一次 **Invalidate cache**；
+3. 预热改串行 `xargs -P 1`，同时 `tail -f /opt/sonatype-work/nexus3/log/nexus.log` 观察堆占用，不再出现 `CRITICAL heap usage` 即稳定；
+4. 若物理内存无法加大堆，则大包改手工下载后用 **Upload component** 传至 `pypi-hosted`，配合 `pypi-group` 合并 proxy + hosted 使用。
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
