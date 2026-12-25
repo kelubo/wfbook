@@ -179,13 +179,14 @@ Nexus 代理大 wheel 时会在 JVM 堆中缓冲，默认仅 2.6 GB 堆，连续
 
 处理：
 
-1. 查看物理内存与堆参数并调大 `-Xmx` 至 4G（内存充足时 `-Xms2G -Xmx4G`）：
+1. 查看物理内存与堆参数，并确认实际运行的安装目录（可能有多个版本残留，只改正在用的那份 `nexus.vmoptions`）：
    ```bash
    free -h
-   grep -nE 'Xms|Xmx|MaxDirectMemorySize' /etc/init.d/nexus
+   ps -ef | grep -i nexus | grep -v grep
+   grep -nE 'NEXUS_HOME|APP_DIR|INSTALL_DIR|vmoptions' /etc/init.d/nexus
    find /opt /usr -name 'nexus.vmoptions' 2>/dev/null
-   cat /opt/sonatype-work/nexus3/etc/nexus.properties | grep -iE 'jvm|heap|memory'
    ```
+   本机实测：内存 7.2 GiB（可用 3.4 GiB，buff/cache 3.6 GiB，Swap 4 GiB），存在 `/opt/nexus-3.90.1-01/bin/nexus.vmoptions` 与 `/opt/nexus-3.85.0-03/bin/nexus.vmoptions` 两份，堆参数在 `nexus.vmoptions` 中而非 `nexus.properties`。**7.2 GiB 机器建议 `-Xms2G -Xmx3G`，保留 `-XX:MaxDirectMemorySize=2G`**；直接给 4G 堆加 2G direct memory 会逼近物理上限、引发 swap 抖动。若 3G 下仍报 `CRITICAL heap usage` 再升到 3500M–4G。
 2. `systemctl restart nexus` 释放堆，恢复后点一次 **Invalidate cache**；
 3. 预热改串行 `xargs -P 1`，同时 `tail -f /opt/sonatype-work/nexus3/log/nexus.log` 观察堆占用，不再出现 `CRITICAL heap usage` 即稳定；
 4. 若物理内存无法加大堆，则大包改手工下载后用 **Upload component** 传至 `pypi-hosted`，配合 `pypi-group` 合并 proxy + hosted 使用。
