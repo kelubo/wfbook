@@ -154,6 +154,23 @@ ls -l /dev/nvidia*
 Container Toolkit，需安装该组件并以 \texttt{--gpus all} 启动容器；若宿主机
 本身同样报错，则按前五节处理。
 
+\chapter{一键修复脚本}
+
+为避免远程手工敲错，本节脚本封装了上述 nouveau 屏蔽、initramfs 重建、内核头文件与驱动重装全流程，位于同目录 \texttt{fix\_nouveau\_and\_nvidia.sh}。
+
+\begin{verbatim}
+sudo bash fix_nouveau_and_nvidia.sh          # 修复（不自动重启）
+sudo reboot                                 # 手动重启，避免 SSH 断连
+sudo bash fix_nouveau_and_nvidia.sh --verify # 重启后验收
+\end{verbatim}
+
+脚本行为：检查 root 权限与 \texttt{lspci} 设备、报告 Secure Boot 状态、备份并覆盖
+\texttt{/etc/modprobe.d/blacklist-nouveau.conf}、执行 \texttt{update-initramfs -u}、安装与当前内核匹配的
+\texttt{linux-headers} 与 \texttt{build-essential}、检测已装 \texttt{nvidia-driver-*} 包并原分支重装
+（保留 \texttt{-open} 等分支），未装驱动包时改用 \texttt{ubuntu-drivers install}。\texttt{--verify} 模式依次核验
+nouveau 未加载、\texttt{nvidia} 模块已加载、\texttt{/dev/nvidia*} 设备节点、\texttt{/proc/driver/nvidia/version}
+与 \texttt{nvidia-smi}。
+
 \chapter{48\,GB 改装卡注意事项与验收}
 
 若本机是 RTX 4090 D 48\,GB 改装卡（设备 ID \texttt{10de:2685}，可用显存 46068\,MiB，算力 8.9，功耗墙 425\,W），驱动需 $\geq 570$ 才能识别，社区常用 \textbf{open kernel modules} 分支（\texttt{nvidia-driver-580-open}）；若 \texttt{ubuntu-drivers install} 选出的版本起不来，可尝试 \texttt{-open} 版。主机名 \texttt{gpu-dev3} 与此前验机的 \texttt{ubun} 并非同一台，硬件与装驱动方式如有差异，应以本机 \texttt{lspci} 与 \texttt{dpkg -l} 为准。
