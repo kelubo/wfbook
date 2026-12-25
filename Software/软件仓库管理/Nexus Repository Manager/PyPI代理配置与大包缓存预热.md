@@ -204,6 +204,29 @@ curl -L -o /dev/null --max-time 300 "$TURL"
 
 清华直链速度正常而 Nexus 卡住，即可确认是 Nexus 侧堆不足或负缓存（TTL 1440 分钟）作祟：改堆重启 → **Invalidate cache** → 串行单包预热；仍失败则用 `$TURL` 手工下载并 Upload component 到 `pypi-hosted`。
 
+**国内镜像源实测对比**（2026-12-25，`repository` 主机对 `nvidia_cublas-13.4.3.11-py3-none-manylinux_2_27_x86_64.whl` 取前 2 MiB 测速）：
+
+| Remote Storage | 结果 |
+|---|---|
+| `https://mirrors.cloud.tencent.com/pypi` | **11.8 MB/s**（HTTP 206，推荐） |
+| `https://repo.huaweicloud.com/repository/pypi` | 3.0 MB/s（HTTP 206，备选） |
+| `https://mirrors.aliyun.com/pypi` | 1.1 MB/s（HTTP 206，偏慢） |
+| `https://pypi.mirrors.ustc.edu.cn/pypi` | 404（路径不对/不可用） |
+| `https://pypi.tuna.tsinghua.edu.cn/` | 页面正常，但 Nexus 回源该包长时间 0 字节 |
+
+测速方法（可复用于其他包）：
+
+```bash
+PART=$(curl -s https://pypi.org/pypi/<包名>/<版本>/json | \
+  python3 -c 'import sys,json; d=json.load(sys.stdin); \
+  print([u["url"] for u in d["urls"] if "<平台关键字>" in u["filename"]][0].split("files.pythonhosted.org")[1])')
+curl -L --max-time 20 -r 0-2097151 -o /dev/null \
+  -w 'http=%{http_code} size=%{size_download} speed=%{speed_download}B/s\n' \
+  "<镜像源前缀>$PART"
+```
+
+切换源后必须点 **Invalidate cache** 清旧负缓存；腾讯云源 11.8 MB/s 下 521.8 MiB 的 torch 约 45 秒，低于 Nexus 默认 60 秒读超时。
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
