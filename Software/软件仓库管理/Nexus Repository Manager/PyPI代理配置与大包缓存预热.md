@@ -191,6 +191,19 @@ Nexus 代理大 wheel 时会在 JVM 堆中缓冲，默认仅 2.6 GB 堆，连续
 3. 预热改串行 `xargs -P 1`，同时 `tail -f /opt/sonatype-work/nexus3/log/nexus.log` 观察堆占用，不再出现 `CRITICAL heap usage` 即稳定；
 4. 若物理内存无法加大堆，则大包改手工下载后用 **Upload component** 传至 `pypi-hosted`，配合 `pypi-group` 合并 proxy + hosted 使用。
 
+**单包卡住的定位技巧**（以 `nvidia-cublas==13.4.3.11` 为例）：2026-12-25 实测 Nexus 地址 `curl` 近 2 分钟 0 字节，而清华 simple 页面 HTTP 200 且 `grep -c '13\.4\.3\.11'` 为 2，证明源站有该版本（URL 提取为空仅因清华 simple 页面 href 非 `https://` 绝对形式）。用 PyPI JSON 取路径再替换域名，可得到清华直链用于测速或手工下载：
+
+```bash
+URL=$(curl -s https://pypi.org/pypi/nvidia-cublas/13.4.3.11/json | \
+  python3 -c 'import sys,json; d=json.load(sys.stdin); \
+  print([u["url"] for u in d["urls"] if "manylinux_2_27_x86_64" in u["filename"]][0])')
+TURL=${URL/https:\/\/files.pythonhosted.org/https:\/\/pypi.tuna.tsinghua.edu.cn}
+echo "$TURL"
+curl -L -o /dev/null --max-time 300 "$TURL"
+```
+
+清华直链速度正常而 Nexus 卡住，即可确认是 Nexus 侧堆不足或负缓存（TTL 1440 分钟）作祟：改堆重启 → **Invalidate cache** → 串行单包预热；仍失败则用 `$TURL` 手工下载并 Upload component 到 `pypi-hosted`。
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
