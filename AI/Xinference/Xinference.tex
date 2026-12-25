@@ -236,7 +236,21 @@ nohup env XINFERENCE_MODEL_SRC=modelscope \
 \begin{sloppypar}
 新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、
 \texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；
-需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。
+需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。注意该方式生成的单元
+\texttt{/root/.config/systemd/user/xinference.service} 默认绑定 \texttt{--host 127.0.0.1 --port 9997}，
+仅能本机访问；若需局域网访问，用 \texttt{xinference service install --help} 查看是否支持 \texttt{--host}，
+否则直接修改单元中的 \texttt{--host 127.0.0.1} 为 \texttt{--host 0.0.0.0}，再执行
+\texttt{systemctl --user daemon-reload} 与 \texttt{systemctl --user restart xinference}。
+\end{sloppypar}
+
+\subsection{5.1.0 首次启动的管理员初始化}
+
+\begin{sloppypar}
+Xinference 5.1.0 首次启动会在日志打印 \texttt{FIRST-RUN SETUP REQUIRED} 与一次性
+\texttt{Setup token}，必须先用它在 Web UI 的 setup 页面或 \texttt{POST /v1/admin/setup}
+创建初始管理员账号，之后 \texttt{/v1/models} 等接口才可用。可用
+\texttt{curl -s http://127.0.0.1:9997/openapi.json} 查询该接口的请求体字段。Setup token
+为临时凭据，用完即失效，不要写入脚本或提交到版本库。
 \end{sloppypar}
 
 \begin{sloppypar}
