@@ -1,0 +1,168 @@
+% Ubuntu ssh.service 启动失败排障实录
+% 创建日期：2026年12月25日
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{tabularx,multirow,booktabs,enumitem,amsmath,xcolor}
+\usepackage{graphicx}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\xeCJKsetup{AutoFallBack=true}
+
+\title{Ubuntu \texttt{ssh.service} 启动失败排障实录}
+\author{}
+\date{2026年12月25日}
+
+\begin{document}
+\maketitle
+
+\chapter{故障现象与定位思路}
+
+\section{现象}
+
+2026 年 12 月 25 日，一台 Ubuntu 主机（主机名 \texttt{ubun}，root 本地控制台）的 SSH 服务无法启动，系统日志持续输出：
+
+\begin{verbatim}
+ssh.service: Failed with result 'exit-code'.
+Failed to start ssh.service - OpenBSD Secure Shell server.
+A start job for unit ssh.service has finished with a failure.
+ssh.service: Scheduled restart job, restart counter is at 5.
+ssh.service: Start request repeated too quickly.
+\end{verbatim}
+
+\textbf{关键判断}：这几行全部是 systemd 的笼统结果，只说明 sshd 反复退出，\textbf{不包含真正的退出原因}。必须先用 \texttt{sshd -t -e} 或 \texttt{journalctl} 取到真实错误行，再对症处理。
+
+\section{定位命令}
+
+\begin{verbatim}
+systemctl reset-failed ssh.service
+sshd -t -e                              # 校验配置并把错误输出到 stderr
+journalctl -u ssh.service -n 40 --no-pager
+\end{verbatim}
+
+当前为 root 登录，命令前无需 \texttt{sudo}；若换普通用户操作，需加回 \texttt{sudo}。
+
+\chapter{实际排障链路}
+
+本次依次遇到两个连续故障和一次手敲笔误，完整还原如下。
+
+\section{故障一：no hostkeys available}
+
+\texttt{sshd -t -e} 与 journalctl 均报：
+
+\begin{verbatim}
+sshd[4236]: sshd: no hostkeys available -- exiting.
+sshd.service: Control process exited, code=exited, status=1/FAILURE
+\end{verbatim}
+
+\textbf{原因}：\texttt{/etc/ssh/ssh\_host\_*} 主机密钥缺失。主机密钥是 SSH 服务端的身份凭证，客户端靠它识别主机、防止中间人攻击；缺失时 sshd 直接拒绝启动。精简镜像、克隆或定制系统时常见被清掉（\texttt{openssh-server} 安装脚本本应自动生成）。
+
+\textbf{修复}：
+
+\begin{verbatim}
+ssh-keygen -A
+# ssh-keygen: generating new host keys: RSA ECDSA ED25519
+\end{verbatim}
+
+\section{故障二：Missing privilege separation directory}
+
+生成密钥后再次执行 \texttt{sshd -t -e}，报：
+
+\begin{verbatim}
+Missing privilege separation directory: /run/sshd
+\end{verbatim}
+
+\textbf{原因}：\texttt{/run/sshd} 权限分离目录缺失。正常情况下由 \texttt{ssh.service} unit 中的 \texttt{RuntimeDirectory=sshd} 在开机时自动创建。\texttt{/run} 被清理或 unit 被 drop-in 覆盖时，该目录就会丢失。
+
+\textbf{修复}：
+
+\begin{verbatim}
+mkdir -p /run/sshd && chmod 0755 /run/sshd
+# 等价写法：install -d -m 0755 /run/sshd
+\end{verbatim}
+
+若重启后 \texttt{/run/sshd} 再次消失，先检查 unit 配置：
+
+\begin{verbatim}
+systemctl cat ssh.service | grep -i RuntimeDirectory
+\end{verbatim}
+
+若无输出，用 \texttt{systemctl edit ssh.service} 补一个 drop-in，再执行 \texttt{systemctl daemon-reload \&\& systemctl restart ssh.service}：
+
+\begin{verbatim}
+[Service]
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+\end{verbatim}
+
+\section{操作笔误：installd 命令不存在}
+
+手敲 \texttt{install -d -m 0755 /run/sshd} 时漏了空格，变成 \texttt{installd -d -m 0755 /run/sshd}：
+
+\begin{verbatim}
+Command 'installd' not found, did you mean:
+  Command 'install' from deb coreutils (9.4-3ubuntu6.2)
+Try: apt install <deb name>
+\end{verbatim}
+
+\textbf{建议}：修复命令整段粘贴执行，避免逐字符手敲。
+
+\chapter{完整修复命令清单与其他原因备查}
+
+\section{完整修复命令（可整段粘贴）}
+
+\begin{verbatim}
+ssh-keygen -A
+mkdir -p /run/sshd && chmod 0755 /run/sshd
+sshd -t -e
+systemctl reset-failed ssh.service
+systemctl restart ssh.service
+systemctl status ssh.service --no-pager
+\end{verbatim}
+
+\texttt{sshd -t -e} 无输出即校验通过；\texttt{status} 显示 \texttt{Active: active (running)} 即恢复，再开新终端 \texttt{ssh} 实测登录。
+
+\section{其他常见原因对照表}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{XXX}
+\toprule
+\textbf{关键报错} & \textbf{原因} & \textbf{修复} \\
+\midrule
+\texttt{Bad configuration option} / \texttt{is not allowed}
+  & 配置语法错或选项过时，含 \texttt{sshd\_config.d/} 覆盖
+  & 注释报错行 $\to$ \texttt{sshd -t} $\to$ \texttt{systemctl restart ssh} \\
+\texttt{Missing privilege separation directory: /run/sshd}
+  & 运行目录缺失
+  & \texttt{mkdir -p /run/sshd \&\& chmod 0755 /run/sshd} \\
+\texttt{Bind to port 22 ... Address already in use}
+  & 22 端口被占，常见 \texttt{ssh.socket} 与 \texttt{ssh.service} 冲突
+  & \texttt{ss -tlnp}，\texttt{systemctl disable --now ssh.socket} 或只保留 socket 激活 \\
+\texttt{no hostkeys available} / \texttt{Could not load host key}
+  & 主机密钥缺失或权限错
+  & \texttt{ssh-keygen -A}；私钥 \texttt{600}、公钥 \texttt{644} \\
+\texttt{Bad owner or permissions on sshd\_config}
+  & 属主/权限不符
+  & \texttt{chown root:root} + \texttt{chmod 644} \\
+\texttt{PAM unable to dlopen(...)}
+  & PAM 模块缺失或升级残留
+  & 见 \texttt{OpenSSH.md} 的 PAM 章节，或 \texttt{apt install --reinstall openssh-server} \\
+以上均正常仍退出
+  & 包损坏或 AppArmor 拦截
+  & \texttt{journalctl -u ssh.service -b -o cat}、\texttt{aa-status}、重装 \texttt{openssh-server} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{后续与经验}
+
+\begin{enumerate}[itemsep=2pt]
+  \item 改动前先备份：\texttt{cp -a /etc/ssh/sshd\_config /etc/ssh/sshd\_config.bak}，并保留已登录的本地控制台，用新终端验证成功后再退出。
+  \item \texttt{systemctl reset-failed} 只清失败计数、不修根因；根因未排除前反复 \texttt{restart} 只会不断刷 \texttt{Start request repeated too quickly}。
+  \item 重新生成主机密钥后，此前连过这台机器的客户端会提示 \texttt{REMOTE HOST IDENTIFICATION HAS CHANGED}，确认是新密钥后清掉 \texttt{$\sim$/.ssh/known\_hosts} 中对应旧条目即可。
+  \item 本次同时缺失主机密钥与 \texttt{/run/sshd}，通常是镜像定制或清理时一并删掉所致；补齐后一般不会复发。
+  \item 更完整的通用排查表见本目录 \texttt{OpenSSH/OpenSSH.md} 的「故障排查：Ubuntu \texttt{ssh.service} 启动失败」小节。
+\end{enumerate}
+
+\end{document}
