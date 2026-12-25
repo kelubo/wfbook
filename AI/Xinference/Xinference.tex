@@ -233,9 +233,20 @@ nohup env XINFERENCE_MODEL_SRC=modelscope \
     xinference-local -H 0.0.0.0 --port 9997 > ~/xinference.log 2>&1 &
 \end{lstlisting}
 
-新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、\texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。
+\begin{sloppypar}
+新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、
+\texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；
+需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。
+\end{sloppypar}
 
-若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径，以 \texttt{which python} / \texttt{which xinference-local} 实测为准（例如本机 \texttt{gpu-dev3} 为 \texttt{/opt/miniconda3/envs/xinference/bin/xinference-local}，其他机器可能是 \texttt{/home/<用户>/miniconda3/...} 或 \texttt{/root/miniconda3/...}），并把该 \texttt{bin} 目录加入 \texttt{Environment="PATH=..."}，否则会调用到系统 Python。生产环境建议以普通用户运行 Xinference 服务，避免模型代码以 root 权限执行。
+\begin{sloppypar}
+若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径，以
+\texttt{which python} / \texttt{which xinference-local} 实测为准（例如本机 \texttt{gpu-dev3} 为
+\texttt{/opt/miniconda3/envs/xinference/bin/xinference-local}，其他机器可能是
+\texttt{/home/<用户>/miniconda3/...} 或 \texttt{/root/miniconda3/...}），并把该 \texttt{bin} 目录加入
+\texttt{Environment="PATH=..."}，否则会调用到系统 Python。生产环境建议以普通用户运行 Xinference
+服务，避免模型代码以 root 权限执行。
+\end{sloppypar}
 
 \subsection{验收与启动首个模型}
 
@@ -249,17 +260,43 @@ xinference launch --model-name qwen2.5:7b-instruct --model-type LLM --model-engi
 
 \subsection{conda 环境常见坑}
 
+\begin{sloppypar}
 \begin{itemize}
     \item \texttt{python} / \texttt{pip} / \texttt{xinference-local} 指到系统路径：先 \texttt{conda activate xinference}，用 \texttt{which} 逐一确认均落在同一个 conda 环境的 \texttt{bin/} 下（本机实测为 \texttt{/opt/miniconda3/envs/xinference/bin/}）。
     \item 官方现要求 Python $\geq 3.11$，旧教程中的 3.8 / 3.10 已过时。
     \item \texttt{llama-cpp-python} 自 v1.6.0 起已移除，llama.cpp 后端统一为 \texttt{xllamacpp}，不要照旧教程安装。
     \item 模型下载慢：设置 \texttt{XINFERENCE\_MODEL\_SRC=modelscope} 或 \texttt{HF\_ENDPOINT=https://hf-mirror.com}。
 \end{itemize}
+\end{sloppypar}
+
+\subsection{激活环境后仍报 \texttt{xinference: command not found}}
+
+已出现 \texttt{(xinference)} 提示符却找不到命令，通常是 Xinference 未装进当前环境、装的是无服务 CLI 的旧版，或 PATH 未包含环境 \texttt{bin}。一次查清：
+
+\begin{lstlisting}
+echo "$PATH"
+which python pip xinference xinference-local
+ls -l /opt/miniconda3/envs/xinference/bin/ | grep -iE 'xinference|pip|python'
+python -m pip show xinference
+python -m pip --version
+\end{lstlisting}
+
+\begin{sloppypar}
+\begin{itemize}[leftmargin=2cm]
+    \item \texttt{pip show} 报 \texttt{Package(s) not found}：之前装到了别的环境，用 \texttt{python -m pip install xinference} 强制装进当前环境（不依赖 \texttt{pip} 指向）。
+    \item \texttt{bin/} 有 \texttt{xinference-local} 而无 \texttt{xinference}：旧版没有服务 CLI，执行 \texttt{python -m pip install -U xinference} 升级；不升级也可直接用 \texttt{xinference-local -H 0.0.0.0 --port 9997} 启动。
+    \item \texttt{pip show} 正常但 \texttt{which} 找不到：PATH 问题，执行 \texttt{export PATH=/opt/miniconda3/envs/xinference/bin:\$PATH} 或 \texttt{conda deactivate \&\& conda activate xinference}。
+\end{itemize}
+
+也可用绝对路径直接绕过 PATH 问题，例如 \texttt{/opt/miniconda3/envs/xinference/bin/xinference --version}。避免用 \texttt{conda run -n xinference ...} 与激活态混用。
+\end{sloppypar}
 
 \section{安装所有依赖（旧版手动方式，通常不需要）}
 \label{sec:install_all}
 
+\begin{sloppypar}
 \textbf{说明}：模型虚拟环境默认开启时无需本节操作。仅在关闭模型虚拟环境（\texttt{XINFERENCE\_ENABLE\_VIRTUAL\_ENV=0}）且希望一次装齐全部后端时，才用以下命令：
+\end{sloppypar}
 
 \begin{lstlisting}
 pip install "xinference[all]"
