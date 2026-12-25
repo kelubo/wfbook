@@ -133,6 +133,22 @@ xargs -P 2 -I{} sh -c \
 
 注意 **Negative Cache**：proxy 仓库默认启用「Not found cache」，TTL 1440 分钟（24 小时），之前回源失败被记为不可用的 URL 短时间内不会重试；预热前可点一次 **Invalidate cache**（同时清除负缓存）。
 
+### 5. 实机配置核对（2026-12-25）
+
+`repository` 的 `pypi` 仓库设置页实测：`Type: proxy`、`Remote storage: https://pypi.tuna.tsinghua.edu.cn/`（已改为清华镜像）、`Maximum component age: 1440`、`Auto blocking enabled: 勾选`。
+
+**关键坑**：`Auto blocking enabled` 会在远程端被判定为不可达/无响应时自动阻断该仓库的出站连接。连续多次大包回源超时后极易触发，此后无论把 pip 超时调多大，Nexus 都不再回源。处理顺序：
+
+1. 先取消勾选 `Auto blocking enabled` 并保存（大包预热期间保持关闭）；
+2. 点顶部 **Invalidate cache** 清除负缓存及已触发的阻断状态；
+3. 在 Nexus 主机测清华镜像拉同一 wheel 的速度（路径与 PyPI 一致，仅替换域名）：
+   ```bash
+   curl -L -o /dev/null --max-time 600 \
+     -w "http=%{http_code} size=%{size_download} speed=%{speed_download}B/s time=%{time_total}s\n" \
+     https://pypi.tuna.tsinghua.edu.cn/packages/1d/a6/920a534c839b3f833af34c9c7f623ece22328ed37a08af1587a1fc805b93/torch-2.16.0-cp311-cp311-manylinux_2_28_x86_64.whl
+   ```
+4. 确认速度正常后再执行单包/批量预热。仓库页面向下还有 `Maximum metadata age`、`Not found cache TTL` 与 HTTP 超时项，可一并把读超时调到 600 秒以上。
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
