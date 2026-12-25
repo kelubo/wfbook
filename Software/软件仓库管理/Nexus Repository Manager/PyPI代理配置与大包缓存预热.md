@@ -161,6 +161,16 @@ python -m pip install --no-cache-dir -U --timeout 600 --retries 3 \
     -i http://192.168.4.16:8081/repository/pypi/simple "xinference>=5.0"
 ```
 
+**pip 默认 15 秒超时坑**：若安装命令未显式加 `--timeout`，pip 对大 wheel 报 `ReadTimeoutError(... read timeout=15)`（例如 `nvidia-cublas==13.4.3.11`）。小元包（如 `cuda_toolkit` 2.6 kB）瞬间通过，几百 MB 的 `nvidia-*` wheel 首次回源必然超过 15 秒。可先对报错 URL 单独预热，再带 `--timeout 600 --retries 3` 安装：
+
+```bash
+curl -L --fail --max-time 600 -o /dev/null \
+  -w 'http=%{http_code} size=%{size_download} time=%{time_total}s\n' \
+  http://192.168.4.16:8081/repository/pypi/packages/nvidia-cublas/13.4.3.11/nvidia_cublas-13.4.3.11-py3-none-manylinux_2_27_x86_64.whl
+```
+
+若该 curl 约 60 秒就断，则是 Nexus 侧 HTTP Read timeout 未生效或 Auto blocking 再次触发，需回界面检查并 `Invalidate cache`。
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
