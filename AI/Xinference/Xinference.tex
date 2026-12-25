@@ -275,11 +275,31 @@ curl http://127.0.0.1:9997/v1/models
 \subsection{5.1.0 首次启动的管理员初始化}
 
 \begin{sloppypar}
-Xinference 5.1.0 首次启动会在日志打印 \texttt{FIRST-RUN SETUP REQUIRED} 与一次性
-\texttt{Setup token}，必须先用它在 Web UI 的 setup 页面或 \texttt{POST /v1/admin/setup}
-创建初始管理员账号，之后 \texttt{/v1/models} 等接口才可用。可用
-\texttt{curl -s http://127.0.0.1:9997/openapi.json} 查询该接口的请求体字段。Setup token
-为临时凭据，用完即失效，不要写入脚本或提交到版本库。
+Xinference 5.1.0（自 3.0 起基于数据库的鉴权默认启用）首次启动会在日志打印
+\texttt{FIRST-RUN SETUP REQUIRED} 与一次性 \texttt{Setup token}，必须先用它在 Web UI
+的 setup 页面或 \texttt{POST /v1/admin/setup} 创建初始管理员账号，之后 \texttt{/v1/models}
+等接口才可用（未初始化时返回 401 属正常）。可用
+\texttt{GET /v1/admin/setup/status} 查询初始化状态，未初始化返回
+\texttt{\{"needs\_setup": true, "initialized": false\}}。请求体字段为
+\texttt{setup\_token}、\texttt{username}、\texttt{password}：
+\end{sloppypar}
+
+\begin{lstlisting}
+curl -s http://127.0.0.1:9997/v1/admin/setup/status
+curl -X POST http://127.0.0.1:9997/v1/admin/setup \
+  -H "Content-Type: application/json" \
+  -d '{"setup_token": "<日志中的SetupToken>", "username": "admin", "password": "<强密码>"}'
+\end{lstlisting}
+
+\begin{sloppypar}
+初始化成功后该 token 立即失效，\texttt{/v1/admin/setup} 永久拒绝再次创建账号；
+若服务已绑 \texttt{0.0.0.0} 且尚未初始化，同一网段内谁先调用该接口谁就成为管理员，
+因此务必在改监听地址后立刻完成初始化，并配合防火墙/反代限制来源。Setup token
+为临时凭据，不要写入脚本、日志摘录或提交到版本库。管理员密码丢失时，有服务器 shell
+权限可执行 \texttt{xinference-reset-auth-password --username admin} 离线重置
+（会吊销该用户现有会话）；客户端后续可登录后调用 \texttt{POST /v1/admin/keys} 创建
+API Key，或用 \texttt{xinference login -e http://服务器IP:9997 --username admin --password <密码>}
+登录。若确需关闭鉴权，可设环境变量 \texttt{XINFERENCE\_AUTH\_ADVANCED=false}，但多人共用主机不建议。
 \end{sloppypar}
 
 \begin{sloppypar}
