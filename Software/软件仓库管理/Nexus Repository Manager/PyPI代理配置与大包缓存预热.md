@@ -149,6 +149,18 @@ xargs -P 2 -I{} sh -c \
    ```
 4. 确认速度正常后再执行单包/批量预热。仓库页面向下还有 `Maximum metadata age`、`Not found cache TTL` 与 HTTP 超时项，可一并把读超时调到 600 秒以上。
 
+**清华源实测对比**（2026-12-25，同一 `torch-2.16.0-cp311-...whl`、521.8 MiB）：直连 `files.pythonhosted.org` 平均 80.8 kB/s、瞬时 147.2 kB/s（预计 1 小时 52 分）；清华镜像平均 4.98 MB/s、当前 5.84 MB/s（预计 1 分 44 秒），快约 50 倍。因此换上游后仍需把 Nexus 的 HTTP Read timeout 调到 600 秒——104 秒的回源耗时超过默认 60 秒。预热与安装命令：
+
+```bash
+curl -L --fail --max-time 600 -o /dev/null \
+  -w "http=%{http_code} size=%{size_download} time=%{time_total}s\n" \
+  http://192.168.4.16:8081/repository/pypi/packages/torch/2.16.0/torch-2.16.0-cp311-cp311-manylinux_2_28_x86_64.whl
+
+python -m pip install --no-cache-dir -U --timeout 600 --retries 3 \
+    --trusted-host 192.168.4.16 \
+    -i http://192.168.4.16:8081/repository/pypi/simple "xinference>=5.0"
+```
+
 ### 4. 兜底：反向预热
 
 若 Nexus 回源始终不可接受，可在能快速下载的机器上 `pip download "xinference>=5.0" -d ./wheels`，通过 Nexus 界面 **Upload component** 传到 `pypi-hosted`，再建 `pypi-group` 合并 hosted 与 proxy，pip 指向 group 地址。大包手工入库，其余继续走代理缓存。
