@@ -236,11 +236,30 @@ nohup env XINFERENCE_MODEL_SRC=modelscope \
 \begin{sloppypar}
 新版提供官方服务 CLI（Linux 为 systemd 用户服务）：\texttt{xinference service install --start}、
 \texttt{xinference service status}、\texttt{xinference service logs}、\texttt{xinference service stop}；
-需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。注意该方式生成的单元
-\texttt{/root/.config/systemd/user/xinference.service} 默认绑定 \texttt{--host 127.0.0.1 --port 9997}，
-仅能本机访问；若需局域网访问，用 \texttt{xinference service install --help} 查看是否支持 \texttt{--host}，
-否则直接修改单元中的 \texttt{--host 127.0.0.1} 为 \texttt{--host 0.0.0.0}，再执行
-\texttt{systemctl --user daemon-reload} 与 \texttt{systemctl --user restart xinference}。
+需要未登录时开机启动可执行 \texttt{loginctl enable-linger \$USER}。实测
+\texttt{xinference service install --help} 直接支持 \texttt{--host TEXT}（默认
+\texttt{127.0.0.1}）与 \texttt{--port INTEGER RANGE}（默认 \texttt{9997}，范围
+$1\leq x\leq 65535$），因此该方式生成的单元
+\texttt{/root/.config/systemd/user/xinference.service} 默认只绑本机，局域网无法访问；
+需要对外开放时直接用参数重装，不必手改单元：
+\end{sloppypar}
+
+\begin{lstlisting}
+xinference service stop
+xinference service install --start --host 0.0.0.0 --port 9997
+systemctl --user cat xinference.service
+systemctl --user status xinference --no-pager
+ss -lntp | grep 9997
+\end{lstlisting}
+
+\begin{sloppypar}
+若重装时旧单元未被覆盖，先执行 \texttt{systemctl --user stop xinference \&\& rm -f
+/root/.config/systemd/user/xinference.service \&\& systemctl --user daemon-reload} 再重装；
+或把单元中 \texttt{--host 127.0.0.1} 改为 \texttt{--host 0.0.0.0}（或指定内网 IP，更安全），
+然后 \texttt{systemctl --user daemon-reload} 与 \texttt{systemctl --user restart xinference}。
+监听地址变更后，在另一台机器用 \texttt{curl http://服务器IP:9997/v1/models} 验证；
+5.1.0 的首次管理员初始化仍须完成（见下节），且 \texttt{0.0.0.0} 会暴露到所有网卡，
+生产环境应配合防火墙、反向代理与鉴权，不要直接暴露公网。
 \end{sloppypar}
 
 \subsection{5.1.0 首次启动的管理员初始化}
@@ -1407,11 +1426,24 @@ pip install torch==2.0.1+cu118
 
 外部系统无法通过 \texttt{<IP>:9997} 访问 Xinference 服务。
 
-解决方案：启动时添加 \texttt{-H 0.0.0.0} 参数：
+原因通常是服务只绑定了 \texttt{127.0.0.1}（\texttt{xinference service install} 默认即如此），
+或主机防火墙未放行 9997 端口。
+
+解决方案一：直接启动时添加 \texttt{-H 0.0.0.0} 参数：
 
 \begin{lstlisting}
 xinference-local -H 0.0.0.0
 \end{lstlisting}
+
+解决方案二：用官方服务 CLI 重装时显式指定监听地址（见第~\ref{sec:install_miniconda3}）：
+
+\begin{lstlisting}
+xinference service stop
+xinference service install --start --host 0.0.0.0 --port 9997
+ss -lntp | grep 9997
+\end{lstlisting}
+
+仍不通时检查 \texttt{sudo ufw status} / \texttt{firewall-cmd --list-ports} 与云服务器安全组。
 
 \section{模型下载缓慢或失败}
 \label{sec:model_download}
