@@ -1,4 +1,4 @@
-Gerg：Meltdown 和 Spectre 影响下的 Linux 内核状况 
+# Gerg：Meltdown 和 Spectre 影响下的 Linux 内核状况 
 
 现在（LCTT 译注：本文发表于 1 月初），每个人都知道一件关乎电脑安全的“大事”发生了，真见鬼，等[每日邮报报道](http://www.dailymail.co.uk/sciencetech/article-5238789/Intel-says-security-updates-fix-Meltdown-Spectre.html)的时候，你就知道什么是糟糕了...
 
