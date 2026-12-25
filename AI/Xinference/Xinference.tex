@@ -308,6 +308,17 @@ which xinference xinference-local && xinference --version
 
 判读：\texttt{pip index versions} 若能列出 5.x，加 \texttt{--no-cache-dir} 与显式版本即可解决；若列不出 5.x，才是当前源元数据不全，再加 \texttt{-i https://pypi.org/simple} 或 \texttt{-i https://pypi.tuna.tsinghua.edu.cn/simple} 换源。\texttt{uninstall} 后若 \texttt{site-packages} 下仍有 \texttt{xinference*} 残留目录，手动删除后再装；正常 \texttt{xinference --version} 应输出 5.x，且 \texttt{bin/} 出现 \texttt{xinference} 与 \texttt{xinference-local}。
 
+若安装时出现 \texttt{NewConnectionError("HTTPSConnection(host='files.pythonhosted.org'... Failed to establish a new connection: [Errno 101] Network is unreachable")}，说明索引域 \texttt{pypi.org} 可达但 PyPI 文件 CDN 不可达，换国内镜像并放宽重试参数：
+
+\begin{lstlisting}
+python -m pip install --no-cache-dir -U --retries 10 --timeout 120 \
+    -i https://pypi.tuna.tsinghua.edu.cn/simple "xinference>=5.0"
+# 备选：https://mirrors.aliyun.com/pypi/simple/ 、 https://pypi.mirrors.ustc.edu.cn/simple/
+# 永久配置：python -m pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+\end{lstlisting}
+
+Xinference 依赖 \texttt{torch}（Linux 下 PyPI wheel 自带 CUDA runtime，体积常达 1--2\,GB），下载耗时较长；若镜像内 torch 与本机驱动不匹配，先按 \texttt{AI/RTX4090D\_Ubuntu\_CUDA\_PyTorch安装指南.tex} 安装匹配驱动的 CUDA 版 PyTorch，再装 Xinference。
+
 \section{安装所有依赖（旧版手动方式，通常不需要）}
 \label{sec:install_all}
 
