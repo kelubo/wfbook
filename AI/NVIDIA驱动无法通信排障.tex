@@ -1,0 +1,152 @@
+% NVIDIA-SMI 无法与驱动通信排障
+% 创建日期：2026年12月25日
+
+\documentclass[12pt,UTF8]{ctexbook}
+
+\usepackage[a4paper,left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{tabularx,multirow,booktabs,enumitem,amsmath,xcolor}
+\usepackage{graphicx}
+\usepackage[colorlinks,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\xeCJKsetup{AutoFallBack=true}
+
+\title{NVIDIA-SMI 无法与驱动通信排障}
+\author{}
+\date{2026年12月25日}
+
+\begin{document}
+\maketitle
+
+\chapter{现象与定位思路}
+
+Ubuntu 主机 \texttt{gpu-dev3} 执行 \texttt{nvidia-smi} 报：
+
+\begin{verbatim}
+root@gpu-dev3:~# nvidia-smi
+NVIDIA-SMI has failed because it couldn't communicate with the
+NVIDIA driver. Make sure that the latest NVIDIA driver is installed
+and running.
+\end{verbatim}
+
+这与 \texttt{nvidia-smi: command not found} 不同：后者是用户态工具未安装，本报错说明 \texttt{nvidia-smi} 二进制存在，但无法与内核中的 NVIDIA 驱动模块通信（模块未加载、设备节点缺失、用户态与内核态版本不一致，或模块被 Secure Boot 拦截）。排查顺序为：硬件 $\to$ 内核模块 $\to$ 设备节点 $\to$ 版本匹配 $\to$ 签名与 DKMS。
+
+\section{第一步：一次收齐证据}
+
+\begin{verbatim}
+uname -r
+lspci -nn | grep -iE 'nvidia|10de'
+lsmod | grep -E 'nvidia|nouveau'
+ls -l /dev/nvidia* 2>&1
+cat /proc/driver/nvidia/version 2>&1
+dmesg -T | grep -iE 'nvidia|NVRM|nouveau' | tail -40
+\end{verbatim}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{XX}
+\toprule
+\textbf{现象} & \textbf{结论与去向} \\
+\midrule
+\texttt{lspci} 无 \texttt{10de:xxxx} & 显卡未被内核识别，查 BIOS / PCIe 插槽 / 供电 / 转接线 \\
+\texttt{lsmod} 有 \texttt{nouveau}、无 \texttt{nvidia} & 开源驱动抢占，屏蔽 nouveau 后重装专有驱动 \\
+\texttt{lsmod} 无 \texttt{nvidia} 但装了驱动包 & 内核模块加载失败，查 \texttt{dmesg} 与 \texttt{dkms status} \\
+\texttt{lsmod} 有 \texttt{nvidia} 但无 \texttt{/dev/nvidia*} & 设备节点未创建，\texttt{modprobe} 后触发 udev \\
+\texttt{dmesg} 出现 \texttt{NVRM: API mismatch} & 用户态与内核模块版本不一致，清理混装驱动 \\
+\texttt{dmesg} 出现 \texttt{module verification failed} & Secure Boot 拦截未签名模块，换签名模块或关闭 Secure Boot \\
+内核刚升级、\texttt{dkms status} 非 \texttt{installed} & DKMS 未对新内核重建模块，重装头文件并重建 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{按命中原因修复}
+
+\section{内核升级后模块未重建（最常见）}
+
+\begin{verbatim}
+dkms status
+sudo apt install -y linux-headers-$(uname -r) build-essential
+sudo apt install --reinstall nvidia-driver-580   # 换成实机已装的大版本
+sudo reboot
+\end{verbatim}
+
+\section{Secure Boot 拦截未签名模块}
+
+ProArt Z890 等新主板默认开启 Secure Boot，第三方或 DKMS 编译的模块会被固件拒绝加载：
+
+\begin{verbatim}
+mokutil --sb-state
+sudo ubuntu-drivers install          # 自动选签名驱动
+sudo reboot
+\end{verbatim}
+
+也可进 BIOS 关闭 Secure Boot 后重启。Ubuntu 官方提供预编译签名模块：\texttt{sudo apt install linux-modules-nvidia-<版本>-generic}。
+
+\section{nouveau 抢占}
+
+\begin{verbatim}
+echo -e "blacklist nouveau\noptions nouveau modeset=0" | \
+    sudo tee /etc/modprobe.d/blacklist-nouveau.conf
+sudo update-initramfs -u
+sudo reboot
+\end{verbatim}
+
+\section{用户态与内核态版本错配}
+
+常见于 apt 与官网 \texttt{.run} 混装、或驱动包只升级了一半：
+
+\begin{verbatim}
+cat /proc/driver/nvidia/version
+dpkg -l | grep -E 'nvidia-(driver|utils|lib)' | head -30
+which nvidia-smi ; nvidia-smi --version
+\end{verbatim}
+
+若曾用 \texttt{.run} 安装过，先执行 \texttt{sudo /usr/bin/nvidia-uninstall} 卸干净，再统一走 apt：
+
+\begin{verbatim}
+sudo apt purge 'nvidia-*' 'libnvidia-*'
+sudo apt autoremove
+sudo ubuntu-drivers install
+sudo reboot
+\end{verbatim}
+
+\textbf{注意}：\texttt{purge} 前先保存当前包列表，避免误卸依赖。
+
+\section{手动加载模块与重建设备节点}
+
+\begin{verbatim}
+sudo modprobe nvidia
+sudo modprobe nvidia-uvm
+sudo udevadm control --reload-rules && sudo udevadm trigger
+ls -l /dev/nvidia*
+\end{verbatim}
+
+\section{容器内执行的情形}
+
+若宿主机 \texttt{nvidia-smi} 正常而容器内报此错，是容器侧缺少 NVIDIA
+Container Toolkit，需安装该组件并以 \texttt{--gpus all} 启动容器；若宿主机
+本身同样报错，则按前五节处理。
+
+\chapter{48\,GB 改装卡注意事项与验收}
+
+若本机是 RTX 4090 D 48\,GB 改装卡（设备 ID \texttt{10de:2685}，可用显存 46068\,MiB，算力 8.9，功耗墙 425\,W），驱动需 $\geq 570$ 才能识别，社区常用 \textbf{open kernel modules} 分支（\texttt{nvidia-driver-580-open}）；若 \texttt{ubuntu-drivers install} 选出的版本起不来，可尝试 \texttt{-open} 版。主机名 \texttt{gpu-dev3} 与此前验机的 \texttt{ubun} 并非同一台，硬件与装驱动方式如有差异，应以本机 \texttt{lspci} 与 \texttt{dpkg -l} 为准。
+
+修复后重启验收：
+
+\begin{verbatim}
+sudo reboot
+nvidia-smi
+nvidia-smi --query-gpu=name,memory.total,compute_cap,power.limit \
+    --format=csv
+\end{verbatim}
+
+预期输出包含 \texttt{NVIDIA GeForce RTX 4090 D}、\texttt{46068 MiB}、\texttt{8.9}、\texttt{425.00 W}。确认驱动可用后再安装 PyTorch，避免把驱动问题与 CUDA 问题混在一起排查；相关步骤见同目录 \texttt{RTX4090D\_Ubuntu\_CUDA\_PyTorch安装指南.tex}。
+
+\textbf{资料来源}：
+\begin{sloppypar}
+\begin{itemize}[leftmargin=2em]
+\item Ubuntu Wiki《NVIDIA drivers installation》：\url{https://help.ubuntu.com/community/BinaryDriverHowto/Nvidia}
+\item \texttt{D:/Git/wfbook/硬件/GPU/显卡.md}；\texttt{D:/Git/wfbook/AI/AI图像处理/AI图像.tex} 驱动排查节
+\item \texttt{D:/Git/wfbook/HPC/集群部署方案/集群部署方案.tex} 的 48\,GB 改装卡安装要点
+\item 2026 年 12 月 25 日 \texttt{gpu-dev3} 报错记录
+\end{itemize}
+\end{sloppypar}
+
+\end{document}

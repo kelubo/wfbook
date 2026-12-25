@@ -176,6 +176,7 @@ cd llama.cpp && cmake -B build -DGGML_CUDA=ON && cmake --build build -j$(nproc)
 \item \texttt{externally-managed-environment}：未使用虚拟环境，按第二章建 venv。
 \item 显存按 46068\,MiB 规划，不要按理论 49152\,MiB 计算；vLLM 的 \texttt{--gpu-memory-utilization} 建议保持在 0.90 以下。
 \item 系统盘 Ti600 为 QLC，模型权重与缓存建议放独立 TLC 盘，避免频繁写盘拖慢与损耗。
+\item \texttt{nvidia-smi} 报 \texttt{NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver}：属于驱动层故障，按同目录 \texttt{NVIDIA驱动无法通信排障.tex} 先查内核模块、设备节点、DKMS 与 Secure Boot，驱动恢复后再执行本指南。
 \end{enumerate}
 
 \textbf{资料来源}：PyTorch 官方安装页 \url{https://pytorch.org/get-started/locally/}；NVIDIA CUDA 13.2 Release Notes（驱动对应表）；CUDA Minor Version Compatibility 文档；本机动手核对输出（\texttt{dmidecode} / \texttt{lspci} / \texttt{nvidia-smi}），2026 年 12 月 25 日。

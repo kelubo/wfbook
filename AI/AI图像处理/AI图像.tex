@@ -304,6 +304,7 @@ nvidia-smi
     \texttt{ubuntu-drivers install --best} 报 \texttt{No such option} & 新版已改用法，改用 \texttt{apt list 'nvidia-driver-*'} 手动选版本安装 \\
     内网源版本受限 & 以源内提供的最高稳定版为准（本例 580 可用） \\
     多卡节点（如 gpun2） & 指定 \texttt{export CUDA\_VISIBLE\_DEVICES=0} 选定用卡 \\
+    \texttt{nvidia-smi} 报 \texttt{couldn't communicate with the NVIDIA driver} & 命令存在但内核模块/设备节点异常：查 \texttt{lsmod}、\texttt{/dev/nvidia*}、\texttt{dkms status}、\texttt{mokutil --sb-state} 与 \texttt{dmesg}；详见 \texttt{AI/NVIDIA驱动无法通信排障.tex} \\
     \bottomrule
 \end{tabularx}
 
