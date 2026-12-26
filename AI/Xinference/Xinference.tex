@@ -1008,6 +1008,34 @@ xinference terminate --model-uid "qwen2.5-instruct"
 结论：该模型\textbf{不能}在单张 4090 或 4090D 48G 上运行，8 张 4090D 48G 也不够；它面向多卡服务器（NVIDIA FP8/FP4 硬件，官方以 8 卡张量并行部署）。在 48GB 单卡上应选 30B--32B 级 4-bit 量化模型，如 Qwen3-32B-AWQ（约 20 GB）、Qwen3-30B-A3B-AWQ（约 18 GB）或 DeepSeek-R1-Distill-Qwen-32B 的 AWQ/GPTQ-4bit 版本；要用到 V4.1-Flash-1214 的能力，直接调用 DeepSeek API（\texttt{deepseek-flash} 别名）更现实。详见 \texttt{AI/GPU工作站多人共享设置.md} 的显存预算表。
 \end{sloppypar}
 
+\begin{sloppypar}
+\textbf{「4090D 能不能跑 DeepSeek」要分型号}：满血版与 V3/V4 系列均装不进 45\,GiB 可用显存；R1 蒸馏系列可以跑。本机 4090D（\texttt{10de:2685}，46068\,MiB，算力 8.9）支持 FP8/BF16，\textbf{无原生 FP4}，故 FP4 权重需转换后加载，占用反而更大。
+\end{sloppypar}
+
+\begin{table}[htbp]
+    \centering
+    \caption{DeepSeek 各系列在 RTX 4090D 48G 上的可行性}
+    \begin{tabular}{|p{5.2cm}|p{4.6cm}|p{4.6cm}|}
+        \hline
+        \textbf{模型} & \textbf{规模 / 4-bit 权重} & \textbf{4090D 48G} \\
+        \hline
+        R1-Distill-Qwen-7B / 14B & 7B / 14B；约 6 / 9--12 GB & 可跑，上下文可放宽 \\
+        \hline
+        R1-Distill-Qwen-32B & 32B；约 18--20 GB & \textbf{推荐}，留 20+ GB 给 KV cache \\
+        \hline
+        R1-Distill-Llama-70B & 70B；约 40 GB & 勉强，上下文需压到 4K--8K \\
+        \hline
+        DeepSeek-V4-Flash-0731 & 284B-A13B；Q4 约 171 GB & 不可 \\
+        \hline
+        DeepSeek-V3.2 / R1 满血 & 671B；Q4 约 320--403 GB & 不可，需多卡服务器 \\
+        \hline
+        DeepSeek-V4.1-Flash-1214 & 763.2B-A16B；FP8/FP4 约 537 GB & 不可，8$\times$4090D 亦不够 \\
+        \hline
+        DeepSeek-V4-Pro-0813 & 1.6T-A49B；Q4 约 960 GB & 不可，集群级 \\
+        \hline
+    \end{tabular}
+\end{table}
+
 \subsection{RTX 4060（8GB显存）模型选择}
 
 对于RTX 4060（8GB显存），最合适的选择是 DeepSeek-R1-Distill-Qwen-7B 或 DeepSeek-R1-Distill-Qwen-8B 的量化版本（如GGUF格式）。
