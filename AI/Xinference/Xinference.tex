@@ -980,6 +980,34 @@ xinference terminate --model-uid "qwen2.5-instruct"
 
 针对不同显存的 GPU，选择合适的模型至关重要。以下是针对主流消费级显卡的模型选择建议。
 
+\subsection{显存快速估算与 RTX 4090 可行性判断}
+
+\textbf{估算公式}：权重显存 $\approx$ 参数量 $\times$ 每参数字节数（FP16/BF16 约 2 B，FP8/INT8 约 1 B，INT4 约 0.5 B），再加 KV cache、激活与框架开销（通常预留 10\%--20\%）。MoE 模型虽每 token 只激活少量参数，\textbf{但全部专家权重都必须常驻显存}，激活参数少不等于显存需求小。
+
+以 Xinference 启动页的 \texttt{DeepSeek-V4.1-Flash-1214} 为例（2026-12-14 发布，MIT；界面"模型大小 552"指 552B 主干参数，MoE 解码激活 16B、预填充 8B；连同 196.6B Engram 记忆及视觉/MTP 部分总参数约 763.2B，1M 上下文，FP8/FP4 混合权重）：
+
+\begin{table}[htbp]
+    \centering
+    \caption{DeepSeek-V4.1-Flash-1214 在消费级显卡上的可行性}
+    \begin{tabular}{|p{3.4cm}|p{2.6cm}|p{2.6cm}|p{4.8cm}|}
+        \hline
+        \textbf{配置} & \textbf{可用显存} & \textbf{权重需求} & \textbf{结论} \\
+        \hline
+        单张 RTX 4090 / 4090D & 24 / 48 GB & 约 537 GB（官方 FP8/FP4） & 不能，差 11 倍以上 \\
+        \hline
+        8$\times$RTX 4090D & 384 GB & 约 537 GB（Q4 约 458 GB） & 仍装不下，且 1M 上下文 KV cache 另需显存 \\
+        \hline
+        8$\times$RTX 4090 & 192 GB & 约 537 GB & 远不够 \\
+        \hline
+        8$\times$H100/H200（80/141 GB） & 640--1128 GB & 约 537 GB & 可行；官方推理脚本即 TP8（8 卡张量并行） \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{sloppypar}
+结论：该模型\textbf{不能}在单张 4090 或 4090D 48G 上运行，8 张 4090D 48G 也不够；它面向多卡服务器（NVIDIA FP8/FP4 硬件，官方以 8 卡张量并行部署）。在 48GB 单卡上应选 30B--32B 级 4-bit 量化模型，如 Qwen3-32B-AWQ（约 20 GB）、Qwen3-30B-A3B-AWQ（约 18 GB）或 DeepSeek-R1-Distill-Qwen-32B 的 AWQ/GPTQ-4bit 版本；要用到 V4.1-Flash-1214 的能力，直接调用 DeepSeek API（\texttt{deepseek-flash} 别名）更现实。详见 \texttt{AI/GPU工作站多人共享设置.md} 的显存预算表。
+\end{sloppypar}
+
 \subsection{RTX 4060（8GB显存）模型选择}
 
 对于RTX 4060（8GB显存），最合适的选择是 DeepSeek-R1-Distill-Qwen-7B 或 DeepSeek-R1-Distill-Qwen-8B 的量化版本（如GGUF格式）。
