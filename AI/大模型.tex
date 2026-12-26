@@ -1578,7 +1578,7 @@ OrcaCyber-Nano-1.0 & 与 Qwen3.8-27B 同底座，262K & 有 & 16.6 GB（latest�
 \hline
 \end{tabular}
 
-结论：以图片识别为目标时，四款中只有现用的 Qwen3.8-27B-Uncensored 适合作为 A6000 上的主力，升档至 \texttt{q6\_K} 即可；OrcaCyber-Nano-1.0 视觉底座相同但用途偏向安全分析；Qwen4-35B-A3B 无视觉；Flash-Next 需苹果统一内存或多卡大显存。版本要求分别为 Ollama 0.17.1+、0.40.21+、MLX 引擎、0.40.16+。
+结论：以图片识别为目标时，四款中只有现用的 Qwen3.8-27B-Uncensored 适合作为 A6000 上的主力，升档至 \texttt{q6\_K} 即可；OrcaCyber-Nano-1.0 视觉底座相同但用途偏向安全分析；\textbf{仅 Qwen4-35B-A3B-abliterated 这一去审查衍生版无视觉}（官方原版 Qwen4-35B-A3B 原生支持文本/图像/视频输入，需配套 \texttt{mmproj} 视觉投影器）；Flash-Next 需苹果统一内存或多卡大显存。版本要求分别为 Ollama 0.17.1+、0.40.21+、MLX 引擎、0.40.16+。
 
 \chapter{推理模型}
 

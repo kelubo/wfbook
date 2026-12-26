@@ -1076,7 +1076,8 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
     \centering
     \caption{Xinference 内置模型在 RTX 4090D 48G 上的选型}
     \label{tab:xinf_models_4090d}
-    \begin{tabular}{|p{3.4cm}|p{6.4cm}|p{1.4cm}|p{4.0cm}|}
+    \small
+    \begin{tabular}{|p{3.0cm}|p{5.4cm}|p{1.3cm}|p{3.6cm}|}
         \hline
         \textbf{模型名} & \textbf{内置规格} & \textbf{可行性} & \textbf{建议格式} \\
         \hline
@@ -1098,7 +1099,7 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
 \end{table}
 
 \begin{sloppypar}
-启动 \texttt{qwen4-35b-a3b} 时需注意 Xinference 5.1.0 的运行要求：worker 设 \texttt{XINFERENCE\_TRUST\_REMOTE\_CODE=1}，开启模型虚拟环境（CLI 加 \texttt{--enable-virtual-env}）；vLLM/SGLang 需 Python 3.11+ 且 vLLM 需 CUDA 13.2 兼容驱动并能联网拉取 nightly wheel。更省事的做法是选 \texttt{ggufv2} + \texttt{Q4\_K\_M}（llama.cpp 引擎），看图时另选 \texttt{mmproj-Qwen4-35B-A3B-Q8\_0.gguf} 作为多模态投影器。所有家族模型都不要直接以默认 \texttt{pytorch}（BF16）启动，27B BF16 就需约 54 GB。
+启动 \texttt{qwen4-35b-a3b} 时需注意 Xinference 5.1.0 的运行要求：worker 设 \texttt{XINFERENCE\_TRUST\_REMOTE\_CODE=1}，开启模型虚拟环境（CLI 加 \texttt{--enable-virtual-env}）；vLLM/SGLang 需 Python 3.11+ 且 vLLM 需 CUDA 13.2 兼容驱动并能联网拉取 nightly wheel。更省事的做法是选 \texttt{ggufv2} + \texttt{Q4\_K\_M}（llama.cpp 引擎），看图时另选 \texttt{mmproj-Qwen4-35B-A3B-Q8\_0.gguf} 作为多模态投影器（约 0.6--0.9 GB，仅多占约 0.6 GiB 显存；漏选则退化为纯文本，且 llama.cpp 需支持 \texttt{qwen4\_moe} 架构）。官方原版 \texttt{qwen4-35b-a3b} 原生支持文本/图像/视频输入、文本输出，vLLM 支持图文视频、SGLang 支持图文；图片会转为视觉 token 占用上下文，4090D 48G 上建议上下文控制在 256K 内，不要与 1M 满上下文叠加。注意去审查衍生版 \texttt{Qwen4-35B-A3B-abliterated} 明确不含视觉编码器，不要与官方原版混同。所有家族模型都不要直接以默认 \texttt{pytorch}（BF16）启动，27B BF16 就需约 54 GB。
 \end{sloppypar}
 
 \subsection{RTX 4060（8GB显存）模型选择}
