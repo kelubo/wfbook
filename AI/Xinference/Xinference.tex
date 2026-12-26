@@ -1065,7 +1065,40 @@ xinference terminate --model-uid "qwen2.5-instruct"
 \end{table}
 
 \begin{sloppypar}
-Qwen4-35B-A3B（Apache 2.0，原生多模态，1M 上下文）每 token 激活约 3B，速度快；但"35B"只统计主干参数，另有约 20.5B n-gram/PLE 嵌入表（GGUF 中约 11.5 GB 可留在硬盘按需读取），磁盘下载约 35 GB，别只看名称估算。多人共用机器上若按 0.62 显存限额（约 30 GB）运行，应选 Qwen3-32B-AWQ 或 Qwen3.5-35B-A3B，不要把 Qwen4 开到 1M 满上下文。
+Qwen4-35B-A3B（Apache 2.0，原生多模态，1M 上下文）每 token 激活约 3B（HF 博客口径约 3.8B），速度快；但"35B"只统计主干参数，另有约 20--20.8B n-gram/PLE 嵌入表与 2B MTP 模块，safetensors 总参数约 56.8B（GGUF 中 n-gram 表约 11.5 GB 可留在硬盘按需读取，vLLM 可放主机内存），磁盘下载约 35 GB，别只看名称估算。多人共用机器上若按 0.62 显存限额（约 30 GB）运行，应选 Qwen3-32B-AWQ 或 Qwen3.5-35B-A3B，不要把 Qwen4 开到 1M 满上下文。
+\end{sloppypar}
+
+\subsection{Xinference 内置模型库在 RTX 4090D 48G 上的选型}
+
+Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型家族}（如 \texttt{qwen3.5}、\texttt{qwen3.6}、\texttt{qwen3.8}），点击后还要选 \texttt{size-in-billions}、\texttt{model-format} 与 \texttt{quantization}。表~\ref{tab:xinf_models_4090d} 按内置模型规格给出 4090D 48G（可用约 45 GiB）上的可行性判断。
+
+\begin{table}[htbp]
+    \centering
+    \caption{Xinference 内置模型在 RTX 4090D 48G 上的选型}
+    \label{tab:xinf_models_4090d}
+    \begin{tabular}{|p{3.4cm}|p{6.4cm}|p{1.4cm}|p{4.0cm}|}
+        \hline
+        \textbf{模型名} & \textbf{内置规格} & \textbf{可行性} & \textbf{建议格式} \\
+        \hline
+        qwen3.5 & 家族：0.8/2/4/9/27/35/122/397B & 0.8--35B 可；122/397B 不可 & 27B 或 35B-A3B 的 AWQ / Q4\_K\_M \\
+        \hline
+        qwen3.6 & 27B dense、35B-A3B MoE，262K & 可 & 35B-A3B AWQ 或 27B AWQ \\
+        \hline
+        qwen3.8 & 27B dense 原生视觉，262K（可扩展 1M） & 可，推荐 & Q4\_K\_M：4K 约 18.5 GiB、32K 约 20.4 GiB、256K 约 34.9 GiB \\
+        \hline
+        qwen3.8-Flash-Next & 125B 主 + 51B n-gram + 4B MTP（BF16 约 180B），6B 激活 & 不可 & 官方示例 4 卡张量并行，需多卡或主机内存卸载 \\
+        \hline
+        qwen4-35b-a3b & 35B 主干 + 20B n-gram + 2B MTP（总 56.8B），约 3B/3.8B 激活，1M & 可，推荐 & Q4\_K\_M：32K 约 24.8 GB、256K 约 29.5 GB、1M 约 45.6 GB \\
+        \hline
+        Baichuan-M2 & 32B 医疗推理（基于 Qwen2.5-32B），131K & 可 & GPTQ-Int4，约 18--20 GB \\
+        \hline
+        codeqwen1.5 / codeqwen1.5-chat & 7B 代码专用 / 对话版，64K & 可，轻松 & 4-bit 约 4--5 GB \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{sloppypar}
+启动 \texttt{qwen4-35b-a3b} 时需注意 Xinference 5.1.0 的运行要求：worker 设 \texttt{XINFERENCE\_TRUST\_REMOTE\_CODE=1}，开启模型虚拟环境（CLI 加 \texttt{--enable-virtual-env}）；vLLM/SGLang 需 Python 3.11+ 且 vLLM 需 CUDA 13.2 兼容驱动并能联网拉取 nightly wheel。更省事的做法是选 \texttt{ggufv2} + \texttt{Q4\_K\_M}（llama.cpp 引擎），看图时另选 \texttt{mmproj-Qwen4-35B-A3B-Q8\_0.gguf} 作为多模态投影器。所有家族模型都不要直接以默认 \texttt{pytorch}（BF16）启动，27B BF16 就需约 54 GB。
 \end{sloppypar}
 
 \subsection{RTX 4060（8GB显存）模型选择}
