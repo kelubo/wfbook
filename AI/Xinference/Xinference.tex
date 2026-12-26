@@ -1108,6 +1108,10 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
 \begin{sloppypar}
 \textbf{对照：\texttt{qwen3.8}（27B dense 原生视觉）在 4090D 48G 上的剩余显存}（\texttt{Q4\_K\_M}）：4K 占用约 18.5 GiB，剩约 \textbf{26.5 GiB}；32K 约 20.4 GiB，剩约 \textbf{24.6 GiB}；128K 约 24.5 GiB，剩约 \textbf{20.5 GiB}；256K 满窗口约 34.9--36 GiB，仅剩约 \textbf{9--10 GiB}。看图时 \texttt{mmproj} 约 0.9 GB，图像编码峰值另增约 1.5 GiB。与 \texttt{qwen4-35b-a3b} 相比：短上下文 \texttt{qwen3.8} 更省（32K 少约 2.7 GiB），但 128K 以上长上下文 \texttt{qwen4-35b-a3b} 更省（256K 少约 7 GiB，因 Qwen4 的 n-gram 表可卸载且线性注意力使 KV 增长更慢）。按 0.62 共享限额，\texttt{qwen3.8} 开到 128K 仍在 30 GB 内；不要选 \texttt{fp8}（约 27 GB）或 \texttt{pytorch}（BF16 约 54 GB，直接 OOM）。
 \end{sloppypar}
+
+\begin{sloppypar}
+\textbf{Web UI 部署 \texttt{qwen3.8} 的具体填法}：Xinference 内置 \texttt{qwen3.8} 仅有 \texttt{pytorch}（BF16）、\texttt{fp8}、\texttt{ggufv2}、\texttt{mlx} 四种模型格式，\textbf{没有 AWQ}。4090D 48G 上推荐把「模型引擎」从默认 \texttt{vLLM} 改为 \texttt{llama.cpp}，再依次选「模型格式 \texttt{ggufv2}」「模型大小 27」「量化 \texttt{Q4\_K\_M}」，并把「上下文长度」从默认 262144 降到 32768（最多 131072）；其余如副本 1、自动调度、每个 Worker 的 GPU 数量 \texttt{auto}、下载中心 \texttt{auto} 保持默认。若坚持 \texttt{vLLM}，只能选 \texttt{fp8} + 27 + \texttt{FP8} 且上下文必须压到 32768（约 29 GB，紧贴 0.62 共享限额）。多人共享机器上不要勾「启动成功后设为开机自启」；「开启思考模式」默认打开（\texttt{xhigh} 较慢，简单问答可关闭或用 \texttt{reasoning\_effort} 调节）。
+\end{sloppypar}
 \end{sloppypar}
 
 \subsection{RTX 4060（8GB显存）模型选择}
