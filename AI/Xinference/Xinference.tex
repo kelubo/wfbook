@@ -1100,6 +1100,10 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
 
 \begin{sloppypar}
 启动 \texttt{qwen4-35b-a3b} 时需注意 Xinference 5.1.0 的运行要求：worker 设 \texttt{XINFERENCE\_TRUST\_REMOTE\_CODE=1}，开启模型虚拟环境（CLI 加 \texttt{--enable-virtual-env}）；vLLM/SGLang 需 Python 3.11+ 且 vLLM 需 CUDA 13.2 兼容驱动并能联网拉取 nightly wheel。更省事的做法是选 \texttt{ggufv2} + \texttt{Q4\_K\_M}（llama.cpp 引擎），看图时另选 \texttt{mmproj-Qwen4-35B-A3B-Q8\_0.gguf} 作为多模态投影器（约 0.6--0.9 GB，仅多占约 0.6 GiB 显存；漏选则退化为纯文本，且 llama.cpp 需支持 \texttt{qwen4\_moe} 架构）。官方原版 \texttt{qwen4-35b-a3b} 原生支持文本/图像/视频输入、文本输出，vLLM 支持图文视频、SGLang 支持图文；图片会转为视觉 token 占用上下文，4090D 48G 上建议上下文控制在 256K 内，不要与 1M 满上下文叠加。注意去审查衍生版 \texttt{Qwen4-35B-A3B-abliterated} 明确不含视觉编码器，不要与官方原版混同。所有家族模型都不要直接以默认 \texttt{pytorch}（BF16）启动，27B BF16 就需约 54 GB。
+
+\begin{sloppypar}
+\textbf{4090D 48G 上 \texttt{qwen4-35b-a3b} 的剩余显存}（实机 46068 MiB $\approx$ 45.0 GiB / 48.3 GB，按 \texttt{Q4\_K\_M} 且 n-gram 表放 CPU/SSD 估算）：32K 上下文占用约 24.8 GB（23.1 GiB），剩约 \textbf{21.9 GiB}；256K 占用约 29.5 GB（27.5 GiB），剩约 \textbf{17.5 GiB}；1M 满上下文占用约 45.6 GB（42.5 GiB），仅剩约 \textbf{2.5 GiB}，叠加 mmproj 与视觉 token 有 OOM 风险。若把 n-gram 表也全放 GPU（GGUF \texttt{Q4\_K\_M} 全量约 36.0 GB + mmproj 0.9 GB $\approx$ 34.4 GiB），32K 下只剩约 9 GiB；vLLM FP8 方案为 GPU 约 39.7 GB（37.0 GiB）+ 主机内存 20.5 GB，只剩约 8 GiB。按多人共享约定（服务限额 0.62 $\approx$ 30 GB，留 17 GB 给程序），32K 最稳妥。实际以 \texttt{nvidia-smi --query-gpu=memory.used,memory.free --format=csv} 为准。
+\end{sloppypar}
 \end{sloppypar}
 
 \subsection{RTX 4060（8GB显存）模型选择}
