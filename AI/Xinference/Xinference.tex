@@ -1104,6 +1104,10 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
 \begin{sloppypar}
 \textbf{4090D 48G 上 \texttt{qwen4-35b-a3b} 的剩余显存}（实机 46068 MiB $\approx$ 45.0 GiB / 48.3 GB，按 \texttt{Q4\_K\_M} 且 n-gram 表放 CPU/SSD 估算）：32K 上下文占用约 24.8 GB（23.1 GiB），剩约 \textbf{21.9 GiB}；256K 占用约 29.5 GB（27.5 GiB），剩约 \textbf{17.5 GiB}；1M 满上下文占用约 45.6 GB（42.5 GiB），仅剩约 \textbf{2.5 GiB}，叠加 mmproj 与视觉 token 有 OOM 风险。若把 n-gram 表也全放 GPU（GGUF \texttt{Q4\_K\_M} 全量约 36.0 GB + mmproj 0.9 GB $\approx$ 34.4 GiB），32K 下只剩约 9 GiB；vLLM FP8 方案为 GPU 约 39.7 GB（37.0 GiB）+ 主机内存 20.5 GB，只剩约 8 GiB。按多人共享约定（服务限额 0.62 $\approx$ 30 GB，留 17 GB 给程序），32K 最稳妥。实际以 \texttt{nvidia-smi --query-gpu=memory.used,memory.free --format=csv} 为准。
 \end{sloppypar}
+
+\begin{sloppypar}
+\textbf{对照：\texttt{qwen3.8}（27B dense 原生视觉）在 4090D 48G 上的剩余显存}（\texttt{Q4\_K\_M}）：4K 占用约 18.5 GiB，剩约 \textbf{26.5 GiB}；32K 约 20.4 GiB，剩约 \textbf{24.6 GiB}；128K 约 24.5 GiB，剩约 \textbf{20.5 GiB}；256K 满窗口约 34.9--36 GiB，仅剩约 \textbf{9--10 GiB}。看图时 \texttt{mmproj} 约 0.9 GB，图像编码峰值另增约 1.5 GiB。与 \texttt{qwen4-35b-a3b} 相比：短上下文 \texttt{qwen3.8} 更省（32K 少约 2.7 GiB），但 128K 以上长上下文 \texttt{qwen4-35b-a3b} 更省（256K 少约 7 GiB，因 Qwen4 的 n-gram 表可卸载且线性注意力使 KV 增长更慢）。按 0.62 共享限额，\texttt{qwen3.8} 开到 128K 仍在 30 GB 内；不要选 \texttt{fp8}（约 27 GB）或 \texttt{pytorch}（BF16 约 54 GB，直接 OOM）。
+\end{sloppypar}
 \end{sloppypar}
 
 \subsection{RTX 4060（8GB显存）模型选择}
