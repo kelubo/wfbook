@@ -2096,6 +2096,48 @@ of which 42.43 GiB is allocated by PyTorch.
 仍 OOM 则继续降到 0.55，或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M}。
 \end{sloppypar}
 
+\paragraph{给其他系统预留显存（多进程共享单卡）}
+\texttt{gpu\_memory\_utilization} 是\textbf{相对整卡总显存}的比例，vLLM 启动时校验
+\texttt{free\_memory} $\ge$ \texttt{total\_gpu\_memory} $\times$
+\texttt{gpu\_memory\_utilization}；它不会自动扣除其他进程已占用部分。
+故预留公式为：
+
+\begin{lstlisting}
+gpu_memory_utilization <= (总显存 - 预留给其他系统的显存 - 安全余量) / 总显存
+# 本机 GPU 0 总显存 44.44 GiB，预留 6~8 GiB 时取 0.82~0.86（再保守减 0.02）
+\end{lstlisting}
+
+\begin{table}[htbp]
+\centering
+\caption{44.44\,GiB 显存下预留量与 \texttt{gpu\_memory\_utilization} 对照}
+\footnotesize
+\begin{tabularx}{\textwidth}{|X|X|X|}
+\hline
+\textbf{预留给其他系统} & \textbf{utilization 上限} & \textbf{vLLM 预算} \\
+\hline
+4\,GiB & 0.91 & 40.4\,GiB \\
+\hline
+6\,GiB & 0.86 & 38.2\,GiB \\
+\hline
+8\,GiB & 0.82 & 36.4\,GiB \\
+\hline
+10\,GiB & 0.78 & 34.7\,GiB \\
+\hline
+12\,GiB & 0.73 & 32.4\,GiB \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{sloppypar}
+注意事项：\texttt{qwen3.8} 27B \texttt{fp8} 权重约 27\,GiB，预留超过 10\,GiB 时
+KV cache 与激活余量会很紧，须配合 \texttt{enforce\_eager: true} 与上下文 16384；
+若需预留 16\,GiB 以上，改走 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M}
+（权重约 18\,GiB）更稳。若报
+\texttt{Free memory on device ... is less than desired GPU memory utilization}，
+说明其他进程占用超出预留量，应继续降低该比例或让其他系统先启动占住显存再部署。
+同一 Xinference 实例上并发多个 vLLM 模型时，各模型 \texttt{utilization} 之和也应 $\le 1$。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
