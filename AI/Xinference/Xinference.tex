@@ -2304,6 +2304,36 @@ $\to$ CUDA Toolkit 13.5（\texttt{CUDA\_HOME}） $\to$ \texttt{ninja-build}
 $\to$ \texttt{enforce\_eager: true} $\to$ \texttt{gpu\_memory\_utilization: 0.78}。
 \end{sloppypar}
 
+\paragraph{独占整卡时的设置（不考虑其他用户/系统）}
+若整张 GPU 只供 \texttt{qwen3.8} 使用，可将 \texttt{gpu\_memory\_utilization} 从
+0.78 上调到 \texttt{0.92 $\to$ 0.95}（不建议直接填 \texttt{1.0}：vLLM 启动校验
+\texttt{free\_memory $\ge$ total $\times$ gpu\_memory\_utilization}，而驱动、CUDA 上下文
+与非 PyTorch 内存本身会占数百 MiB，填 \texttt{1.0} 易报
+\texttt{Free memory on device ... is less than desired GPU memory utilization}；
+新版 vLLM 启用 extensible KV cache 时默认 1.0 且官方建议独占时留空不设，
+但本机 Xinference 内置 vLLM 在 0.9 无 \texttt{enforce\_eager} 时曾触发
+CUDA Graph profiling OOM，故仍以显式保守值为准）。
+
+\begin{lstlisting}
+# Web UI「高级配置」→「引擎参数」→「附加参数」
+gpu_memory_utilization    0.92     # 跑通后可试 0.95
+enforce_eager             true
+# 「上下文长度」独立控件：16384 → 32768 → 65536 逐步放开
+\end{lstlisting}
+
+\begin{sloppypar}
+保留 \texttt{enforce\_eager: true} 可继续跳过 CUDA Graph 捕获，独占后 KV cache
+预算由 0.78 的约 34.7\,GiB 增至 0.92 的约 40.9\,GiB（0.95 约 42.2\,GiB），
+扣除约 27\,GiB \texttt{fp8} 权重后有 13--15\,GiB 供 KV cache 与激活，
+可把上下文从 16384 逐步放开到 32768 或 65536，提高并发与长上下文能力；
+启动后查 \texttt{GPU KV cache size} 与 \texttt{Maximum concurrency} 确认实际容量。
+若报 \texttt{To serve at least one request with the model's max seq len ...}，
+说明当前 KV cache 放不下一个满长度请求，降一档上下文即可；
+若想恢复 CUDA Graph 加速，可在 0.92 跑通后尝试移除 \texttt{enforce\_eager: true}
+（或加 \texttt{max\_cudagraph\_capture\_size: 16} 限制捕获规模），
+重新触发 \texttt{profile\_cudagraph\_memory} OOM 则退回 \texttt{enforce\_eager: true}。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
