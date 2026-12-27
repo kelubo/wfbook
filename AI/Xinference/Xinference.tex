@@ -1963,6 +1963,41 @@ systemctl --user daemon-reexec && systemctl --user restart xinference
 （本次另有 \texttt{09:15:10} 报 503 的 \texttt{pid=1069207}），须对照各自的 traceback 尾部归因；
 尤其不要把 \texttt{modules\_to\_not\_convert} 这类配置打印误判为权重加载失败。
 
+\subsection{后续根因：FlashInfer JIT 采样缺 nvcc（2026-12-27）}
+\label{sec:engine_core_flashinfer_nvcc}
+
+补装 \texttt{build-essential} 并注入 \texttt{CC}/\texttt{CXX} 后，
+\texttt{Triton CudaUtils} 单测输出 \texttt{Triton CudaUtils OK}，
+模型加载与 KV cache profiling 均通过，EngineCore 已推进到首次采样阶段；
+但部署仍报 \texttt{Engine core initialization failed}。按时间窗取 traceback 尾部：
+
+\begin{lstlisting}
+vllm/v1/sample/ops/topk_topp_sampler.py:157 forward_cuda
+  -> flashinfer_sample -> flashinfer/sampling.py:1806 top_k_mask_logits
+  -> flashinfer/jit/core.py:318 build_and_load -> write_ninja
+  -> flashinfer/jit/cpp_ext.py:216 generate_ninja_build_for_op -> get_cuda_path
+RuntimeError: Could not find nvcc and default cuda_home='/usr/local/cuda' doesn't exist
+\end{lstlisting}
+
+\begin{sloppypar}
+即 Triton 的 C 编译器问题已修复，新障碍是 \texttt{FlashInfer} 的采样算子
+首次调用需 JIT 编译，而系统只有 NVIDIA 驱动、未装 CUDA Toolkit（无 \texttt{nvcc}，
+也无 \texttt{/usr/local/cuda}）。\texttt{vLLM} 的 \texttt{VLLM\_USE\_FLASHINFER\_SAMPLER}
+按 \texttt{bool(int(...))} 解析，设为 \texttt{0} 即关闭 FlashInfer 融合采样，
+回退到 PyTorch 原生 \texttt{forward\_native}，无需 \texttt{nvcc}。
+\end{sloppypar}
+
+\begin{lstlisting}
+systemctl --user edit xinference
+# [Service] 段追加：Environment=VLLM_USE_FLASHINFER_SAMPLER=0
+systemctl --user daemon-reexec && systemctl --user restart xinference
+systemctl --user show xinference -p Environment
+# 若需保留 FlashInfer 采样加速，则安装 CUDA Toolkit 或
+# 在模型虚拟环境内装 nvidia-cuda-nvcc-cu12x，并将 CUDA_HOME 指向含 bin/nvcc 的目录
+/root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
+  -c "import torch; print(torch.version.cuda)"
+\end{lstlisting}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
@@ -1980,6 +2015,8 @@ systemctl --user daemon-reexec && systemctl --user restart xinference
 \texttt{ptxas} / Triton 编译失败 & 确认 CUDA Toolkit，设 \texttt{TRITON\_PTXAS\_PATH} 指向系统 \texttt{ptxas} \\
 \hline
 \texttt{Failed to find C compiler}（Triton \texttt{CudaUtils} 编译失败） & \texttt{sudo apt-get install -y build-essential}；systemd user 服务显式注入 \texttt{CC=/usr/bin/gcc}、\texttt{CXX=/usr/bin/g++} 后重启，参见第 \ref{sec:engine_core_no_c_compiler} 节 \\
+\hline
+\texttt{Could not find nvcc and default cuda\_home=...}（FlashInfer JIT 采样） & 设 \texttt{Environment=VLLM\_USE\_FLASHINFER\_SAMPLER=0} 回退 PyTorch 原生采样；或安装 CUDA Toolkit / \texttt{nvidia-cuda-nvcc-cu12x} 并设 \texttt{CUDA\_HOME}，参见第 \ref{sec:engine_core_flashinfer_nvcc} 节 \\
 \hline
 多进程初始化异常、ABI 冲突 & 取消 \texttt{PYTORCH\_CUDA\_ALLOC\_CONF} / \texttt{PYTORCH\_ALLOC\_CONF} 中的 \texttt{expandable\_segments:True} 做对照；核对模型虚拟环境 vLLM 与 torch/CUDA 版本 \\
 \hline
