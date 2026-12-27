@@ -1903,70 +1903,51 @@ VLLM_LOG_LEVEL=DEBUG /root/.xinference/virtualenv/v4/qwen3.8/bin/python \
 若手工复现成功而 Xinference 内失败，说明是服务进程的环境变量或 IPC 差异；
 若同样失败，\texttt{vllm\_debug.log} 末尾即为可直接对症的第一条真根因。
 
-\subsection{排查记录：多条线索须按 PID 区分（qwen3.8，2026-12-27）}
-\label{sec:engine_core_clues_by_pid}
+\subsection{真根因实例：Triton 找不到 C 编译器（qwen3.8，2026-12-27）}
+\label{sec:engine_core_no_c_compiler}
 
-按时间窗取全量日志后，发现同一故障时段存在\textbf{多次 EngineCore 尝试}，必须按 PID 分别归因，
-不可把某次尝试的报错直接视作最终 503 的根因：
-\texttt{09:14:17} 为 \texttt{pid=1068779}，\texttt{09:14:56} 为 \texttt{pid=1069383}，
-\texttt{09:15:10}（最终报 503）为 \texttt{pid=1069207}。
+按时间窗取全量日志后确认：\texttt{09:14:17}（\texttt{pid=1068779}）与 \texttt{09:15:09}
+（\texttt{pid=1069383}）两次 EngineCore 失败的根因完全相同，traceback 尾部为：
 
-\textbf{线索一：KV cache 初始化失败（\texttt{pid=1068779}，\texttt{09:14:17}）}。
-\texttt{[core.py:1140] EngineCore failed to start} 的 traceback 路径为
-\texttt{EngineCoreProc.\_\_init\_\_} $\to$ \texttt{\_initialize\_kv\_caches} $\to$
-\texttt{model\_executor.determine\_available\_memory()} $\to$ \texttt{collective\_rpc} $\to$
-\texttt{uniproc\_executor.collective\_rpc} $\to$ \texttt{run\_method(driver\_worker, ...)}。
-这是显存 profiling 阶段：先按 \texttt{gpu\_memory\_utilization} 占显存、跑一次 dummy forward 测激活峰值，
-再扣掉权重占用算出可用 KV cache；常见异常为 \texttt{CUDA out of memory}、
-\texttt{Free memory on device ... less than desired GPU memory utilization}，
-或混合线性注意力 + 视觉塔在 profiling 中的算子兼容问题。
-\texttt{09:14:03} 的 \texttt{Support for Transformers v4 is deprecated}（vLLM v0.22.0 起不再维护、
-v0.24.0 移除）只是弃用警告，非直接原因。
+\begin{lstlisting}
+triton/runtime/driver.py:10 _create_driver
+  -> triton/backends/nvidia/driver.py:720 __init__ -> CudaUtils()
+  -> triton/runtime/build.py:93 compile_module_from_src -> _build
+RuntimeError: Failed to find C compiler. Please specify via CC environment variable
+              or set triton.knobs.build.impl.
+\end{lstlisting}
+
+调用链为 \texttt{EngineCoreProc.\_\_init\_\_} $\to$ \texttt{\_initialize\_kv\_caches} $\to$
+\texttt{model\_executor.determine\_available\_memory()} $\to$ \texttt{collective\_rpc}。
+Triton 首次初始化需用 C 编译器编译 \texttt{CudaUtils} C 扩展，系统找不到 \texttt{gcc}/\texttt{cc}，
+故在显存 profiling 阶段即失败，尚未申请显存。这解释了\texttt{显存全空、无 OOM、无 CUDA 报错}的现象。
+同段日志中的 \texttt{model.visual.blocks.*} 等大段权重名清单\textbf{并非报错}，而是
+\texttt{config.json} 的 \texttt{quantization\_config.modules\_to\_not\_convert}（FP8 量化排除视觉塔的层名列表）；
+\texttt{Support for Transformers v4 is deprecated} 也只是弃用警告。实际配置为
+vLLM v0.21.0、\texttt{Qwen3\_5ForConditionalGeneration}（\texttt{model\_type=qwen3\_5}）、
+\texttt{quantization=fp8}、\texttt{max\_seq\_len=32768}、\texttt{dtype=torch.bfloat16}、\texttt{enforce\_eager=False}。
 
 \begin{lstlisting}
 journalctl --user -u xinference --no-pager \
   --since "2026-12-27 09:14:00" --until "2026-12-27 09:15:30" > /tmp/xinf_0914.log
-# 取完整 traceback 尾部，切勿用 head -30 截断异常类型与消息
-sed -n '1862,1980p' /tmp/xinf_0914.log | tail -50
-grep -nE "ERROR.*(Error|Exception|CUDA|OOM|memory|Free memory|assert|Failed)" \
+# 关键：取完整 traceback 尾部，切勿用 head -30 截断异常类型与消息
+grep -nE "ERROR.*(Error|Exception|CUDA|OOM|memory|assert|Failed)" \
   /tmp/xinf_0914.log | grep -vE "Traceback|File \"|raise |^\s*\^" | tail -60
-# 权重清单前 30 行：确认是 WARNING 还是 ValueError
-N=$(grep -n "model.visual.blocks" /tmp/xinf_0914.log | head -1 | cut -d: -f1)
-sed -n "$((N-30)),$((N+3))p" /tmp/xinf_0914.log
+
+# 修复：安装 C 编译器并给 systemd user 服务显式注入 CC
+which gcc g++ cc; gcc --version
+sudo apt-get update && sudo apt-get install -y build-essential
+systemctl --user edit xinference
+# [Service] 段加入 Environment=CC=/usr/bin/gcc 与 Environment=CXX=/usr/bin/g++
+systemctl --user daemon-reexec && systemctl --user restart xinference
+# 单测确认 Triton 驱动可编译
+/root/.xinference/virtualenv/v4/qwen3.8/bin/python -c \
+  "from triton.backends.nvidia.driver import CudaUtils; CudaUtils(); print('Triton CudaUtils OK')"
 \end{lstlisting}
 
-\textbf{线索二：权重名清单（\texttt{pid=1069383}，\texttt{09:14:56}）}。
-该次尝试输出大段权重名清单：\texttt{model.visual.blocks.0..26.attn.qkv} 与
-\texttt{visual.blocks.0..26.attn.qkv\_proj} 成对出现，另有 \texttt{deepstack\_merger\_list.0..2}、
-\texttt{model.visual.merger.*}、\texttt{model.language\_model.layers.0..61.*}
-（每 4 层中 3 层 \texttt{linear\_attn.*}、1 层 \texttt{self\_attn.q\_norm/k\_norm}，含
-\texttt{mlp.shared\_expert\_gate}、\texttt{mlp.gate}），以 \texttt{lm\_head}、\texttt{model.embed\_tokens} 收尾。
-这是 Qwen3.5/3.8 系 VL + 混合线性注意力 MoE 架构。该清单可能对应
-\texttt{ValueError: Following weights were not initialized from checkpoint}（权重前缀映射失败），
-也可能只是 \texttt{WARNING ... not found in params\_dict, skip loading}，须以上方 30 行为准，
-\textbf{不可仅凭清单断定最终 503 的根因}。若确为权重映射失败，上游对应 vLLM PR $\#$74499
-（2026-12-15，\texttt{[Bugfix][Model] Load nested Qwen3.5 vision weights}）：
-部分 Qwen3.5 导出将视觉权重放在 \texttt{model.language\_model.visual.*} 下，旧映射规则先把
-\texttt{model.language\_model.} 换成 \texttt{language\_model.model.}，把视觉张量误路由到文本主干。
-
-\begin{table}[htbp]
-\centering
-\caption{权重名映射不匹配的处理方案}
-\footnotesize
-\begin{tabularx}{\textwidth}{|p{3.8cm}|X|}
-\hline
-\textbf{场景} & \textbf{处理} \\
-\hline
-需要视觉能力（推荐） & 升级模型专属虚拟环境 \texttt{$\sim$/.xinference/virtualenv/v4/qwen3.8/} 中的 vLLM 至含 PR $\#$74499 的版本；或在 Web UI 删除该模型引擎环境后重新部署，让 Xinference 重建并拉取新版 vLLM \\
-\hline
-仅需纯文本 & 高级引擎参数加 \texttt{language\_model\_only: true}（CLI 为 \texttt{--language-model-only}），跳过视觉塔加载，绕开全部 \texttt{visual.*} 映射问题 \\
-\hline
-权重分片可能缺失 & 核对 \texttt{model.safetensors.index.json} 中是否包含 \texttt{model.visual.*} 与 \texttt{model.language\_model.*}；视觉权重常位于最后 1--2 个分片，下载中断或改键名的量化/微调版易缺 \\
-\hline
-彻底绕开 vLLM & \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} + 上下文 32768；需视觉时配套 \texttt{mmproj} 文件 \\
-\hline
-\end{tabularx}
-\end{table}
+\textbf{按 PID 区分多次尝试}仍是通用排障要点：同一时段可能出现多个 EngineCore 进程
+（本次另有 \texttt{09:15:10} 报 503 的 \texttt{pid=1069207}），须对照各自的 traceback 尾部归因；
+尤其不要把 \texttt{modules\_to\_not\_convert} 这类配置打印误判为权重加载失败。
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
@@ -1983,6 +1964,8 @@ sed -n "$((N-30)),$((N+3))p" /tmp/xinf_0914.log
 \texttt{killed by signal 9 (SIGKILL)} / \texttt{dmesg} 有 OOM & 同上；先清残留 worker 或占用显存的进程，共享约定下服务限额 0.62（约 30\,GB） \\
 \hline
 \texttt{ptxas} / Triton 编译失败 & 确认 CUDA Toolkit，设 \texttt{TRITON\_PTXAS\_PATH} 指向系统 \texttt{ptxas} \\
+\hline
+\texttt{Failed to find C compiler}（Triton \texttt{CudaUtils} 编译失败） & \texttt{sudo apt-get install -y build-essential}；systemd user 服务显式注入 \texttt{CC=/usr/bin/gcc}、\texttt{CXX=/usr/bin/g++} 后重启，参见第 \ref{sec:engine_core_no_c_compiler} 节 \\
 \hline
 多进程初始化异常、ABI 冲突 & 取消 \texttt{PYTORCH\_CUDA\_ALLOC\_CONF} / \texttt{PYTORCH\_ALLOC\_CONF} 中的 \texttt{expandable\_segments:True} 做对照；核对模型虚拟环境 vLLM 与 torch/CUDA 版本 \\
 \hline
