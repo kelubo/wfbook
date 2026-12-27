@@ -2017,9 +2017,9 @@ nvidia-smi | head -5
 VER=$(lsb_release -rs); REPO="ubuntu${VER//./}"
 wget https://developer.download.nvidia.com/compute/cuda/repos/${REPO}/x86_64/cuda-keyring_1.1-1_all.deb
 sudo dpkg -i cuda-keyring_1.1-1_all.deb && sudo apt-get update
-# 仅装工具链，不装驱动；版本按上面两项取较小值，如 12.8
-sudo apt-get install -y cuda-toolkit-12-8
-sudo ln -sfn /usr/local/cuda-12.8 /usr/local/cuda
+# 仅装工具链，不装驱动；版本按上面两项取较小值，本机实测为 13.0
+sudo apt-get install -y cuda-toolkit-13-0
+sudo ln -sfn /usr/local/cuda-13.0 /usr/local/cuda
 /usr/local/cuda/bin/nvcc --version
 
 # 3. systemd user 服务显式注入 CUDA_HOME（服务默认 PATH 不含 /usr/local/cuda/bin）
@@ -2031,6 +2031,14 @@ systemctl --user daemon-reexec && systemctl --user restart xinference
 CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
   -c "from flashinfer.sampling import get_sampling_module; get_sampling_module().build_and_load(); print('flashinfer sampling OK')"
 \end{lstlisting}
+
+\begin{sloppypar}
+\textbf{本机实测版本（2026-12-27）}：\texttt{nvidia-smi} 显示
+\texttt{NVIDIA-SMI 620.73.04}、\texttt{CUDA UMD Version: 13.5}（驱动支持 CUDA 13.x，
+满足 CUDA 13.0 所需的 $\ge 580.65.06$），模型虚拟环境
+\texttt{torch.version.cuda=13.0}，故工具链选 \texttt{cuda-toolkit-13-0}
+并与 \texttt{/usr/local/cuda} 建立软链；不可错装 12.x 工具链。
+\end{sloppypar}
 
 \begin{sloppypar}
 若不想改动系统目录，可用 \texttt{conda install -n xinference -c nvidia cuda-nvcc cuda-cudart-dev}
