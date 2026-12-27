@@ -2092,9 +2092,10 @@ of which 42.43 GiB is allocated by PyTorch.
 \begin{sloppypar}
 此时模型权重与 profiling 激活已占满 \texttt{gpu\_memory\_utilization=0.9} 的预算，
 连最小 KV cache（1.53\,GiB）都分配不出。Web UI 部署 \texttt{qwen3.8} 时将上下文降到
-16384，``高级引擎参数''填 \texttt{gpu\_memory\_utilization: 0.62} 与
+16384，``高级引擎参数''先填 \texttt{gpu\_memory\_utilization: 0.75} 与
 \texttt{enforce\_eager: true}（跳过 CUDA graph 捕获与对应 profiling，直接消除该报错点）；
-仍 OOM 则继续降到 0.55，或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M}。
+0.62 已实测过低、会导致 KV cache 无可用内存，详见下文；若仍 OOM，改用
+\texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M}。
 \end{sloppypar}
 
 \paragraph{给其他系统预留显存（多进程共享单卡）}
@@ -2232,7 +2233,7 @@ Web UI 中的 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M} 是\te
 点「添加」，按 key/value 逐条填写：
 
 \begin{lstlisting}
-gpu_memory_utilization    0.62
+gpu_memory_utilization    0.75
 enforce_eager             true
 \end{lstlisting}
 
@@ -2250,7 +2251,7 @@ uid = client.launch_model(
     model_name="qwen3.8", model_engine="vLLM",
     model_size_in_billions=27, model_format="fp8", quantization="FP8",
     context_length=16384, n_gpu=1,
-    gpu_memory_utilization=0.62, enforce_eager=True,
+    gpu_memory_utilization=0.75, enforce_eager=True,
 )
 \end{lstlisting}
 
@@ -2259,6 +2260,37 @@ uid = client.launch_model(
 \texttt{max\_num\_batched\_tokens}、\texttt{max\_model\_len}、
 \texttt{gpu\_memory\_utilization} 与 \texttt{enforce\_eager}
 （\texttt{reload\_model}），无需重建引擎。
+\end{sloppypar}
+
+\paragraph{实测：KV cache 无可用内存（\texttt{gpu\_memory\_utilization=0.62} 过低，2026-12-27）}
+启用 \texttt{enforce\_eager: true} 后 CUDA Graph profiling 报错消失，
+EngineCore 推进到 \texttt{\_initialize\_kv\_caches}，但报：
+
+\begin{lstlisting}
+vllm/v1/core/kv_cache_utils.py:696 _check_enough_kv_cache_memory
+ValueError: No available memory for the cache blocks.
+Try increasing `gpu_memory_utilization` when initializing the engine.
+\end{lstlisting}
+
+\begin{sloppypar}
+vLLM 官方排障文档指出：该报错意味着模型权重与激活已占满
+\texttt{gpu\_memory\_utilization} 预算，须提高该比例或让模型更省显存。
+本机 0.62 $\times$ 44.44\,GiB $\approx$ 27.55\,GiB，而 \texttt{qwen3.8} 27B \texttt{fp8}
+权重约 27\,GiB，余量不足一个 KV cache block；故 \texttt{0.62} 是预算下限而非推荐值，
+而 0.9 又过高，会触发 CUDA Graph profiling 阶段 OOM。实操应保持
+\texttt{enforce\_eager: true} 与上下文 16384，按 \texttt{0.70 $\to$ 0.75 $\to$ 0.78}
+逐步上调，取能启动成功的最小值（预留 8--10\,GiB 给其他系统时对应 0.78--0.82）。
+\end{sloppypar}
+
+\begin{lstlisting}
+grep -nE "Free memory on device|Model loading took|Available KV cache memory|GPU KV cache size|non-torch|enforce_eager|gpu_memory_utilization|max_model_len" /tmp/xinf_new.log | tail -40
+nvidia-smi --query-gpu=memory.total,memory.used,memory.free --format=csv
+\end{lstlisting}
+
+\begin{sloppypar}
+若 0.78--0.82 仍报同样错误，说明 \texttt{fp8} 权重加激活无法在预留显存下容纳
+KV cache，应改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M}
+（主权重 16.56\,GB + 投影器 0.93\,GB，省 6--7\,GiB）。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
@@ -2271,7 +2303,9 @@ uid = client.launch_model(
 \hline
 \textbf{日志真根因} & \textbf{处理} \\
 \hline
-\texttt{CUDA out of memory} / \texttt{Free memory is less than desired GPU memory utilization}（最常见） & vLLM 默认 \texttt{gpu\_memory\_utilization=0.9}（预占约 43\,GB），叠加默认 262144 上下文的 KV cache 与 JIT 峰值，27B \texttt{fp8}（约 27\,GB）也会爆；上下文压到 32768，高级引擎参数设 \texttt{gpu\_memory\_utilization: 0.62}（CLI 为 \texttt{--gpu\_memory\_utilization 0.62}）；若 OOM 发生在 \texttt{profile\_cudagraph\_memory}，另设 \texttt{enforce\_eager: true} 跳过 CUDA graph 捕获；或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} \\
+\texttt{CUDA out of memory} / \texttt{Free memory is less than desired GPU memory utilization}（最常见） & vLLM 默认 \texttt{gpu\_memory\_utilization=0.9}（预占约 43\,GB），叠加默认 262144 上下文的 KV cache 与 JIT 峰值，27B \texttt{fp8}（约 27\,GB）也会爆；上下文压到 16384，高级引擎参数设 \texttt{gpu\_memory\_utilization: 0.75}（CLI 为 \texttt{--gpu\_memory\_utilization 0.75}）；若 OOM 发生在 \texttt{profile\_cudagraph\_memory}，另设 \texttt{enforce\_eager: true} 跳过 CUDA graph 捕获；或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M} \\
+\hline
+\texttt{No available memory for the cache blocks}（\texttt{\_check\_enough\_kv\_cache\_memory}） & 权重与激活已占满 \texttt{gpu\_memory\_utilization} 预算，连一个 KV cache block 都放不下；保持 \texttt{enforce\_eager: true} 与上下文 16384，把比例按 0.70 $\to$ 0.75 $\to$ 0.78 上调；仍失败则改 \texttt{llama.cpp} + \texttt{UD-Q4\_K\_M} \\
 \hline
 \texttt{killed by signal 9 (SIGKILL)} / \texttt{dmesg} 有 OOM & 同上；先清残留 worker 或占用显存的进程，共享约定下服务限额 0.62（约 30\,GB） \\
 \hline
