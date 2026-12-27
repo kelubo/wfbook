@@ -2226,6 +2226,41 @@ Web UI 中的 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M} 是\te
 继续 \texttt{vLLM} 前应先用前述大文件与日志定位命令确认其实际路径，避免重复下载 27\,GB。
 \end{sloppypar}
 
+\paragraph{Web UI 中 vLLM 高级引擎参数的位置与填法（2026-12-27）}
+部署弹窗向下滚动至表单末尾，展开\textbf{「高级配置」}折叠面板，
+在\textbf{「引擎参数」}组的\textbf{「附加参数」}（提示语：``传递给推理引擎的附加参数''）
+点「添加」，按 key/value 逐条填写：
+
+\begin{lstlisting}
+gpu_memory_utilization    0.62
+enforce_eager             true
+\end{lstlisting}
+
+\begin{sloppypar}
+「上下文长度」须用弹窗上方独立控件设为 16384，不要在附加参数里重复填
+\texttt{max\_model\_len}：Xinference v4.1.0 起统一上下文长度并映射到
+\texttt{max\_model\_len}，与原生引擎参数冲突时会被拒绝。
+若 Web UI 把 \texttt{true} 当字符串处理导致类型错误，可改用 SDK 传原生布尔：
+\end{sloppypar}
+
+\begin{lstlisting}
+from xinference.client import Client
+client = Client("http://127.0.0.1:9997")
+uid = client.launch_model(
+    model_name="qwen3.8", model_engine="vLLM",
+    model_size_in_billions=27, model_format="fp8", quantization="FP8",
+    context_length=16384, n_gpu=1,
+    gpu_memory_utilization=0.62, enforce_eager=True,
+)
+\end{lstlisting}
+
+\begin{sloppypar}
+另：vLLM 支持对运行中模型热修改 \texttt{max\_num\_seqs}、
+\texttt{max\_num\_batched\_tokens}、\texttt{max\_model\_len}、
+\texttt{gpu\_memory\_utilization} 与 \texttt{enforce\_eager}
+（\texttt{reload\_model}），无需重建引擎。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
