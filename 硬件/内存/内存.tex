@@ -50,7 +50,7 @@
 
 \title{\heiti\zihao{0} 内存}
 \author{WangFei}
-\date{\today}
+\date{2026年7月21日}
 
 \begin{document}
 
@@ -215,6 +215,7 @@
 \end{enumerate}
 
 \section{内存通道}
+\label{sec:memory_channels}
 
 内存通道是数据传输的路径：
 
@@ -223,6 +224,50 @@
     \item \textbf{双通道}：两条并行数据通路，带宽翻倍
     \item \textbf{三通道/四通道}：更高带宽，常见于服务器
 \end{enumerate}
+
+\subsection{4 个插槽分别插 1、2、3、4 条同规格内存的效果}
+
+\textbf{插槽数不等于通道数}。桌面平台（如 Intel Core Ultra 9 285K + Z890）为
+2 通道、每通道 2 个插槽（A1/A2 属通道 A，B1/B2 属通道 B），插满 4 条仍是双通道
+（2DPC，Two DIMMs Per Channel），不会变成四通道。以单条容量为 $C$ 计：
+
+\begin{table}[htbp]
+\centering
+\caption{双通道 4 插槽平台插 1--4 条同规格内存对比}
+\footnotesize
+\begin{tabularx}{\textwidth}{|p{1.5cm}|p{2.2cm}|p{1.6cm}|p{2.8cm}|X|}
+\hline
+\textbf{条数} & \textbf{通道状态} & \textbf{总容量} & \textbf{有效带宽} & \textbf{频率、稳定性与建议} \\
+\hline
+1 条 & 单通道 & $C$ & $1\times$ & 最容易上高频；插 A2（远端优先槽），仅适合点亮或临时使用，核显与内存带宽受限最明显 \\
+\hline
+2 条 & 双通道 1DPC & $2C$ & $2\times$ & 频率最高、最稳，XMP 最容易过；\textbf{插 A2 + B2（第 2、4 槽）}，性能与性价比最佳 \\
+\hline
+3 条 & 非对称双通道（Flex Mode） & $3C$ & 前 $2C$ 双通道 + 后 $1C$ 单通道 & 一侧 2DPC、一侧 1DPC，频率按较差一侧下调且负载不对称；不推荐，除非容量刚需 \\
+\hline
+4 条 & 双通道 2DPC & $4C$ & 仍为 $2\times$，不会比 2 条翻倍 & 每通道电气负载翻倍，频率下调、时序放宽、XMP 更难稳定，需更好散热；容量优先时选同料号套条 \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{sloppypar}
+\textbf{要点}：（1）2 条 $\to$ 4 条只增加容量、不增加通道数，而带宽近似正比于
+频率 $\times$ 位宽 $\times$ 通道数，4 条时频率往往下降，带宽可能不升反降；
+（2）3 条是最不推荐的组合，Intel Flex Mode 只有前 $2C$ 跑双通道，其余 $1C$ 退回单通道；
+（3）2DPC 主板上每通道只插 1 条时应插远端槽 A2/B2（Intel 官方要求优先填充远端槽以减小信号反射），
+4 条全插则务必使用同品牌、同型号、同料号与同 CL 的套条，Intel 指出只有
+2DPC 每通道两条相同料号才能达到目标速度，混插不保证频率甚至可能无法启动；
+（4）DDR5 每条 DIMM 内部有两个 32 位子通道（合计 64 位），这与 CPU 侧的双通道属于不同层级，不可混淆。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{本机对照}：Core Ultra 9 285K 官方支持 DDR5 6400\,MT/s、2 通道、最大 256\,GB；
+ProArt Z890-CREATOR WIFI 为 4×DIMM 双通道架构，官网标称最高 9066+\,MT/s（超频）、256\,GB
+（早期版手册写 192\,GB），手册特别提醒满负载 4 DIMMs 或超频时内存条可能需要更佳散热。
+若当前为 DDR5 4800\,CL40，先确认实际插条数：只插 1 条时补成 A2+B2 双通道收益最大
+（核显尤其明显）；已 4 条满插时 4800 多半是 2DPC 降频或保守 SPD 所致，可用
+\texttt{dmidecode -t memory} 查看各槽状态后再决定是否改为 2 条高频套条。
+\end{sloppypar}
 
 \part{内存类型与技术}
 
@@ -256,7 +301,7 @@
 \begin{enumerate}
     \item \textbf{带宽}：DDR5带宽是DDR4的两倍
     \item \textbf{电压}：DDR5更低（1.1V vs 1.2V）
-    \item \textbf{架构}：DDR5采用双通道设计（每个模块内两个通道）
+    \item \textbf{架构}：DDR5 单条 DIMM 内部有两个 32 位子通道（合计 64 位），与 CPU 侧的``双通道内存架构''不是同一层级，参见第 \ref{sec:memory_channels} 节
     \item \textbf{PMIC}：DDR5集成电源管理芯片
 \end{enumerate}
 
