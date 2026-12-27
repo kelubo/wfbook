@@ -636,6 +636,7 @@ Xinference 是一个多引擎管理平台，本身不解决"一个模型怎么�
 \end{itemize}
 
 \subsection{并发数：真正的分水岭}
+\label{sec:concurrency}
 
 \begin{table}[htbp]
     \centering
@@ -2187,6 +2188,44 @@ Web UI 部署弹窗实测为 \texttt{llama.cpp} + \texttt{ggufv2} + 模型大小
 不依赖 \texttt{CC}/\texttt{CXX}、\texttt{CUDA\_HOME}、\texttt{nvcc}、\texttt{ninja}、
 Triton 与 FlashInfer，可直接绕开 \texttt{vLLM} 引擎的编译链与 CUDA Graph OOM。
 
+\paragraph{换引擎决策：继续 vLLM fp8 还是改 llama.cpp GGUF（2026-12-27）}
+此前实际报错的部署走 \texttt{vLLM} + \texttt{fp8}（权重约 27\,GiB）；
+Web UI 中的 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M} 是\textbf{备选方案}，
+并非已切换。二者取舍如下：
+
+\begin{table}[htbp]
+\centering
+\caption{\texttt{qwen3.8} 在 RTX 4090D 48G 上两条引擎路径对比}
+\footnotesize
+\begin{tabularx}{\textwidth}{|p{2.6cm}|X|X|}
+\hline
+\textbf{维度} & \textbf{继续 vLLM + fp8} & \textbf{改 llama.cpp + UD-Q4\_K\_M} \\
+\hline
+模型下载 & 零下载，沿用现有 fp8 权重 & 首次下载约 17.5\,GB（一次性） \\
+\hline
+当前状态 & C 编译器 / \texttt{nvcc} 13.5 / \texttt{ninja} 三道障碍已过，仅剩显存参数 & 尚未部署，需先拉权重 \\
+\hline
+32K 显存 & 约 29\,GB（fp8 权重 27\,GB） & 约 20.4\,GiB，省 6--7\,GiB \\
+\hline
+给其他系统预留 & 超 10\,GiB 即紧，须 \texttt{enforce\_eager: true} & 预留 16--20\,GiB 仍从容 \\
+\hline
+并发吞吐 & 多人并发主场（10--20$\times$ 优势，见第 \ref{sec:concurrency} 节） & 单人接近，高并发不如 vLLM \\
+\hline
+工具链依赖 & 需 CUDA Toolkit / \texttt{CC} / \texttt{CXX} / \texttt{ninja}（已装好） & 完全不依赖上述工具链 \\
+\hline
+\end{tabularx}
+\end{table}
+
+\begin{sloppypar}
+\textbf{判据}：若单卡需同时运行其他系统且以单人/少量调用为主，换
+\texttt{llama.cpp} 值得（一次 17.5\,GB 下载换取 6--7\,GiB 常驻显存，并彻底绕开
+\texttt{vLLM} 编译链）；若作为多人并发 API 服务，则留 \texttt{vLLM} 更合适，
+编译链已修完，只需把部署参数改为 \texttt{gpu\_memory\_utilization: 0.62}、
+\texttt{enforce\_eager: true}、上下文 16384 再试，零下载成本。另注意
+\texttt{/root/.xinference/cache} 为空时 fp8 权重也不在默认缓存目录，
+继续 \texttt{vLLM} 前应先用前述大文件与日志定位命令确认其实际路径，避免重复下载 27\,GB。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
@@ -2219,7 +2258,7 @@ Triton 与 FlashInfer，可直接绕开 \texttt{vLLM} 引擎的编译链与 CUDA
 \subsection{4090D 上的推荐绕行方案}
 
 \begin{sloppypar}
-部署 \texttt{qwen3.8} 时，模型引擎选 \texttt{llama.cpp} $\to$ 格式 \texttt{ggufv2} $\to$ 大小 27 $\to$ 量化 \texttt{Q4\_K\_M} $\to$ 上下文 32768，可绕开 vLLM EngineCore；若坚持 \texttt{vLLM}，则选 \texttt{fp8} + 上下文 32768 + \texttt{gpu\_memory\_utilization=0.62}。失败记录可在 Web UI``运行模型''页面点``清除失败记录''，或执行 \texttt{DELETE /v1/models/\{model\_uid\}}（只清状态记录，保留已缓存模型文件）。
+部署 \texttt{qwen3.8} 时，模型引擎选 \texttt{llama.cpp} $\to$ 格式 \texttt{ggufv2} $\to$ 大小 27 $\to$ 量化 \texttt{UD-Q4\_K\_M} $\to$ 多模态投影器 \texttt{mmproj-BF16.gguf} $\to$ 上下文 32768，可绕开 vLLM EngineCore；若坚持 \texttt{vLLM}，则选 \texttt{fp8} + 上下文 16384 + \texttt{gpu\_memory\_utilization: 0.62} + \texttt{enforce\_eager: true}。失败记录可在 Web UI``运行模型''页面点``清除失败记录''，或执行 \texttt{DELETE /v1/models/\{model\_uid\}}（只清状态记录，保留已缓存模型文件）。
 \end{sloppypar}
 
 \section{Docker 共享内存不足}
