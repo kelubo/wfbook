@@ -2156,6 +2156,27 @@ du -sh /root/.xinference/cache/*
 find /root/.xinference/cache \( -iname '*qwen3.8*' -o -iname '*.gguf' \) | head -30
 \end{lstlisting}
 
+\paragraph{缓存目录无权重时先定位实际路径（2026-12-27 实测）}
+本机 \texttt{du -sh /root/.xinference/cache/*} 仅见 \texttt{v2}（340\,K）与
+\texttt{vllm-reasoning}（8\,K），并无模型权重；但 EngineCore 已能加载权重并推进到
+KV cache profiling，说明权重位于其他路径或以 \texttt{model\_path} 指定，
+不可仅凭 \texttt{cache} 目录为空就判定需要重新下载。应先定位大文件与日志路径：
+
+\begin{lstlisting}
+find /root /opt /data /mnt /home -type f -size +1G \
+  -printf '%s %p\n' 2>/dev/null | sort -rn | head -30
+du -sh /root/.cache/huggingface /root/.cache/modelscope /root/.xinference 2>/dev/null
+journalctl --user -u xinference --no-pager --since "2 hours ago" \
+  | grep -iE "model_path|qwen3\.8|safetensors|Loading.*weights" | head -30
+\end{lstlisting}
+
+\begin{sloppypar}
+另注意：通过终端粘贴 \texttt{find ... \textbackslash( ... \textbackslash)} 时，
+反斜杠括号可能被吃掉并显示为 \texttt{\$}，导致
+\texttt{find: paths must precede expression: '\$'}；改用不带括号的多个
+\texttt{-iname} 或先按文件大小筛选即可规避。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
