@@ -1860,6 +1860,51 @@ nvidia-smi --query-compute-apps=pid,used_memory --format=csv
 nvidia-smi --query-gpu=memory.used,memory.free --format=csv
 \end{lstlisting}
 
+\subsection{三项诊断全阴性时的判读与深挖（2026-12-27 实测）}
+\label{sec:engine_core_all_negative}
+
+在 \texttt{gpu-dev3} 部署 \texttt{qwen3.8}（vLLM V1）时实测上述三条命令，结果全阴性：
+\texttt{journalctl} 中只有上层 Xinference 反复包装的同一条 Traceback 与 \texttt{Failed core proc(s): \{\}}，
+无 \texttt{CUDA}/\texttt{OOM}/\texttt{killed} 行；\texttt{dmesg -T} 无 OOM kill；
+\texttt{nvidia-smi} 无计算进程，显存仅 4\,MiB 占用、45502\,MiB 空闲；
+\texttt{\_launch\_builtin\_model} 耗时 26\,s（\texttt{elapsed\_ms=26910.713}）后报 503。
+
+\textbf{判读}：排除显存争用、内核 OOM kill 与残留 GPU 进程。EngineCore 子进程在申请显存之前、
+于更早的初始化阶段（动态库加载、CUDA 上下文建立、进程间握手）就已退出或卡死；26\,s 接近
+\texttt{wait\_for\_engine\_startup} 的启动等待上限。\texttt{-n 300} 只看最后 300 行，
+真正的第一条异常往往已被后续重复堆栈顶掉，或仅出现在子进程的 stderr 中。
+
+\textbf{深挖步骤}：
+
+\begin{lstlisting}
+# 1. 按故障时间窗取全量日志，不按行数截断、不过滤关键字
+journalctl --user -u xinference --no-pager \
+  --since "2026-12-27 09:14:00" --until "2026-12-27 09:15:30"
+
+# 2. 找首次出现位置，再看它之前 80 行（N 为 grep 输出的行号）
+journalctl --user -u xinference --no-pager --since "2026-12-27 09:00:00" \
+  | grep -n "Engine core initialization failed" | head -1
+# ... | sed -n "$((N-80)),$((N+10))p"
+
+# 3. 查 Xinference 自身日志中的 cudnn / cublas / ptxas / shm 报错
+ls -lt ~/.xinference/logs/ 2>/dev/null
+grep -iE "error|exception|cudnn|cublas|ptxas|shm|semaphore" ~/.xinference/logs/*.log | tail -50
+
+# 4. 检查动态库串扰（典型真根因：Could not load symbol cudnnGetLibConfig）
+env | grep -iE "LD_LIBRARY_PATH|CUDA|PYTORCH|VLLM"
+
+# 5. 用模型专属 vLLM 虚拟环境手工复现，让子进程 stderr 直接落盘
+VLLM_LOG_LEVEL=DEBUG /root/.xinference/virtualenv/v4/qwen3.8/bin/python \
+  -m vllm.entrypoints.openai.api_server \
+  --model <模型本地路径> --max-model-len 32768 --gpu-memory-utilization 0.62 \
+  2>&1 | tee vllm_debug.log
+\end{lstlisting}
+
+若手工复现成功而 Xinference 内失败，说明是服务进程的环境变量或 IPC 差异；
+若同样失败，\texttt{vllm\_debug.log} 末尾即为可直接对症的第一条真根因。此类``全阴性 + 启动超时''
+的高频原因还有 \texttt{LD\_LIBRARY\_PATH} 指向其他 Python 环境的 cudnn/cublas、\texttt{/dev/shm} 不足、
+首次 JIT 编译超时，以及驱动与 CUDA Toolkit 版本不匹配（参见 vLLM issue $\#$33040、$\#$45626）。
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
