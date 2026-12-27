@@ -1917,15 +1917,18 @@ RuntimeError: Failed to find C compiler. Please specify via CC environment varia
               or set triton.knobs.build.impl.
 \end{lstlisting}
 
+\begin{sloppypar}
 调用链为 \texttt{EngineCoreProc.\_\_init\_\_} $\to$ \texttt{\_initialize\_kv\_caches} $\to$
 \texttt{model\_executor.determine\_available\_memory()} $\to$ \texttt{collective\_rpc}。
 Triton 首次初始化需用 C 编译器编译 \texttt{CudaUtils} C 扩展，系统找不到 \texttt{gcc}/\texttt{cc}，
 故在显存 profiling 阶段即失败，尚未申请显存。这解释了\texttt{显存全空、无 OOM、无 CUDA 报错}的现象。
 同段日志中的 \texttt{model.visual.blocks.*} 等大段权重名清单\textbf{并非报错}，而是
-\texttt{config.json} 的 \texttt{quantization\_config.modules\_to\_not\_convert}（FP8 量化排除视觉塔的层名列表）；
-\texttt{Support for Transformers v4 is deprecated} 也只是弃用警告。实际配置为
-vLLM v0.21.0、\texttt{Qwen3\_5ForConditionalGeneration}（\texttt{model\_type=qwen3\_5}）、
-\texttt{quantization=fp8}、\texttt{max\_seq\_len=32768}、\texttt{dtype=torch.bfloat16}、\texttt{enforce\_eager=False}。
+\texttt{config.json} 的 \texttt{quantization\_config.}``\texttt{modules\_to\_not\_convert}''
+（FP8 量化排除视觉塔的层名列表）；\texttt{Support for Transformers v4 is deprecated} 也只是弃用警告。
+实际配置为 vLLM v0.21.0、\texttt{Qwen3\_5ForConditionalGeneration}（\texttt{model\_type=qwen3\_5}）、
+\texttt{quantization=fp8}、\texttt{max\_seq\_len=32768}、\texttt{dtype=torch.bfloat16}、
+\texttt{enforce\_eager=False}。
+\end{sloppypar}
 
 \begin{lstlisting}
 journalctl --user -u xinference --no-pager \
@@ -1941,7 +1944,8 @@ systemctl --user edit xinference
 # [Service] 段加入 Environment=CC=/usr/bin/gcc 与 Environment=CXX=/usr/bin/g++
 systemctl --user daemon-reexec && systemctl --user restart xinference
 # 单测确认 Triton 驱动可编译
-/root/.xinference/virtualenv/v4/qwen3.8/bin/python -c \
+# 注意 v4 虚拟环境路径为 v4/{model}/{engine}/{python_version}，不可少写 vllm/3.11.18 两级
+/root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python -c \
   "from triton.backends.nvidia.driver import CudaUtils; CudaUtils(); print('Triton CudaUtils OK')"
 \end{lstlisting}
 
