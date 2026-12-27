@@ -1894,7 +1894,7 @@ grep -iE "error|exception|cudnn|cublas|ptxas|shm|semaphore" ~/.xinference/logs/*
 env | grep -iE "LD_LIBRARY_PATH|CUDA|PYTORCH|VLLM"
 
 # 5. 用模型专属 vLLM 虚拟环境手工复现，让子进程 stderr 直接落盘
-VLLM_LOG_LEVEL=DEBUG /root/.xinference/virtualenv/v4/qwen3.8/bin/python \
+VLLM_LOG_LEVEL=DEBUG /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
   -m vllm.entrypoints.openai.api_server \
   --model <模型本地路径> --max-model-len 32768 --gpu-memory-utilization 0.62 \
   2>&1 | tee vllm_debug.log
@@ -1948,6 +1948,16 @@ systemctl --user daemon-reexec && systemctl --user restart xinference
 /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python -c \
   "from triton.backends.nvidia.driver import CudaUtils; CudaUtils(); print('Triton CudaUtils OK')"
 \end{lstlisting}
+
+\textbf{单测验证结果（2026-12-27）}：在正确虚拟环境
+\texttt{/root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python} 下执行上述单测，
+输出 \texttt{Triton CudaUtils OK}，表明 \texttt{CudaUtils} C 扩展已能正常编译加载，
+\texttt{Failed to find C compiler} 这一层障碍已排除。编译期
+\texttt{pyconfig.h:1793} 的 \texttt{\_POSIX\_C\_SOURCE} 重定义警告
+（与 glibc \texttt{/usr/include/features.h} 的 \texttt{202405L} 定义不同）无害，
+不影响结果。\textbf{但单测通过不等于部署已恢复}：仍须重启
+\texttt{xinference} 服务后重新部署 \texttt{qwen3.8}，以 EngineCore 不再报 503
+作为最终闭环判据。
 
 \textbf{按 PID 区分多次尝试}仍是通用排障要点：同一时段可能出现多个 EngineCore 进程
 （本次另有 \texttt{09:15:10} 报 503 的 \texttt{pid=1069207}），须对照各自的 traceback 尾部归因；
