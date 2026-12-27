@@ -2043,6 +2043,23 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 \end{sloppypar}
 
 \begin{sloppypar}
+\textbf{后续依赖（2026-12-27 实测）}：补齐 \texttt{CUDA\_HOME} 后
+\texttt{flashinfer} 已走到 \texttt{run\_ninja}，但报
+\texttt{FileNotFoundError: [Errno 2] No such file or directory: 'ninja'}，
+即系统缺 \texttt{ninja} 构建工具（\texttt{cpp\_ext.py:332} 直接按 \texttt{PATH}
+调用 \texttt{ninja}）。执行 \texttt{sudo apt-get install -y ninja-build} 后
+重跑单测即可；systemd user 服务默认 \texttt{PATH} 含 \texttt{/usr/bin}，
+故装到系统路径即可被服务进程找到。
+\end{sloppypar}
+
+\begin{lstlisting}
+sudo apt-get install -y ninja-build
+which ninja && ninja --version
+CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
+  -c "from flashinfer.sampling import get_sampling_module; get_sampling_module().build_and_load(); print('flashinfer sampling OK')"
+\end{lstlisting}
+
+\begin{sloppypar}
 若不想改动系统目录，可用 \texttt{conda install -n xinference -c nvidia cuda-nvcc cuda-cudart-dev}
 在 conda 环境内补齐工具链，并设 \texttt{CUDA\_HOME=/opt/miniconda3/envs/xinference}；
 单独 pip 安装 \texttt{nvidia-cuda-nvcc-cu12} 只有 \texttt{nvcc} 而缺
