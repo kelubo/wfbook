@@ -2029,7 +2029,7 @@ systemctl --user daemon-reexec && systemctl --user restart xinference
 
 # 4. 单测 FlashInfer 采样模块 JIT 编译
 CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
-  -c "from flashinfer.sampling import get_sampling_module; get_sampling_module().build_and_load(); print('flashinfer sampling OK')"
+  -c "from flashinfer.sampling import get_sampling_module; m = get_sampling_module(); print('flashinfer sampling OK', type(m))"
 \end{lstlisting}
 
 \begin{sloppypar}
@@ -2056,7 +2056,7 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 sudo apt-get install -y ninja-build
 which ninja && ninja --version
 CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/bin/python \
-  -c "from flashinfer.sampling import get_sampling_module; get_sampling_module().build_and_load(); print('flashinfer sampling OK')"
+  -c "from flashinfer.sampling import get_sampling_module; m = get_sampling_module(); print('flashinfer sampling OK', type(m))"
 \end{lstlisting}
 
 \begin{sloppypar}
@@ -2064,6 +2064,15 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 在 conda 环境内补齐工具链，并设 \texttt{CUDA\_HOME=/opt/miniconda3/envs/xinference}；
 单独 pip 安装 \texttt{nvidia-cuda-nvcc-cu12} 只有 \texttt{nvcc} 而缺
 \texttt{include/} 与 \texttt{lib64/}，flashinfer JIT 仍可能编译失败，故不作首选。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{单测写法注意}：\texttt{flashinfer/sampling.py} 中
+\texttt{get\_sampling\_module()} 是带 \texttt{@functools.cache} 的工厂，
+内部已调用 \texttt{gen\_sampling\_module().build\_and\_load()} 并返回
+\texttt{SimpleNamespace} 算子模块，故不可在其返回值上再链式调用
+\texttt{.build\_and\_load()}（会报 \texttt{AttributeError}）；
+单测只需调用 \texttt{get\_sampling\_module()} 本身即可。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
