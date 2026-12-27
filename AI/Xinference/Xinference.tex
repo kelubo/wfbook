@@ -2017,9 +2017,9 @@ nvidia-smi | head -5
 VER=$(lsb_release -rs); REPO="ubuntu${VER//./}"
 wget https://developer.download.nvidia.com/compute/cuda/repos/${REPO}/x86_64/cuda-keyring_1.1-1_all.deb
 sudo dpkg -i cuda-keyring_1.1-1_all.deb && sudo apt-get update
-# 仅装工具链，不装驱动；版本按上面两项取较小值，本机实测为 13.0
-sudo apt-get install -y cuda-toolkit-13-0
-sudo ln -sfn /usr/local/cuda-13.0 /usr/local/cuda
+# 仅装工具链，不装驱动；版本须在发行版源中存在且不超过驱动支持上限，本机实测为 13.5
+sudo apt-get install -y cuda-toolkit-13-5
+sudo ln -sfn /usr/local/cuda-13.5 /usr/local/cuda
 /usr/local/cuda/bin/nvcc --version
 
 # 3. systemd user 服务显式注入 CUDA_HOME（服务默认 PATH 不含 /usr/local/cuda/bin）
@@ -2033,11 +2033,13 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 \end{lstlisting}
 
 \begin{sloppypar}
-\textbf{本机实测版本（2026-12-27）}：\texttt{nvidia-smi} 显示
-\texttt{NVIDIA-SMI 620.73.04}、\texttt{CUDA UMD Version: 13.5}（驱动支持 CUDA 13.x，
-满足 CUDA 13.0 所需的 $\ge 580.65.06$），模型虚拟环境
-\texttt{torch.version.cuda=13.0}，故工具链选 \texttt{cuda-toolkit-13-0}
-并与 \texttt{/usr/local/cuda} 建立软链；不可错装 12.x 工具链。
+\textbf{本机实测版本（2026-12-27）}：Ubuntu 26.04（\texttt{resolute}），
+\texttt{nvidia-smi} 显示 \texttt{NVIDIA-SMI 620.73.04}、\texttt{CUDA UMD Version: 13.5}，
+模型虚拟环境 \texttt{torch.version.cuda=13.0}。\texttt{ubuntu2604} 官方源中
+\textbf{没有} \texttt{cuda-toolkit-13-0}（13.0 发布早于 26.04），故按驱动上限选
+\texttt{cuda-toolkit-13-5} 并软链 \texttt{/usr/local/cuda-13.5} $\to$
+\texttt{/usr/local/cuda}；同为 CUDA 13 major，minor version compatibility 兼容
+\texttt{torch 13.0}。安装前可用 \texttt{apt-cache search cuda-toolkit} 确认可用版本。
 \end{sloppypar}
 
 \begin{sloppypar}
