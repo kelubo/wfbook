@@ -2075,6 +2075,27 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 单测只需调用 \texttt{get\_sampling\_module()} 本身即可。
 \end{sloppypar}
 
+\paragraph{实测：CUDA Graph profiling 阶段 OOM（2026-12-27）}
+前述编译依赖全部解决后，EngineCore 推进到 \texttt{profile\_cudagraph\_memory}：
+
+\begin{lstlisting}
+gpu_model_runner.py:6051 profile_cudagraph_memory
+  -> _init_minimal_kv_cache_for_profiling -> initialize_kv_cache
+  -> _allocate_kv_cache_tensors -> torch.zeros
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 1.53 GiB.
+GPU 0 has a total capacity of 44.44 GiB of which 1.51 GiB is free.
+Including non-PyTorch memory, this process has 42.92 GiB memory in use,
+of which 42.43 GiB is allocated by PyTorch.
+\end{lstlisting}
+
+\begin{sloppypar}
+此时模型权重与 profiling 激活已占满 \texttt{gpu\_memory\_utilization=0.9} 的预算，
+连最小 KV cache（1.53\,GiB）都分配不出。Web UI 部署 \texttt{qwen3.8} 时将上下文降到
+16384，``高级引擎参数''填 \texttt{gpu\_memory\_utilization: 0.62} 与
+\texttt{enforce\_eager: true}（跳过 CUDA graph 捕获与对应 profiling，直接消除该报错点）；
+仍 OOM 则继续降到 0.55，或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M}。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
@@ -2085,7 +2106,7 @@ CUDA_HOME=/usr/local/cuda /root/.xinference/virtualenv/v4/qwen3.8/vllm/3.11.18/b
 \hline
 \textbf{日志真根因} & \textbf{处理} \\
 \hline
-\texttt{CUDA out of memory} / \texttt{Free memory is less than desired GPU memory utilization}（最常见） & vLLM 默认 \texttt{gpu\_memory\_utilization=0.9}（预占约 43\,GB），叠加默认 262144 上下文的 KV cache 与 JIT 峰值，27B \texttt{fp8}（约 27\,GB）也会爆；上下文压到 32768，高级引擎参数设 \texttt{gpu\_memory\_utilization: 0.62}（CLI 为 \texttt{--gpu\_memory\_utilization 0.62}），或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} \\
+\texttt{CUDA out of memory} / \texttt{Free memory is less than desired GPU memory utilization}（最常见） & vLLM 默认 \texttt{gpu\_memory\_utilization=0.9}（预占约 43\,GB），叠加默认 262144 上下文的 KV cache 与 JIT 峰值，27B \texttt{fp8}（约 27\,GB）也会爆；上下文压到 32768，高级引擎参数设 \texttt{gpu\_memory\_utilization: 0.62}（CLI 为 \texttt{--gpu\_memory\_utilization 0.62}）；若 OOM 发生在 \texttt{profile\_cudagraph\_memory}，另设 \texttt{enforce\_eager: true} 跳过 CUDA graph 捕获；或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} \\
 \hline
 \texttt{killed by signal 9 (SIGKILL)} / \texttt{dmesg} 有 OOM & 同上；先清残留 worker 或占用显存的进程，共享约定下服务限额 0.62（约 30\,GB） \\
 \hline
