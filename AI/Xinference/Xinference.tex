@@ -47,6 +47,7 @@
 
 % 列表格式支持，列表项向右偏移。
 \usepackage{enumitem}
+\usepackage{tabularx}
 
 % 代码块设置（带边框和行号）
 \usepackage{listings}
@@ -1838,6 +1839,57 @@ nohup xinference-local --host 0.0.0.0 --port 9997 > xinference.log 2>&1 &
     \item 执行 \texttt{nslookup modelscope.cn} 的结果
     \item xinference.log 中新的错误信息
 \end{itemize}
+
+\section{模型启动失败：Engine core initialization failed（503）}
+\label{sec:engine_core_init_failed}
+
+Xinference Web UI 部署模型时弹出：
+
+\begin{lstlisting}
+Server error: 503 - [address=0.0.0.0:44521, pid=1069207] Engine core initialization failed. See root cause above. Failed core proc(s): {}
+\end{lstlisting}
+
+\textbf{这不是 Xinference 服务崩溃}：服务仍在 9997 端口运行，503 是 Worker 内 vLLM V1 \texttt{EngineCore} 子进程初始化失败后被包装成 HTTP 503 返回；\texttt{address} 为 Worker 内部 RPC 地址，\texttt{pid} 为失败进程号。\texttt{Failed core proc(s): \{\}} 为空映射是 vLLM 已知诊断缺陷（PR $\#$45641）：子进程在启动阶段被杀（最常见是内核 OOM kill，首次 JIT 编译 FlashInfer/CUTLASS kernel 时内存峰值尤其容易触发），但 \texttt{proc.exitcode} 尚未被 reap，\texttt{finished\_procs()} 为空，故既不显示 PID 也不显示退出信号；较新版本会显示 \texttt{killed by signal 9 (SIGKILL)}。因此\textbf{真正根因在日志更上方}，不要在空花括号上纠结。
+
+\subsection{先抓真实根因}
+
+\begin{lstlisting}
+journalctl --user -u xinference --no-pager -n 300 | grep -iE -A5 -B5 "Error|Exception|Traceback|CUDA|OOM|killed|EngineCore"
+dmesg -T | grep -iE "killed process|oom" | tail -20
+nvidia-smi --query-compute-apps=pid,used_memory --format=csv
+nvidia-smi --query-gpu=memory.used,memory.free --format=csv
+\end{lstlisting}
+
+\subsection{常见根因与处理（RTX 4090D 48G）}
+
+\begin{table}[htbp]
+\centering
+\caption{Engine core initialization failed 常见根因与对策}
+\footnotesize
+\begin{tabularx}{\textwidth}{|p{4.0cm}|X|}
+\hline
+\textbf{日志真根因} & \textbf{处理} \\
+\hline
+\texttt{CUDA out of memory} / \texttt{Free memory is less than desired GPU memory utilization}（最常见） & vLLM 默认 \texttt{gpu\_memory\_utilization=0.9}（预占约 43\,GB），叠加默认 262144 上下文的 KV cache 与 JIT 峰值，27B \texttt{fp8}（约 27\,GB）也会爆；上下文压到 32768，高级引擎参数设 \texttt{gpu\_memory\_utilization: 0.62}（CLI 为 \texttt{--gpu\_memory\_utilization 0.62}），或改用 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} \\
+\hline
+\texttt{killed by signal 9 (SIGKILL)} / \texttt{dmesg} 有 OOM & 同上；先清残留 worker 或占用显存的进程，共享约定下服务限额 0.62（约 30\,GB） \\
+\hline
+\texttt{ptxas} / Triton 编译失败 & 确认 CUDA Toolkit，设 \texttt{TRITON\_PTXAS\_PATH} 指向系统 \texttt{ptxas} \\
+\hline
+多进程初始化异常、ABI 冲突 & 取消 \texttt{PYTORCH\_CUDA\_ALLOC\_CONF} / \texttt{PYTORCH\_ALLOC\_CONF} 中的 \texttt{expandable\_segments:True} 做对照；核对模型虚拟环境 vLLM 与 torch/CUDA 版本 \\
+\hline
+\texttt{tensor-parallel-size} 与 GPU 数不符 & 单卡必须为 1（Web UI``每个 Worker GPU 数量''选 \texttt{auto} 或 1） \\
+\hline
+权重缺失 / 索引文件分片名不匹配 & 核对 \texttt{model.safetensors.index.json} 与分片文件名，或切换 ModelScope 重新下载 \\
+\hline
+\end{tabularx}
+\end{table}
+
+\subsection{4090D 上的推荐绕行方案}
+
+\begin{sloppypar}
+部署 \texttt{qwen3.8} 时，模型引擎选 \texttt{llama.cpp} $\to$ 格式 \texttt{ggufv2} $\to$ 大小 27 $\to$ 量化 \texttt{Q4\_K\_M} $\to$ 上下文 32768，可绕开 vLLM EngineCore；若坚持 \texttt{vLLM}，则选 \texttt{fp8} + 上下文 32768 + \texttt{gpu\_memory\_utilization=0.62}。失败记录可在 Web UI``运行模型''页面点``清除失败记录''，或执行 \texttt{DELETE /v1/models/\{model\_uid\}}（只清状态记录，保留已缓存模型文件）。
+\end{sloppypar}
 
 \section{Docker 共享内存不足}
 \label{sec:docker_shm}
