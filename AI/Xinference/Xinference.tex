@@ -1901,9 +1901,54 @@ VLLM_LOG_LEVEL=DEBUG /root/.xinference/virtualenv/v4/qwen3.8/bin/python \
 \end{lstlisting}
 
 若手工复现成功而 Xinference 内失败，说明是服务进程的环境变量或 IPC 差异；
-若同样失败，\texttt{vllm\_debug.log} 末尾即为可直接对症的第一条真根因。此类``全阴性 + 启动超时''
-的高频原因还有 \texttt{LD\_LIBRARY\_PATH} 指向其他 Python 环境的 cudnn/cublas、\texttt{/dev/shm} 不足、
-首次 JIT 编译超时，以及驱动与 CUDA Toolkit 版本不匹配（参见 vLLM issue $\#$33040、$\#$45626）。
+若同样失败，\texttt{vllm\_debug.log} 末尾即为可直接对症的第一条真根因。
+
+\subsection{真根因实例：权重名映射不匹配（qwen3.8，2026-12-27）}
+\label{sec:engine_core_weight_mapper}
+
+按时间窗取全量日志后，在 \texttt{09:14:56} 的报错上方出现大段权重名清单（带 \texttt{(EngineCore pid=1069383)} 前缀），
+典型异常为 \texttt{ValueError: Following weights were not initialized from checkpoint}。
+清单特征：\texttt{model.visual.blocks.0..26.attn.qkv} 与 \texttt{visual.blocks.0..26.attn.qkv\_proj} 成对出现，
+另有 \texttt{deepstack\_merger\_list.0..2}、\texttt{model.visual.merger.*}、\texttt{model.language\_model.layers.0..61.*}
+（每 4 层中 3 层 \texttt{linear\_attn.*}、1 层 \texttt{self\_attn.q\_norm/k\_norm}，含 \texttt{mlp.shared\_expert\_gate}、\texttt{mlp.gate}），
+以 \texttt{lm\_head}、\texttt{model.embed\_tokens} 收尾。这是 Qwen3.5/3.8 系 VL + 混合线性注意力 MoE 架构，
+说明检查点的视觉塔权重前缀未被 vLLM 的 \texttt{hf\_to\_vllm\_mapper} 正确映射，大量参数未从 checkpoint 初始化，
+EngineCore 启动校验失败后被父进程包装成 \texttt{Failed core proc(s): \{\}}。
+\textbf{定位要点}：看到大段权重名清单时，应向上找 \texttt{ValueError} / \texttt{not found in params\_dict} 首行，
+不要再往显存或动态库方向排查。
+
+\begin{lstlisting}
+journalctl --user -u xinference --no-pager \
+  --since "2026-12-27 09:14:00" --until "2026-12-27 09:15:30" > /tmp/xinf_0914.log
+grep -n -E "ValueError|not initialized|not found in params_dict|WARNING|ERROR|EngineCore failed" \
+  /tmp/xinf_0914.log | head -30
+sed -n "$((N-30)),$((N+5))p" /tmp/xinf_0914.log   # N 为第一条 model.visual.blocks 的行号
+\end{lstlisting}
+
+上游对应 vLLM PR $\#$74499（2026-12-15，\texttt{[Bugfix][Model] Load nested Qwen3.5 vision weights}）：
+部分 Qwen3.5 导出将视觉权重放在 \texttt{model.language\_model.visual.*} 下，旧映射规则先把
+\texttt{model.language\_model.} 换成 \texttt{language\_model.model.}，把视觉张量误路由到文本主干，
+最终触发 \texttt{ValueError: Following weights were not initialized from checkpoint}；
+旧版 \texttt{qwen3\_5.py} 亦会打印 \texttt{WARNING ... not found in params\_dict, skip loading}。
+
+\begin{table}[htbp]
+\centering
+\caption{权重名映射不匹配的处理方案}
+\footnotesize
+\begin{tabularx}{\textwidth}{|p{3.8cm}|X|}
+\hline
+\textbf{场景} & \textbf{处理} \\
+\hline
+需要视觉能力（推荐） & 升级模型专属虚拟环境 \texttt{$\sim$/.xinference/virtualenv/v4/qwen3.8/} 中的 vLLM 至含 PR $\#$74499 的版本；或在 Web UI 删除该模型引擎环境后重新部署，让 Xinference 重建并拉取新版 vLLM \\
+\hline
+仅需纯文本 & 高级引擎参数加 \texttt{language\_model\_only: true}（CLI 为 \texttt{--language-model-only}），跳过视觉塔加载，绕开全部 \texttt{visual.*} 映射问题 \\
+\hline
+权重分片可能缺失 & 核对 \texttt{model.safetensors.index.json} 中是否包含 \texttt{model.visual.*} 与 \texttt{model.language\_model.*}；视觉权重常位于最后 1--2 个分片，下载中断或改键名的量化/微调版易缺 \\
+\hline
+彻底绕开 vLLM & \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M} + 上下文 32768；需视觉时配套 \texttt{mmproj} 文件 \\
+\hline
+\end{tabularx}
+\end{table}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
