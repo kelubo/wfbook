@@ -2138,6 +2138,24 @@ KV cache 与激活余量会很紧，须配合 \texttt{enforce\_eager: true} 与�
 同一 Xinference 实例上并发多个 vLLM 模型时，各模型 \texttt{utilization} 之和也应 $\le 1$。
 \end{sloppypar}
 
+\paragraph{预留显存是否需要重新下载模型权重}
+不需要。\texttt{gpu\_memory\_utilization}、\texttt{enforce\_eager} 与上下文长度都只是部署参数，
+不改动 \texttt{XINFERENCE\_HOME/cache} 中已缓存的 \texttt{fp8} 权重；重启服务、重新部署，
+乃至 Web UI``清除失败记录''或 \texttt{DELETE /v1/models/\{model\_uid\}}，都只清状态记录、
+不删缓存文件。前面补装的 \texttt{build-essential}、CUDA Toolkit 13.5、\texttt{ninja-build}
+属于一次性系统工具链，同样不涉及模型权重重下。
+
+仅当主动切换引擎或量化格式（如从 \texttt{vLLM} + \texttt{fp8} 改走
+\texttt{llama.cpp} + \texttt{ggufv2} + \texttt{Q4\_K\_M}）时，才需额外下载一份
+\texttt{GGUF} 权重（约 18\,GiB），因为 \texttt{safetensors} 与 \texttt{GGUF}
+格式不同、不能复用；这是新增一份而非重新下载，原 \texttt{fp8} 缓存保留、
+两种格式可共存，下载一次后后续切换无需再下。
+
+\begin{lstlisting}
+du -sh /root/.xinference/cache/*
+find /root/.xinference/cache \( -iname '*qwen3.8*' -o -iname '*.gguf' \) | head -30
+\end{lstlisting}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
