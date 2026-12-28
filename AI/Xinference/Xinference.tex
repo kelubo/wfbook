@@ -1088,6 +1088,51 @@ context window}（WorkBuddy 5.13.2 的 \texttt{inferCode} 将含
 最小 \texttt{chat/completions} 请求；只有服务端返回 200 时问题才在客户端配置。
 \end{sloppypar}
 
+\begin{sloppypar}
+\textbf{服务端日志定位：上下文超限被 \texttt{No module named 'vllm'} 掩盖（2026-12-28 实测）}。
+手机端报``自定义模型出现错误，请稍后重试或切换模型''与
+\texttt{The chat completion request failed. Check the server logs for details.} 时，
+先看 \texttt{\$XINFERENCE\_HOME/logs/xinference.log}（新版为扁平文件，不再是
+\texttt{local\_时间戳/} 子目录，见第~\ref{sec:logging\_config}），以及同目录的
+\texttt{audit.log}。本次 \texttt{qwen3.6} 日志中两类错误成对出现：
+\end{sloppypar}
+
+\begin{lstlisting}
+vllm.exceptions.VLLMValidationError: This model's maximum context length is 65535 tokens.
+However, you requested 0 output tokens and your prompt contains 69016 input tokens, ...
+2026-12-28T06:04:42.952Z ERROR xinference.api.restful_api ... Chat completion stream got an error: No module named 'vllm'
+ModuleNotFoundError: No module named 'vllm'
+\end{lstlisting}
+
+\begin{sloppypar}
+\textbf{根因是前者，后者只是次生错误}：vLLM 引擎运行在模型隔离虚拟环境
+（如 \texttt{\$XINFERENCE\_HOME/virtualenv/v4/qwen3.6/vllm/3.11.18/}），
+而 \texttt{restful\_api.py} 在 conda 环境 \texttt{/opt/miniconda3/envs/xinference/}。
+worker 将 \texttt{VLLMValidationError} 对象经 xoscar 序列化回传时，
+supervisor 进程缺少 \texttt{vllm} 包导致反序列化抛 \texttt{ModuleNotFoundError}，
+把真实的 400 上下文超限错误掩盖成流式报错，客户端因此看不到具体原因。
+\texttt{audit.log} 中对应记录为 \texttt{status=400 reason=context\_length\_exceeded}，
+带 \texttt{model\_uid="qwen3.6"} 与 \texttt{endpoint="/v1/chat/completions"}；
+\texttt{xinference.inference\_diagnostics} 的 \texttt{agent\_inference} 行还给出
+\texttt{input\_tokens}、\texttt{prefill\_ms}、\texttt{engine\_ttft\_ms} 等实测值
+（本次成功请求约 35k--41k tokens，超限请求为 69016 / 72660 tokens）。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{处理}：先用 \texttt{grep -iE 'error|exception|traceback|failed|context'
+\$XINFERENCE\_HOME/logs/xinference.log | tail -n 40} 找出 \texttt{VLLMValidationError}
+或 \texttt{context\_length\_exceeded}，不要被 \texttt{No module named 'vllm'} 误导去重装引擎。
+客户端先开新会话、减少知识库检索片段与历史消息，并确认``输出长度''不是 \texttt{0}
+（日志中 \texttt{requested 0 output tokens} 属异常配置，建议 2048--4096 并给输入留余量）；
+需要长会话时重新部署模型调高上下文与 \texttt{gpu\_memory\_utilization}
+（本机 48\,GB 共享卡建议逐级试 65535 $\to$ 131072，勿一步到 262144）。
+为让真实错误不再被掩盖，可在 supervisor 的解释器中补装同版本 vLLM：
+\texttt{/opt/miniconda3/envs/xinference/bin/pip install vllm}，不动驱动与 CUDA。
+另注：本机已启用 5.x 鉴权，裸 \texttt{curl http://127.0.0.1:9997/v1/models}
+不带 Key 会返回 \texttt{\{"detail":"Could not validate credentials"\}}，
+验证时须带 \texttt{Authorization: Bearer <API\_KEY>}。
+\end{sloppypar}
+
 \section{管理模型}
 \label{sec:manage_models}
 
@@ -1549,14 +1594,33 @@ xinference-local --log-level debug
 \end{lstlisting}
 
 \subsection{日志目录结构}
+\label{sec:logging_config}
 
-日志存储在 \texttt{<XINFERENCE\_HOME>/logs} 目录中：
+日志存储在 \texttt{<XINFERENCE\_HOME>/logs} 目录中。旧版按集群启动时间戳建子目录：
 
 \begin{lstlisting}
 <XINFERENCE_HOME>/logs
     +-- local_1699503558105
         +-- xinference.log
 \end{lstlisting}
+
+新版（2026-12-28 于 gpu-dev3 实测）改为扁平文件并按日期滚动，排错时直接看这两个文件，
+不要假设一定存在 \texttt{local\_时间戳/} 子目录：
+
+\begin{lstlisting}
+<XINFERENCE_HOME>/logs
+    +-- xinference.log                 # 运行日志（ERROR / Traceback）
+    +-- xinference.log.2026-12-27       # 按日期滚动备份
+    +-- audit.log                      # API 审计日志（每次请求的 status / reason / client_ip）
+    +-- audit.log.2026-12-27
+    +-- xinference.log.rotate.lock
+    +-- audit.log.rotate.lock
+\end{lstlisting}
+
+通过 \texttt{xinference-local} 直接启动时并非 systemd 服务，
+\texttt{journalctl -u xinference} 返回 \texttt{-- No entries --} 属正常现象；
+仅当用 \texttt{xinference service install} 或手写 \texttt{/etc/systemd/system/xinference.service}
+托管时，才可用 \texttt{journalctl -u xinference} 查看。
 
 \section{环境变量}
 \label{sec:environment_variables}
