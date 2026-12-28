@@ -325,6 +325,14 @@ vLLM / SGLang / llama-server 都一样，真要 128K/256K 需换权重更小的�
 
 推荐组合：`GPUStack`（或 `vLLMux`）管模型起停与显存，下游接已有 **New API** 做统一 Key/计费，再接 **Open WebUI / WorkBuddy / Dify**。同样不突破 65535 上下文的物理上限。
 
+#### GPUStack 与 vLLMux 二选一（本机 44.44\,GiB 单卡）
+
+结论：**以「替代 Xinference 的 Web 管理系统」为目标时首选 GPUStack**；仅当重点是「零迁移托管已调好的 `vllm serve` 命令 + 多人抢卡时秒级释放显存」时才反过来选 vLLMux。
+
+- 选 **GPUStack** 的理由：完整度最贴 Xinference（一键部署/起停/扩缩与内置 Grafana，自动匹配多引擎，从 Xinference 迁移心智成本低）；内置 ModelScope 模型源与中文文档，可避开 GitHub Release 大文件下载慢的坑；正式项目持续维护，适合多人共用的工作站。代价是 server/worker 依赖 Docker + NVIDIA Container Toolkit，首次需拉镜像。
+- 选 **vLLMux** 的理由：可直接粘贴现有 `vllm serve` 命令托管，零参数迁移；VRAM 预检防 OOM；vLLM L1 sleep 模式秒级释放/唤醒显存，更契合频繁与训练程序抢卡的 48GB 单卡。代价是社区项目维护活跃度需自行评估，且无内置国内模型源。
+- 分层不变：面板管模型生命周期，New API 管 Key/计费，WorkBuddy / Dify 为下游；65535 上下文物理上限不因面板改变。
+
 ## 八、冲突多了再上调度（可选）
 
 如果同事多、抢得厉害，可以上轻量调度：
