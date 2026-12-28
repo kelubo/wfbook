@@ -158,34 +158,47 @@ Web UI 部署 `llama.cpp` / `ggufv2` 模型时，若长时间停在「正在安�
 为该模型在隔离虚拟环境 `/root/.xinference/virtualenv/v4/<模型目录>/` 中自动执行
 `pip install xllamacpp`，**不是模型权重下载**。
 
-原因：PyPI 上的 `xllamacpp` 只提供 CPU 版 manylinux wheel 与源码 sdist
-（如 `2026.12.13499`：CPU wheel 约 38.8\,MB、sdist 约 41.3\,MB），
-CUDA 预编译 wheel 单独托管在 `https://xorbitsai.github.io/xllamacpp/whl/`
-的 `cu124` / `cu128` / `cu132` 目录下（GitHub Pages，国内访问常很慢）；
-若索引不匹配导致抓不到 CUDA wheel，pip 会退回 sdist 本地源码编译，耗时数十分钟。
+**实测日志（2026-12-28，CUDA 13.2 / `qwen3.5` + `llama.cpp`）**：
+
+```text
+Detected CUDA 13.2, installing GPU build of xllamacpp exclusively from https://xorbitsai.github.io/xllamacpp/whl/cu132
+Installing packages ['xllamacpp>=0.2.6'] in virtual env /root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18, with settings(index_url=https://xorbitsai.github.io/xllamacpp/whl/cu132)
+uv dry-run ended ... after 92.47s (returncode=0, cancelled=False)
+uv install started ...
+uv install ended ... after 709.13s (returncode=-9, cancelled=True)
+```
+
+可见 Xinference **已自动识别 CUDA 版本并选对官方 wheel 索引**，并非退回源码编译；
+真正的耗时在下载 CUDA wheel 本体：`xorbitsai.github.io/xllamacpp/whl/cu132/xllamacpp/`
+只是 PEP 503 索引页，里面 `2026.12.13499-cp310-abi3-linux_x86_64.whl` 指向
+`https://github.com/xorbitsai/xllamacpp/releases/download/v2026.12.13499-cu132/...`，
+**实际大小 208\,331\,138 B（约 198.7\,MiB）**，而 PyPI 上的 CPU wheel 只有约 38.8\,MB。
+单连接从 GitHub Release 拉 ~199\,MB，按 709\,s 未完成估算仅 ~290\,KB/s，十来分钟很常见；
+手动取消会记 `returncode=-9, cancelled=True`。
 
 **01 先判断是在下载还是编译**
 ```bash
-ps aux | grep -iE 'pip|xllamacpp|cmake|gcc|nvcc' | grep -v grep
-grep -n 'xllamacpp' /root/.xinference/logs/xinference.log | tail -20
+ps aux | grep -iE 'uv|pip|xllamacpp|cmake|gcc|nvcc' | grep -v grep
+grep -n 'xllamacpp\|uv ' /root/.xinference/logs/xinference.log | tail -20
 ```
-看到 `gcc`/`nvcc`/`cmake` 常驻即为源码编译，直接终止部署改用下面的预编译 wheel；
-看到 `pip` 在等待网络则是下载慢。
+日志里有 `uv dry-run ended ... returncode=0` 即索引可用、正在下载 wheel；
+看到 `gcc`/`nvcc`/`cmake` 常驻才是源码编译。日志中的 `virtualenv/v4/<模型>/<引擎>/`
+就是本次安装的目标 venv。
 
-**02 换 CUDA 版本对应的官方 wheel 索引，并用国内源加速公共依赖**
-按 `nvcc --version` 选 `cu124` / `cu128` / `cu132`，在**对应的模型 venv** 里手动预装：
+**02 多线程预下载 wheel 并用 uv 预装到目标 venv（最有效）**
+CUDA wheel 支持 `Accept-Ranges: bytes`，单连接慢就用 aria2 多连接并发：
 ```bash
-<venv>/bin/pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
-  --extra-index-url https://xorbitsai.github.io/xllamacpp/whl/cu132 \
-  xllamacpp==2026.12.13499
+WHEEL="xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl"
+URL="https://github.com/xorbitsai/xllamacpp/releases/download/v2026.12.13499-cu132/${WHEEL}"
+aria2c -x 8 -s 8 -k 1M -o "$WHEEL" "$URL"     # 国内慢时也可试 https://ghproxy.net/${URL}
+echo "02eba1f586c1573702745ead0ad5ec7a1b20a5bdc84a42ba8a28f14661266b01  ${WHEEL}" | sha256sum -c -
+VENV=/root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18
+/opt/miniconda3/envs/xinference/bin/uv pip install -p "$VENV" "./${WHEEL}"
 ```
-更稳的做法是直接下载 wheel 本地安装，可彻底绕开慢索引、且不误装 CPU 版：
-```bash
-wget https://xorbitsai.github.io/xllamacpp/whl/cu132/xllamacpp/xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl
-<venv>/bin/pip install ./xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl
-```
-装好后重新点部署，Xinference 检测到依赖已满足会直接跳过安装；同一引擎/模型的
-venv 会复用，以后不再重复下载。也可把 wheel 放进 `/root/.cache/pip` 让后续自动安装命中缓存。
+注意 Xinference 调用的是 **`uv pip install`**（缓存位于 `~/.cache/uv`），
+不是 `pip`（`~/.cache/pip`），所以预装必须进目标 venv 或复用 uv，放 pip 缓存里不会生效。
+装好后重新点部署，检测到 `xllamacpp>=0.2.6` 已满足即会跳过安装；同一引擎/模型的
+venv 会复用，以后不再重复下载。若不取消，单连接等 12--15\,min 通常也能装完。
 
 **03 急用就换回已就绪的 vLLM 引擎**
 若只是为了临时对话，vLLM 引擎的依赖早已装好、无需此步；`xllamacpp` 只在走
