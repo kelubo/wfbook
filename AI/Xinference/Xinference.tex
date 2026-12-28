@@ -2649,18 +2649,31 @@ CPU wheel（约 38.8\,MB）。单连接按 709\,s 未完成估算约 290\,KB/s�
 WHEEL="xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl"
 URL="https://github.com/xorbitsai/xllamacpp/releases/download/v2026.12.13499-cu132/${WHEEL}"
 aria2c -x 8 -s 8 -k 1M -o "$WHEEL" "$URL"
-VENV=/root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18
-/opt/miniconda3/envs/xinference/bin/uv pip install -p "$VENV" "./${WHEEL}"
 \end{lstlisting}
 
 若报 \texttt{aria2c: command not found}，root 下先 \texttt{apt-get install -y aria2}；
 不想装包也可用 Python 标准库按 \texttt{Range} 分 8 段并发下载（\texttt{urllib.request}
 带 \texttt{Range: bytes=s-e} 请求头、各段落盘后顺序合并并校验 SHA256），同样能把
-单连接约 290\,KB/s 的瓶颈放大数倍。此外也可直接重新点部署、不点取消，等 12--15\,min 装完。
+单连接约 290\,KB/s 的瓶颈放大数倍。国内直连慢可先试 \texttt{https://ghproxy.net/\$URL}
+之类的 GitHub Release 加速前缀，并校验 SHA256（\texttt{02eba1f5...66b01}）。
 
-国内直连慢可先试 \texttt{https://ghproxy.net/\$URL} 之类的 GitHub Release 加速前缀，
-并校验 SHA256（\texttt{02eba1f5...66b01}）。预装后重新点部署，依赖已满足会跳过安装，
-同一引擎/模型的 venv 会复用；急用对话可直接换回依赖已就绪的 vLLM 引擎。
+\textbf{只手动预装进目标 venv 无效（2026-12-28 实测修正）}：Xinference v4 以
+\texttt{<venv>/.xinference\_setup\_done} 中的 SHA256 指纹决定复用，指纹覆盖
+\texttt{environment\_format\_version=4}、\texttt{model\_name}、\texttt{model\_engine}、
+\texttt{python\_version}、\texttt{packages}、\texttt{conf}、\texttt{variables}、\texttt{architectures}，
+\textbf{不扫描已安装包}；上次取消导致 marker 未写入，且重新 setup 时会先
+\texttt{unlink(.xinference\_setup\_done)}。CUDA 可用时还置 \texttt{force\_reinstall\_xllamacpp=True}，
+先卸载已有 \texttt{xllamacpp} 再强制从 GPU 索引安装，手动装好的 wheel 会被抹掉重下。
+可行解法：
+
+\begin{enumerate}
+\item 重新点部署后\textbf{不要取消}，等 12--15\,min 由 Xinference 自己装完并写入 marker，
+  之后日志打印 \texttt{already matches setup fingerprint ... skipping install\_packages}，秒级通过。
+\item 部署弹窗可选设置中关闭「启用模型虚拟环境」（CLI \texttt{--disable-virtual-env}），
+  先把本地 wheel 装进 supervisor 环境 \texttt{/opt/miniconda3/envs/xinference/bin/pip install ./\$WHEEL}；
+  CUDA wheel 自包含 abi3、无额外运行时依赖，不影响 vLLM 等其他引擎，也不用再下 199\,MB。
+\item 急用对话直接换回依赖已就绪的 vLLM 引擎。
+\end{enumerate}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
 

@@ -185,25 +185,37 @@ grep -n 'xllamacpp\|uv ' /root/.xinference/logs/xinference.log | tail -20
 看到 `gcc`/`nvcc`/`cmake` 常驻才是源码编译。日志中的 `virtualenv/v4/<模型>/<引擎>/`
 就是本次安装的目标 venv。
 
-**02 多线程预下载 wheel 并用 uv 预装到目标 venv（最有效）**
+**02 多线程预下载 wheel**
 CUDA wheel 支持 `Accept-Ranges: bytes`，单连接慢就用 aria2 多连接并发：
 ```bash
 WHEEL="xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl"
 URL="https://github.com/xorbitsai/xllamacpp/releases/download/v2026.12.13499-cu132/${WHEEL}"
 aria2c -x 8 -s 8 -k 1M -o "$WHEEL" "$URL"     # 国内慢时也可试 https://ghproxy.net/${URL}
+echo "02eba1f586c1573702745ead0ad5ec7a1b20a5bdc84a42ba8a28f14661266b01  ${WHEEL}" | sha256sum -c -
 ```
 若报 `aria2c: command not found`，root 下先 `apt-get install -y aria2` 再重跑；
 不想装包可用 Python 标准库按 `Range` 分 8 段并发下载（见 `Xinference.tex` 同节）。
-下载完校验并安装：
-```bash
-echo "02eba1f586c1573702745ead0ad5ec7a1b20a5bdc84a42ba8a28f14661266b01  ${WHEEL}" | sha256sum -c -
-VENV=/root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18
-/opt/miniconda3/envs/xinference/bin/uv pip install -p "$VENV" "./${WHEEL}"
-```
-注意 Xinference 调用的是 **`uv pip install`**（缓存位于 `~/.cache/uv`），
-不是 `pip`（`~/.cache/pip`），所以预装必须进目标 venv 或复用 uv，放 pip 缓存里不会生效。
-装好后重新点部署，检测到 `xllamacpp>=0.2.6` 已满足即会跳过安装；同一引擎/模型的
-venv 会复用，以后不再重复下载。若不取消，单连接等 12--15\,min 通常也能装完。
+
+**关键：只把 wheel 预装进目标 venv 并不能让 Web UI 跳过安装（2026-12-28 实测）**
+Xinference v4 虚拟环境靠 `<venv>/.xinference_setup_done` 中的 SHA256 指纹判断
+是否复用，指纹覆盖 `environment_format_version=4`、`model_name`、`model_engine`、
+`python_version`、`packages`、`conf`、`variables`、`architectures`；**不扫描 venv 里
+已安装的包**。上次安装被取消后没有写入该 marker，且进入 setup 时会主动
+`unlink(.xinference_setup_done)`。更关键的是 CUDA 可用时 `force_reinstall_xllamacpp=True`，
+会先卸载已有 `xllamacpp` 再强制从 GPU 索引安装，所以手动预装进 venv 会被抹掉重下。
+可行解法二选一：
+
+- **让 Xinference 自己装完一次**：重新点部署后**不要点取消**，等 12--15\,min 完成，
+  自动写入 `.xinference_setup_done`；之后同指纹的部署都会打印
+  `already matches setup fingerprint ... skipping install_packages` 并秒过。
+- **关闭该模型的虚拟环境，装进 supervisor 环境（最快）**：Web UI 部署弹窗的可选设置里
+  关闭「启用模型虚拟环境」（CLI 为 `--disable-virtual-env`），先把本地 wheel 装进
+  `xinference` 运行环境：
+  ```bash
+  /opt/miniconda3/envs/xinference/bin/pip install ./${WHEEL}
+  ```
+  `xllamacpp` 的 CUDA wheel 是自包含 abi3 wheel、无额外运行时依赖，装进 manager 环境
+  不影响 vLLM 等其他引擎，也不用等 199\,MB 再次下载。
 
 **03 急用就换回已就绪的 vLLM 引擎**
 若只是为了临时对话，vLLM 引擎的依赖早已装好、无需此步；`xllamacpp` 只在走
