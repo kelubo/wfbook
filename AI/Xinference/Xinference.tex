@@ -972,10 +972,23 @@ xinference list
 \end{lstlisting}
 
 \subsection{停止模型}
+\label{sec:terminate_model}
+
+关闭模型只终止推理实例、释放显存，不删除已缓存的模型权重；Xinference 服务本身仍常驻，随时可重新部署。
+
+\textbf{Web UI}：左侧菜单``运行模型'' $\to$ 选中目标模型 $\to$ 点``停止'' $\to$ 确认框点``终止''，状态由``运行中''经``停止中''变为``已停止''；若模型尚在部署中（未就绪），按钮为``取消启动''。若正在生成中无法停止，需等当前生成结束。若部署时勾过``启动成功后设为开机自启''，还须在``运行模型''页移除该模型的开机自启配置，否则重启机器后会自动拉起。
+
+\textbf{命令行 / API}：先查当前模型 UID（日志中的 \texttt{qwen3.8-rep0} 是副本名，不是 UID）：
 
 \begin{lstlisting}
-xinference terminate --model-uid "qwen2.5-instruct"
+xinference list
+curl http://127.0.0.1:9997/v1/models
+
+xinference terminate --model-uid "<MODEL_UID>" [--endpoint "http://<HOST>:<PORT>"]
+curl -X DELETE http://127.0.0.1:9997/v1/models/<MODEL_UID>
 \end{lstlisting}
+
+Python SDK 为 \texttt{client.terminate\_model(model\_uid="<MODEL\_UID>")}。执行后用 \texttt{nvidia-smi} 确认 \texttt{VLLM::EngineCore} 进程消失、显存回落，即已释放；权重缓存保留，下次部署不重下。注意：停止模型 \texttt{terminate} 与停止服务 \texttt{systemctl --user stop xinference} 是两层操作，前者仅卸载模型实例。
 
 \section{模型选择建议}
 \label{sec:model_selection}
@@ -1267,6 +1280,8 @@ xinference list
 \begin{lstlisting}
 xinference terminate --model-uid "<MODEL_UID>"
 \end{lstlisting}
+
+Web UI 停止入口、REST API 与显存释放验证详见第 \ref{sec:terminate_model} 节。
 
 \section{使用模型}
 \label{sec:use_models}
