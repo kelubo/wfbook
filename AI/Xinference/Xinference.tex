@@ -1093,7 +1093,7 @@ context window}（WorkBuddy 5.13.2 的 \texttt{inferCode} 将含
 手机端报``自定义模型出现错误，请稍后重试或切换模型''与
 \texttt{The chat completion request failed. Check the server logs for details.} 时，
 先看 \texttt{\$XINFERENCE\_HOME/logs/xinference.log}（新版为扁平文件，不再是
-\texttt{local\_时间戳/} 子目录，见第~\ref{sec:logging\_config}），以及同目录的
+\texttt{local\_时间戳/} 子目录，见第~\ref{sec:logging_config}），以及同目录的
 \texttt{audit.log}。本次 \texttt{qwen3.6} 日志中两类错误成对出现：
 \end{sloppypar}
 
@@ -2613,12 +2613,12 @@ $\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\
 262144 只是 \texttt{qwen3.6} 的规格上限，所需 KV cache 是 65535 的 4 倍，
 20.4\,GiB 权重之外已无足够余量，强填会在启动或首个长请求触发
 \texttt{CUDA out of memory}、\texttt{No available memory for the cache blocks}
-或 \texttt{To serve at least one request with the model's max seq len ...}。
-当前 \texttt{qwen3.6} 以 65535 部署可稳定服务约 35k--41k tokens 输入；
-再往上只宜逐级试 131072，并同步收紧 \texttt{max\_num\_seqs} 与
-\texttt{gpu\_memory\_utilization}，不要直接填 262144。真需要 262144 上下文，
+或 \texttt{To serve at least one request with the model's max seq len ...}；
+\textbf{131072 同样实测不可行}，因此 65535 就是本机 \texttt{qwen3.6} 27B \texttt{AWQ}
+的实用上下文上限，不必再逐档上调，降 \texttt{max\_num\_seqs} 也救不了单请求超过
+65535 的校验。当前 65535 部署可稳定服务约 35k--41k tokens 输入。真需要更长上下文，
 应换权重更小的模型（如 \texttt{qwen3.5} 9B \texttt{ggufv2} + \texttt{Q4\_K\_M}）
-或多卡并行；客户端侧仍以新建会话、不挂知识库先行控制输入长度。
+或多卡并行；客户端侧以新建会话、不挂知识库、输入长度留出余量先行控制。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
