@@ -303,6 +303,49 @@ API Key，或用 \texttt{xinference login -e http://服务器IP:9997 --username 
 登录。若确需关闭鉴权，可设环境变量 \texttt{XINFERENCE\_AUTH\_ADVANCED=false}，但多人共用主机不建议。
 \end{sloppypar}
 
+\subsection{创建普通用户时的权限分配（Web UI「创建用户」）}
+
+\begin{sloppypar}
+Xinference 5.x 的 Web UI 在``用户管理 $\to$ 创建用户''中提供按模块勾选的 RBAC 权限，
+遵循最小权限原则即可，无需勾选最上方的``管理员''（该项为一键全选，等同超级管理员）。
+结合截图中的分组，建议按用途分配：
+\end{sloppypar}
+
+\begin{table}[htbp]
+\centering
+\caption{普通用户权限勾选建议}
+\begin{tabular}{p{0.22\linewidth}p{0.42\linewidth}p{0.28\linewidth}}
+\hline
+用途 & 建议勾选 & 说明 \\
+\hline
+仅 API 调用（如 WorkBuddy） &
+查看模型列表、读取模型信息、创建 API Key、管理 API Key &
+即弹窗默认四项；模型由管理员启动并保持运行，调用方只需持有自己的 Key \\
+需要自行启停、注册模型 &
+再加：启动/停止模型、注册/取消注册模型 &
+会占用共享显存，仅给可信任的使用者 \\
+运维 / 管理员 &
+勾选最上方``管理员'' &
+一键全开，只给本机管理员 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{sloppypar}
+\textbf{不建议随意授予的权限}：``管理用户''可创建/删除账号并修改他人权限；
+``删除缓存''与``删除虚拟环境''会清除共享的模型缓存或模型运行环境，导致其他用户模型不可用，
+甚至重新下载数十 GB 权重；``修改系统设置''可改全局配置；``查看模型请求正文''
+可看到其他用户的对话内容，涉及隐私。``查看日志''``查看监控''``查看/创建 Token Router''
+与``查看系统设置''按运维需要单独授予。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{与 WorkBuddy 接入的配合}：新建用户后须用该账号登录 Web UI，
+在``API Key 管理''中由该用户自行创建 Key（因此必须保留``创建 API Key''与
+``管理 API Key''两项），再把此 Key 填入 WorkBuddy 的 API Key 栏；
+不要沿用管理员的 Key，否则权限归属与审计都不对应。
+\end{sloppypar}
+
 \begin{sloppypar}
 若沿用后文手写 systemd 单元，\texttt{ExecStart} 必须写 conda 环境内的绝对路径，以
 \texttt{which python} / \texttt{which xinference-local} 实测为准（例如本机 \texttt{gpu-dev3} 为
