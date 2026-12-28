@@ -268,6 +268,41 @@ Xinference 是"模型管理平台"——图形化起停模型、看显存、多�
 - 只需固定跑一个 Qwen 给同事：**vLLM + Open WebUI 两件套**，最精简。
 - 需要图形化管理、经常切换多个模型：上 **Xinference**，补上管理面板这一层；但前面仍要挂 Open WebUI 给同事用。
 
+### Xinference 的替代方案与选型（2026-12-28 实测补充）
+
+2026-12-28 在本机（`gpu-dev3`，CUDA 13.2）实测到 Xinference v4 的两个运维坑：
+① `llama.cpp` 引擎自动安装 `xllamacpp` CUDA wheel（198.7\,MiB，来自 GitHub Release），
+单连接约 290\,KB/s 需 12--15\,min；② 判定是否跳过安装靠
+`<venv>/.xinference_setup_done` 的 SHA256 指纹而非已安装包，且 CUDA 可用时
+`force_reinstall_xllamacpp=True` 会卸载手动预装的 wheel 重装。若不需要
+「图形化按需切换多模型」，可直接用下列替代服务，避开逐模型 venv 自动安装：
+
+| 方案（2026-12 版本） | OpenAI `/v1` | AWQ | GGUF | 48GB 单卡多人共享 | 部署成本 | 适用 |
+|---|---|---|---|---|---|---|
+| **vLLM**（v0.35.0） | 完整 | 原生（Marlin） | 仅树外 `vllm-gguf-plugin`，实验性 | 最强：PagedAttention、连续批处理 | 中（本机依赖已就绪） | **首选**：固定跑 qwen3.6 27B AWQ + Open WebUI |
+| **SGLang**（v1.0.1） | 含 `/v1/responses`、Anthropic Messages | `awq_marlin` | `--load-format gguf` | 强：RadixAttention 前缀缓存 | 中高（参数多，v1.0 改过 CLI） | 长系统提示/多轮/Agent，且需同时兼容 GGUF 与 AWQ |
+| **llama-server**（llama.cpp v1.2.0） | 完整 | 不支持 | 原生（唯一格式） | `-np N` 槽位共享总上下文 `-c` | 低（单二进制） | 纯 GGUF 路线，彻底绕开 `xllamacpp` pip wheel |
+| **Ollama**（v0.40.26） | `/v1` | 不支持 | 原生 | 默认 `OLLAMA_NUM_PARALLEL=1`，调高易 OOM | 极低 | 个人单机；**不适合本场景多人共享** |
+| **LocalAI**（v5.3.0） | 还兼容 Anthropic/Ollama API | 经 vLLM 后端 | 经 llama.cpp 后端 | 取决于所选后端 | 低～中（Docker + YAML） | 最接近 Xinference「多后端统一 API」定位 |
+
+裸 vLLM 启动示例（对应本机 `qwen3.6` 27B AWQ，65535 上下文；若需给程序留显存，
+按上文第四节把 `gpu-memory-utilization` 降到 0.62、上下文降到 8192--16384）：
+
+```bash
+vllm serve <qwen3.6-27B-AWQ> \
+  --quantization awq \
+  --max-model-len 65535 \
+  --gpu-memory-utilization 0.78 \
+  --max-num-seqs 4 \
+  --served-model-name qwen3.6 \
+  --api-key <your-token> \
+  --host 0.0.0.0 --port 8000
+```
+
+**注意边界**：换框架只能摆脱 Xinference 平台层的依赖安装、JWT 和标称上下文误导，
+**不能突破 65535 上下文**——那是 20.4\,GiB 权重加 KV cache 在 44.44\,GiB 单卡上的物理上限，
+vLLM / SGLang / llama-server 都一样，真要 128K/256K 需换权重更小的模型或加卡。
+
 ## 八、冲突多了再上调度（可选）
 
 如果同事多、抢得厉害，可以上轻量调度：

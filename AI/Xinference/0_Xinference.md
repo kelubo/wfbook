@@ -221,6 +221,13 @@ Xinference v4 虚拟环境靠 `<venv>/.xinference_setup_done` 中的 SHA256 指�
 若只是为了临时对话，vLLM 引擎的依赖早已装好、无需此步；`xllamacpp` 只在走
 `llama.cpp` + `ggufv2` 路径时才需要。
 
+**04 不想再受逐模型虚拟环境困扰：直接换掉 Xinference**
+固定跑一个 AWQ 模型可直接裸跑 vLLM + Open WebUI（本场景首选，见
+`../GPU工作站多人共享设置.md`「Xinference 的替代方案与选型」）；长前缀/Agent 且
+需兼容 GGUF+AWQ 用 SGLang；纯 GGUF 用官方 `llama-server` 单二进制绕开
+`xllamacpp`；要「多后端统一 API」编排层才考虑 LocalAI。Ollama 不支持 AWQ、
+默认并发 1，不适合本机多人共享。注意换框架不突破 65535 上下文的物理上限。
+
 `llama-cpp-python` 不同硬件的安装方式：
 
 - Apple M系列
