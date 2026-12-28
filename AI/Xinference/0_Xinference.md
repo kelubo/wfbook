@@ -191,6 +191,11 @@ CUDA wheel 支持 `Accept-Ranges: bytes`，单连接慢就用 aria2 多连接并
 WHEEL="xllamacpp-2026.12.13499-cp310-abi3-linux_x86_64.whl"
 URL="https://github.com/xorbitsai/xllamacpp/releases/download/v2026.12.13499-cu132/${WHEEL}"
 aria2c -x 8 -s 8 -k 1M -o "$WHEEL" "$URL"     # 国内慢时也可试 https://ghproxy.net/${URL}
+```
+若报 `aria2c: command not found`，root 下先 `apt-get install -y aria2` 再重跑；
+不想装包可用 Python 标准库按 `Range` 分 8 段并发下载（见 `Xinference.tex` 同节）。
+下载完校验并安装：
+```bash
 echo "02eba1f586c1573702745ead0ad5ec7a1b20a5bdc84a42ba8a28f14661266b01  ${WHEEL}" | sha256sum -c -
 VENV=/root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18
 /opt/miniconda3/envs/xinference/bin/uv pip install -p "$VENV" "./${WHEEL}"

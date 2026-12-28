@@ -2653,6 +2653,11 @@ VENV=/root/.xinference/virtualenv/v4/qwen3.5/llama.cpp/3.11.18
 /opt/miniconda3/envs/xinference/bin/uv pip install -p "$VENV" "./${WHEEL}"
 \end{lstlisting}
 
+若报 \texttt{aria2c: command not found}，root 下先 \texttt{apt-get install -y aria2}；
+不想装包也可用 Python 标准库按 \texttt{Range} 分 8 段并发下载（\texttt{urllib.request}
+带 \texttt{Range: bytes=s-e} 请求头、各段落盘后顺序合并并校验 SHA256），同样能把
+单连接约 290\,KB/s 的瓶颈放大数倍。此外也可直接重新点部署、不点取消，等 12--15\,min 装完。
+
 国内直连慢可先试 \texttt{https://ghproxy.net/\$URL} 之类的 GitHub Release 加速前缀，
 并校验 SHA256（\texttt{02eba1f5...66b01}）。预装后重新点部署，依赖已满足会跳过安装，
 同一引擎/模型的 venv 会复用；急用对话可直接换回依赖已就绪的 vLLM 引擎。
