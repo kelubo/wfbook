@@ -1098,7 +1098,7 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
         \hline
         qwen3.5 & 家族：0.8/2/4/9/27/35/122/397B & 0.8--35B 可；122/397B 不可 & 27B 或 35B-A3B 的 AWQ / Q4\_K\_M \\
         \hline
-        qwen3.6 & 仅 27B dense 与 35B-A3B MoE（无 4B/9B 小规格），262K 原生多模态；各含 pytorch / fp8 / awq 共 6 个规格 & 可 & 27B AWQ（Int4，权重实测 20.4\,GiB）或 35B-A3B AWQ \\
+        qwen3.6 & 仅 27B dense 与 35B-A3B MoE（无 4B/9B 小规格），262K 原生多模态；官方内置 10 个规格：27B 的 pytorch/fp8/awq/fp4 与 35B 的 pytorch/fp8/awq/ggufv2/mlx/fp4 & 可 & 27B AWQ（Int4，权重实测 20.4\,GiB）、35B-A3B AWQ 或 35B-A3B \texttt{ggufv2} + \texttt{UD-Q4\_K\_M}（\texttt{llama.cpp}） \\
         \hline
         qwen3.8 & 27B dense 原生视觉，262K（可扩展 1M） & 可，推荐 & Q4\_K\_M：4K 约 18.5 GiB、32K 约 20.4 GiB、256K 约 34.9 GiB \\
         \hline
@@ -2401,7 +2401,11 @@ $\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\
 \end{sloppypar}
 
 \begin{sloppypar}
-\textbf{关于 \texttt{qwen3.6}（2026-12-28 核实）}：官方开源仅 \texttt{Qwen3.6-27B}（dense）与 \texttt{Qwen3.6-35B-A3B}（MoE，3B 激活）两款，262K 原生多模态，\textbf{没有 4B/9B/14B 小规格}（早期误传的 7B/14B/32B/72B 已更正）；Xinference 内置各含 \texttt{pytorch}/\texttt{fp8}/\texttt{awq} 共 6 个规格，其中 \texttt{QuantTrio/Qwen3.6-27B-AWQ} 的 \texttt{model.safetensors.index.json} 实测 \texttt{total\_size=21852837344}\,B（约 20.4\,GiB），比 \texttt{qwen3.8} 27B \texttt{fp8} 的约 27\,GiB 省约 6.6\,GiB，32K 上下文总占用约 24--26\,GiB。若写文档时想保留 27B 级质量并兼顾编程/技术论证，可选 \texttt{qwen3.6} 27B \texttt{AWQ}；追求生成速度可选 35B-A3B \texttt{AWQ}（权重约 20--22\,GiB）；纯粹省显存仍以 \texttt{qwen3.5} 9B 更优。AWQ 走 \texttt{vLLM} 引擎，复用已修好的 \texttt{CC}/\texttt{CXX}、\texttt{CUDA\_HOME} 与 \texttt{ninja} 工具链；首次下载约 21.9\,GB，上下文 16384 或 32768，高级引擎参数起点为 \texttt{gpu\_memory\_utilization: 0.60} 与 \texttt{enforce\_eager: true}，报 \texttt{No available memory for the cache blocks} 再上调；关思考模式、不挂 \texttt{mmproj}。
+\textbf{关于 \texttt{qwen3.6}（2026-12-28 核实）}：官方开源仅 \texttt{Qwen3.6-27B}（dense）与 \texttt{Qwen3.6-35B-A3B}（MoE，3B 激活）两款，262K 原生多模态，\textbf{没有 4B/9B/14B 小规格}（早期误传的 7B/14B/32B/72B 已更正）；Xinference 官方规格表（\texttt{xinference/model/llm/models/qwen3.6.json}）共 10 个规格：27B 含 \texttt{pytorch}/\texttt{fp8}/\texttt{awq}/\texttt{fp4}，35B 含 \texttt{pytorch}/\texttt{fp8}/\texttt{awq}/\texttt{ggufv2}/\texttt{mlx}/\texttt{fp4}；其中 \texttt{fp4}（NVFP4）需 Blackwell（SM 100）硬件加速，RTX 4090D 为 Ada（SM 8.9）不支持，\texttt{mlx} 仅 Apple Silicon，故 4090D 实际可用 27B/35B 的 \texttt{pytorch}/\texttt{fp8}/\texttt{awq} 及 35B \texttt{ggufv2}，其中 \texttt{QuantTrio/Qwen3.6-27B-AWQ} 的 \texttt{model.safetensors.index.json} 实测 \texttt{total\_size=21852837344}\,B（约 20.4\,GiB），比 \texttt{qwen3.8} 27B \texttt{fp8} 的约 27\,GiB 省约 6.6\,GiB，32K 上下文总占用约 24--26\,GiB。若写文档时想保留 27B 级质量并兼顾编程/技术论证，可选 \texttt{qwen3.6} 27B \texttt{AWQ}；追求生成速度可选 35B-A3B \texttt{AWQ}（权重约 20--22\,GiB）；纯粹省显存仍以 \texttt{qwen3.5} 9B 更优。AWQ 走 \texttt{vLLM} 引擎，复用已修好的 \texttt{CC}/\texttt{CXX}、\texttt{CUDA\_HOME} 与 \texttt{ninja} 工具链；首次下载约 21.9\,GB，上下文 16384 或 32768，高级引擎参数起点为 \texttt{gpu\_memory\_utilization: 0.60} 与 \texttt{enforce\_eager: true}，报 \texttt{No available memory for the cache blocks} 再上调；关思考模式、不挂 \texttt{mmproj}。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{Web UI 实测（2026-12-28 截图）}：选 \texttt{qwen3.6} 后「模型大小」下拉确实只有 \texttt{27} 与 \texttt{35} 两项，印证无 4B/9B 小规格；「模型引擎」默认 \texttt{vLLM}、「模型格式」默认 \texttt{fp8}、「量化」按所选格式联动显示。\texttt{AWQ} 不在「模型大小」里，而是把「模型格式」下拉切为 \texttt{awq} 后，再在「量化」选 \texttt{Int4}；若本机版本的「模型格式」下拉没有 \texttt{awq}，说明内置规格表较旧，需升级 Xinference 或换用 \texttt{qwen3.5} 家族。\texttt{ggufv2} 仅 35B 有（23 档量化，含 \texttt{UD-Q4\_K\_M}、\texttt{MXFP4\_MOE} 等），须先把「模型引擎」切为 \texttt{llama.cpp} 再选格式 \texttt{ggufv2}。因此仅就 \texttt{qwen3.6} 而言，写文档省显存的最优是 27B \texttt{AWQ}（约 20.4\,GiB）或 35B \texttt{ggufv2} + \texttt{UD-Q4\_K\_M}；若要大幅腾出显存，仍以 \texttt{qwen3.5} 9B 更优。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
