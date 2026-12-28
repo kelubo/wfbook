@@ -333,6 +333,41 @@ vLLM / SGLang / llama-server 都一样，真要 128K/256K 需换权重更小的�
 - 选 **vLLMux** 的理由：可直接粘贴现有 `vllm serve` 命令托管，零参数迁移；VRAM 预检防 OOM；vLLM L1 sleep 模式秒级释放/唤醒显存，更契合频繁与训练程序抢卡的 48GB 单卡。代价是社区项目维护活跃度需自行评估，且无内置国内模型源。
 - 分层不变：面板管模型生命周期，New API 管 Key/计费，WorkBuddy / Dify 为下游；65535 上下文物理上限不因面板改变。
 
+#### GPUStack 2.3 单机部署步骤（gpu-dev3，4090D 48GB）
+
+**00 前置检查**（root）：
+```bash
+nvidia-smi                                   # 驱动可见、显存余量
+docker --version
+docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+```
+- 驱动需支持 CUDA 12.8+；GitHub 安装 NVIDIA Container Toolkit（v1.16.2+）后 `nvidia-ctk runtime configure --runtime=docker && systemctl restart docker`。
+- 释放 80 端口（`ss -lntp | grep ':80 '`）；冲突则把 GPUStack 端口改 8080。
+- 部署前停掉旧 Xinference，避免同卡抢显存（两个服务同时抢会直接 OOM）。
+- 放行端口：TCP 8080、10150、10151、40000--40063、41000--41999（distributed vLLM/Ray）。
+
+**01 启动 server**（v2 单容器，server 与 worker 同镜像）：
+```bash
+docker run -d --name gpustack --restart unless-stopped \
+  -p 8080:80 -p 10150:10150 -p 10151:10151 \
+  -p 40000-40063:40000-40063 -p 41000-41999:41000-41999 \
+  --volume gpustack-data:/var/lib/gpustack gpustack/gpustack:latest
+docker logs -f gpustack
+docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
+```
+浏览器 `http://<gpu-dev3 IP>:8080`，`admin` + 初始密码登录并改密码。Workers/Clusters 页确认本机 4090D 被识别；若未自动纳管，用 `docker exec gpustack cat /var/lib/gpustack/token` 的 token 按页面注册命令添加 worker。
+
+**02 部署模型**：Model Catalog 模型源切 **ModelScope**；选 `qwen3.6` 27B AWQ（或填仓库 ID）；后端选 **vLLM**（AMD64 Linux）；参数按实测稳态填 `max_model_len=65535`、`gpu-memory-utilization=0.78`（与训练共存 0.62）、`max_num_seqs=4`、服务名 `qwen3.6`。Deployments 页等 `pending→running`（首次从 ModelScope 拉约 20.4 GiB 权重）。
+
+**03 对外 API**：OpenAI 兼容端点在 `/v1` → WorkBuddy 自定义模型 Base URL 填 `http://<gpu-dev3 IP>:8080/v1`，API Key 在 Settings → API Keys 创建，模型名 `qwen3.6`。经 New API 中转则新增 OpenAI 类型渠道填 Base URL + Key + 模型名。自测：
+```bash
+export GPUSTACK_API_KEY=<key>
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $GPUSTACK_API_KEY" \
+  -d '{"model":"qwen3.6","messages":[{"role":"user","content":"hi"}],"max_tokens":32}'
+```
+返回 200 带 `choices` 即服务端 OK；不再有 `xllamacpp` wheel、`.xinference_setup_done` 指纹与 JWT 问题。
+
 ## 八、冲突多了再上调度（可选）
 
 如果同事多、抢得厉害，可以上轻量调度：
