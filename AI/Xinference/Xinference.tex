@@ -956,6 +956,50 @@ response = client.chat.completions.create(
 print(response)
 \end{lstlisting}
 
+\subsection{WorkBuddy 接入 Xinference（自定义模型，2026-12-28）}
+\label{sec:workbuddy_xinference}
+
+WorkBuddy 的\textbf{设置 $\to$ 模型 $\to$ 自定义模型 $\to$ 添加模型}支持 OpenAI 兼容协议 API；
+在「提供商」中选\textbf{自定义}（不要选「Ollama 本地」，那是 Ollama 专用入口），填三项即可：
+
+\begin{lstlisting}
+接口地址 (Base URL) : http://<gpu-dev3 的 IP>:9997/v1    # 末尾不带斜杠
+API Key             : <Xinference Web UI「API Key 管理」创建的 Key 明文>
+模型名称 (Model ID) : qwen3.8                            # 模型 UID，逐字与 /v1/models 一致
+\end{lstlisting}
+
+\begin{sloppypar}
+\textbf{API Key 来源}：Xinference 5.x 完成首次管理员初始化后默认启用鉴权，
+所有 \texttt{/v1/*} 请求须带 \texttt{Authorization: Bearer <api\_key>}。
+登录 Web UI 进入``API Key 管理''创建并当场复制明文（关闭后不可再查看），
+或登录后调用 \texttt{POST /v1/admin/keys}（请求体 \texttt{\{"name": "..."\}}，
+需 Bearer access token）创建。配置仅保存在本地 \texttt{workbuddy/models.json}，不上传云端；
+指向本机且未启用鉴权的服务可不填 Key，但本机已初始化管理员账号，必须填真实 Key。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{服务端前提与连通性验证}：确认 \texttt{ss -lntp | grep 9997} 监听 \texttt{0.0.0.0:9997}、
+防火墙放行 9997 端口，且目标模型已在``运行模型''页处于运行中（未运行会报模型不存在）。
+在 WorkBuddy 所在 Windows 机器上先用 \texttt{curl.exe} 验证：
+\end{sloppypar}
+
+\begin{lstlisting}
+curl.exe http://<gpu-dev3 的 IP>:9997/v1/models -H "Authorization: Bearer <API_KEY>"
+curl.exe http://<gpu-dev3 的 IP>:9997/v1/chat/completions \
+  -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" \
+  -d "{\"model\": \"qwen3.8\", \"messages\": [{\"role\": \"user\", \"content\": \"你好\"}]}"
+\end{lstlisting}
+
+\begin{sloppypar}
+\textbf{高级配置与排错}：``自定义协议''保持关闭（\texttt{/v1} 标准路径会自动补全
+\texttt{/chat/completions}）；``输入/输出''长度按部署时的上下文（16384/32768）选；
+``工具调用''``图片输入''按模型能力勾选（\texttt{qwen3.8} 原生视觉可勾图片输入，
+工具调用能力需实测确认，本地小模型可能不稳定）。保存后在对话模型选择器的
+``自定义模型''分组选中并发一条简单消息验证。常见错误：\texttt{4100} 为接口地址或
+API Key 未填；\texttt{401} 为 Key 错误或缺失 \texttt{Bearer}；\texttt{404} 多为 Base URL
+漏写 \texttt{/v1} 或模型 UID 不匹配；连接超时应检查防火墙、监听地址与服务状态。
+\end{sloppypar}
+
 \section{管理模型}
 \label{sec:manage_models}
 
