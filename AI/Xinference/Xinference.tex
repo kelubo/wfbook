@@ -1056,6 +1056,21 @@ API Key 未填；\texttt{401} 为 Key 错误或缺失 \texttt{Bearer}；\texttt{
 \end{sloppypar}
 
 \begin{sloppypar}
+\textbf{实测注意：\texttt{GET /v1/models} 的 \texttt{context\_length} 不一定等于实际部署的
+\texttt{max\_model\_len}}。2026-12-28 对 \texttt{qwen3.6} 二分实测：\texttt{/v1/models}
+显示 \texttt{context\_length=262144}（模型规格元数据），但 \texttt{POST /v1/chat/completions}
+在 prompt 约 16000 token 时返回 200，约 16500 token 即返回 500
+（\texttt{The chat completion request failed. Check the server logs for details.}），
+说明该实例实际上下文预算约 16384。因此在知识库会话中（系统提示词 $+$ 知识库检索片段
+$+$ 历史对话）极易触发手机端 \texttt{400 The conversation is too large for the model
+context window}。排查时不能只看 \texttt{/v1/models} 的元数据，应按上述二分法实测
+服务端真实上限，或在运行模型页确认部署时填写的上下文长度；若需更大窗口，须重新部署
+该模型并调高上下文与 \texttt{gpu\_memory\_utilization}（KV cache 随上下文线性增长）。
+先在手机端新建\textbf{不挂知识库}的普通会话做对照，可快速区分「知识库注入超长」
+与「客户端自身窗口估值过小」。
+\end{sloppypar}
+
+\begin{sloppypar}
 \textbf{手机端``报错但没有任何信息''且新建会话仍失败}：优先用 \texttt{GET /v1/models}
 核对当前运行中的模型 UID，而不是只看上下文长度。2026-12-28 实测案例：服务端已切换为
 \texttt{qwen3.6}（35B AWQ、\texttt{Int4}、\texttt{context\_length=262144}、单卡约
