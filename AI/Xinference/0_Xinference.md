@@ -722,7 +722,23 @@ Xinference 支持滚动日志文件。默认情况下，当单个日志文件达
 
 首先，所有的日志存储在 `<XINFERENCE_HOME>/logs` 目录中，其中 `<XINFERENCE_HOME>` 的配置方式请参考 [使用](https://inference.readthedocs.io/zh-cn/latest/getting_started/using_xinference.html#using-xinference) 。
 
-其次，Xinference 在日志目录 `<XINFERENCE_HOME>/logs` 下创建一个子目录。子目录的名称对应于 Xinference 集群启动的时间（以毫秒为单位）。
+> **新版实测布局（2026-12-28，gpu-dev3）**：较新版本的 Xinference 不再按启动时间戳建子目录，而是直接在 `<XINFERENCE_HOME>/logs` 下写扁平日志文件，并按日期滚动备份：
+>
+> ```bash
+> <XINFERENCE_HOME>/logs
+>     ├── xinference.log                 # 当前运行日志（ERROR / Traceback 在这里）
+>     ├── xinference.log.2026-12-27      # 按日期滚动的旧日志
+>     ├── audit.log                      # API 审计日志，记录每次请求（排查"自定义模型调用失败"必看）
+>     ├── audit.log.2026-12-27
+>     ├── xinference.log.rotate.lock
+>     └── audit.log.rotate.lock
+> ```
+>
+> 排错时直接看 `tail -n 100 <XINFERENCE_HOME>/logs/xinference.log` 和 `tail -n 100 <XINFERENCE_HOME>/logs/audit.log`，**不要假设一定存在 `local_<时间戳>/` 子目录**（那是旧版布局，见下）。
+>
+> 另外，用 `xinference-local` 直接启动时并不是 systemd 服务，`journalctl -u xinference` 返回 `-- No entries --` 属正常现象，应改看上述文件日志。
+
+旧版布局为：Xinference 在日志目录 `<XINFERENCE_HOME>/logs` 下创建一个子目录，子目录的名称对应于 Xinference 集群启动的时间（以毫秒为单位）。
 
 #### 本地部署
 
