@@ -1059,15 +1059,20 @@ API Key 未填；\texttt{401} 为 Key 错误或缺失 \texttt{Bearer}；\texttt{
 \textbf{实测注意：\texttt{GET /v1/models} 的 \texttt{context\_length} 不一定等于实际部署的
 \texttt{max\_model\_len}}。2026-12-28 对 \texttt{qwen3.6} 二分实测：\texttt{/v1/models}
 显示 \texttt{context\_length=262144}（模型规格元数据），但 \texttt{POST /v1/chat/completions}
-在 prompt 约 16000 token 时返回 200，约 16500 token 即返回 500
+在 prompt 约 16400 token 时返回 200，约 16500 token 即返回 500
 （\texttt{The chat completion request failed. Check the server logs for details.}），
 说明该实例实际上下文预算约 16384。因此在知识库会话中（系统提示词 $+$ 知识库检索片段
 $+$ 历史对话）极易触发手机端 \texttt{400 The conversation is too large for the model
-context window}。排查时不能只看 \texttt{/v1/models} 的元数据，应按上述二分法实测
-服务端真实上限，或在运行模型页确认部署时填写的上下文长度；若需更大窗口，须重新部署
-该模型并调高上下文与 \texttt{gpu\_memory\_utilization}（KV cache 随上下文线性增长）。
-先在手机端新建\textbf{不挂知识库}的普通会话做对照，可快速区分「知识库注入超长」
-与「客户端自身窗口估值过小」。
+context window}（WorkBuddy 5.13.2 的 \texttt{inferCode} 将含
+\texttt{context/length/token} 字样的错误映射为 \texttt{context\_window\_exceeded}）。
+排查时不能只看 \texttt{/v1/models} 的元数据，应按上述二分法实测服务端真实上限，
+或在运行模型页确认部署时填写的上下文长度；若需更大窗口，须重新部署该模型并调高上下文与
+\texttt{gpu\_memory\_utilization}（KV cache 随上下文线性增长，35B AWQ 权重已占
+约 25.6\,GiB，建议先试 32768、\texttt{gpu\_memory\_utilization=0.90}，
+不要一步到 262144）。另有两处易忽略：手机端 App 的自定义模型配置与桌面端
+\texttt{models.json} 独立，需确认手机端也同步为 \texttt{qwen3.6}；若手机仍停留在
+``知识库''入口（挂载了本机 Git 知识库），单纯新建会话仍会注入大量知识库上下文，
+应切到\textbf{不挂知识库}的普通对话做对照。
 \end{sloppypar}
 
 \begin{sloppypar}
