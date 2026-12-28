@@ -1027,10 +1027,10 @@ API Key             : <Xinference Web UI「API Key 管理」创建的 Key 明文
 \end{sloppypar}
 
 \begin{lstlisting}
-curl.exe http://<gpu-dev3 的 IP>:9997/v1/models -H "Authorization: Bearer <API_KEY>"
-curl.exe http://<gpu-dev3 的 IP>:9997/v1/chat/completions \
+curl.exe -i -m 30 http://<gpu-dev3 的 IP>:9997/v1/models -H "Authorization: Bearer <API_KEY>"
+curl.exe -i -m 120 http://<gpu-dev3 的 IP>:9997/v1/chat/completions \
   -H "Authorization: Bearer <API_KEY>" -H "Content-Type: application/json" \
-  -d "{\"model\": \"qwen3.8\", \"messages\": [{\"role\": \"user\", \"content\": \"你好\"}]}"
+  -d "{\"model\": \"<运行中的模型UID>\", \"messages\": [{\"role\": \"user\", \"content\": \"你好\"}], \"max_tokens\": 32}"
 \end{lstlisting}
 
 \begin{sloppypar}
@@ -1053,6 +1053,19 @@ API Key 未填；\texttt{401} 为 Key 错误或缺失 \texttt{Bearer}；\texttt{
 核对模型实际 \texttt{max\_model\_len} 与运行模型页显示的上下文是否一致。需要更大上下文时
 须同步提高 \texttt{gpu\_memory\_utilization}（KV cache 需求随上下文线性增长），
 不能只改 WorkBuddy 侧的输入长度。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{手机端``报错但没有任何信息''且新建会话仍失败}：优先用 \texttt{GET /v1/models}
+核对当前运行中的模型 UID，而不是只看上下文长度。2026-12-28 实测案例：服务端已切换为
+\texttt{qwen3.6}（35B AWQ、\texttt{Int4}、\texttt{context\_length=262144}、单卡约
+25.6\,GiB），\texttt{qwen3.8} 不再运行；而 WorkBuddy 自定义模型中的``模型名称''仍填
+\texttt{qwen3.8}，故 \texttt{POST /v1/chat/completions} 返回
+\texttt{404 Model not found in the model list, uid: qwen3.8. Available model uids:
+['qwen3.6']}，手机端只显示无信息报错。把 WorkBuddy 中该条自定义模型的``模型名称''
+改为 \texttt{qwen3.6} 后即可正常对话（同一 Key 实测 200 OK，秒级返回）。因此排查顺序为：
+先 \texttt{GET /v1/models} 看 UID 列表与 \texttt{context\_length}，再用该 UID 做一次
+最小 \texttt{chat/completions} 请求；只有服务端返回 200 时问题才在客户端配置。
 \end{sloppypar}
 
 \section{管理模型}
