@@ -2334,6 +2334,29 @@ enforce_eager             true
 重新触发 \texttt{profile\_cudagraph\_memory} OOM 则退回 \texttt{enforce\_eager: true}。
 \end{sloppypar}
 
+\paragraph{实测常驻显存与降低占用的途径（2026-12-28）}
+\texttt{qwen3.8} 以 \texttt{vLLM} + \texttt{fp8}、\texttt{gpu\_memory\_utilization: 0.78}、
+上下文 16384 部署成功后，即使 \texttt{GPU-Util 0\%}（\texttt{P8} 空闲），
+\texttt{nvidia-smi} 仍显示 \texttt{VLLM::EngineCore} 常驻 35004\,MiB /
+46068\,MiB（约 76\%），空闲约 11054\,MiB（10.8\,GiB）。这与 0.78 预算吻合
+（$0.78 \times 46068 \approx 35933$\,MiB，实际略低约 0.9\,GiB）：
+vLLM 启动时按 \texttt{gpu\_memory\_utilization} 一次性预分配权重、激活与 KV cache
+并常驻，不随请求空闲动态释放，属正常设计而非显存泄漏；其中约 27\,GiB 为
+\texttt{fp8} 权重硬底，约 8\,GiB 为 KV cache 与激活预留。
+
+\begin{sloppypar}
+若需进一步降低常驻占用，按代价从低到高有四条途径：（1）维持现状，已给其他系统
+留出约 10.8\,GiB；（2）把 \texttt{gpu\_memory\_utilization} 按 0.75 $\to$ 0.72
+$\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\,GiB，因为
+\texttt{fp8} 权重本身占 27\,GiB，0.62 已实测 KV cache 不足，下调空间有限；
+（3）不用模型时在 Web UI``运行模型''点停止，或执行
+\texttt{xinference terminate --model-uid \{model\_uid\}}，\texttt{EngineCore}
+退出后显存立即释放，需要时再部署（权重缓存保留，不重下）；（4）若要长期腾出
+15\,GiB 以上，需换 \texttt{llama.cpp} + \texttt{ggufv2} + \texttt{UD-Q4\_K\_M}
+（主权重 16.56\,GB + 投影器 0.93\,GB，32K 上下文约 20.4\,GiB，省约 14--15\,GiB），
+代价是首次下载约 17.5\,GB 且高并发吞吐不如 vLLM。
+\end{sloppypar}
+
 \subsection{常见根因与处理（RTX 4090D 48G）}
 
 \begin{table}[htbp]
