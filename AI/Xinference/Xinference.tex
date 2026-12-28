@@ -1043,6 +1043,18 @@ API Key 未填；\texttt{401} 为 Key 错误或缺失 \texttt{Bearer}；\texttt{
 漏写 \texttt{/v1} 或模型 UID 不匹配；连接超时应检查防火墙、监听地址与服务状态。
 \end{sloppypar}
 
+\begin{sloppypar}
+\textbf{``The conversation is too large for the model context window''}
+（手机端外层提示``自定义模型出现错误，请稍后重试或切换模型''、``抱歉，发生未知错误暂无响应''）：
+并非鉴权或服务不可用，而是会话 token 数超过模型上下文窗口。本机的 \texttt{qwen3.8}
+部署上下文为 16384，WorkBuddy 自定义模型配置中``输入长度''与``输出长度''之和应不超过
+16384（可先设输入 8192、输出 2048），因为系统提示词、知识库检索片段与历史对话都计入
+输入 token；知识库长会话应先``新建任务''清空历史再试。若仍报错，用 \texttt{GET /v1/models}
+核对模型实际 \texttt{max\_model\_len} 与运行模型页显示的上下文是否一致。需要更大上下文时
+须同步提高 \texttt{gpu\_memory\_utilization}（KV cache 需求随上下文线性增长），
+不能只改 WorkBuddy 侧的输入长度。
+\end{sloppypar}
+
 \section{管理模型}
 \label{sec:manage_models}
 
