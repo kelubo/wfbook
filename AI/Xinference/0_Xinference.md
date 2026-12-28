@@ -227,6 +227,9 @@ Xinference v4 虚拟环境靠 `<venv>/.xinference_setup_done` 中的 SHA256 指�
 需兼容 GGUF+AWQ 用 SGLang；纯 GGUF 用官方 `llama-server` 单二进制绕开
 `xllamacpp`；要「多后端统一 API」编排层才考虑 LocalAI。Ollama 不支持 AWQ、
 默认并发 1，不适合本机多人共享。注意换框架不突破 65535 上下文的物理上限。
+若仍需要图形化起停模型的 Web 面板，首选 GPUStack（v2.3，自动选引擎+内置 Grafana），
+或 vLLMux（可直接粘贴 `vllm serve …` 托管、带 VRAM 预检与 sleep 释放显存）、
+LocalAI、vLLM Studio；详见 `../GPU工作站多人共享设置.md`。
 
 `llama-cpp-python` 不同硬件的安装方式：
 

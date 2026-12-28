@@ -303,6 +303,28 @@ vllm serve <qwen3.6-27B-AWQ> \
 **不能突破 65535 上下文**——那是 20.4\,GiB 权重加 KV cache 在 44.44\,GiB 单卡上的物理上限，
 vLLM / SGLang / llama-server 都一样，真要 128K/256K 需换权重更小的模型或加卡。
 
+### 如果仍需要「Web 图形化管理模型」：面板 vs 网关 vs 前端
+
+上一节的裸 vLLM 没有图形化起停界面；且要区分三类 Web 界面，
+本场景已有 New API（网关/Key/日志）与 Dify（应用层），缺的是第一类：
+
+| 类型 | 网页里能否起停本地模型 | 代表 |
+|---|---|---|
+| **模型管理面板 / MaaS 平台** | 能 | GPUStack、vLLMux、LocalAI、vLLM Studio、Xinference |
+| **API 网关管理台** | 不能，只管 Key/路由/预算/日志 | New API（已在用）、LiteLLM |
+| **聊天前端** | 不能，只连已有端点 | Open WebUI、LibreChat、Dify |
+
+可替代 Xinference 管理面板的方案（2026-12 核对）：
+
+| 方案 | 引擎 | Web 起停 | 关键特点与本机适配 |
+|---|---|---|---|
+| **GPUStack**（v2.3，首选） | 自动匹配 vLLM / SGLang / llama.cpp / TensorRT-LLM / MindIE | Deploy Model 一键部署、起停、扩缩 | OpenAI + Anthropic API，内置 Prometheus+Grafana，中文文档齐全，一条 Docker 命令起 server（worker 需 Docker + NVIDIA Container Toolkit），支持 ModelScope 源；最像 Xinference 的完整替代 |
+| **vLLMux**（社区项目） | vLLM + SGLang 可插拔，共用 router/dashboard | 状态机 `stopped→starting→ready→failed`，可直接粘贴 `vllm serve …` 命令添加模型 | **VRAM 预检防 OOM**、GPU 自动放置、崩溃自动重启、sleep 模式（vLLM L1 睡眠释放显存、秒级唤醒）、内置 Grafana；与多人抢显存场景高度契合，但需评估社区维护活跃度 |
+| **LocalAI** | 73 个后端按需拉取（llama.cpp / vLLM / SGLang / MLX…），换引擎改模型配置一行 | Models / Backends 页面安装运行 | 单二进制内核 + Web UI + OpenAI/Anthropic/Ollama API，MIT；注意自研 `vllm.cpp` CUDA 镜像仅支持 Blackwell，4090D（Ada）需改用常规 vLLM / llama.cpp 后端 |
+| **vLLM Studio**（Apache-2.0） | vLLM / SGLang | launch / evict，保存 recipe 复用 | 轻量，带 Web 聊天与用量分析，可选接 LiteLLM 做网关 |
+
+推荐组合：`GPUStack`（或 `vLLMux`）管模型起停与显存，下游接已有 **New API** 做统一 Key/计费，再接 **Open WebUI / WorkBuddy / Dify**。同样不突破 65535 上下文的物理上限。
+
 ## 八、冲突多了再上调度（可选）
 
 如果同事多、抢得厉害，可以上轻量调度：
