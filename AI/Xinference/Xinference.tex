@@ -2608,6 +2608,17 @@ $\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\
 
 \begin{sloppypar}
 \textbf{\texttt{qwen3.6} 27B \texttt{AWQ} 部署弹窗实测与降占用（2026-12-28 截图）}：本机 Web UI 中 \texttt{awq} 与 \texttt{Int4} 均可选，填法为「模型引擎 \texttt{vLLM} + 模型格式 \texttt{awq} + 模型大小 27 + 量化 \texttt{Int4}」。但弹窗的「上下文长度」默认 262144、「开启思考模式」默认打开，这两项会显著放大 KV cache 与推理开销，写文档场景应把上下文降到 16384 或 32768、关闭思考模式、不挂 \texttt{mmproj}，``高级配置''$\to$``引擎参数''$\to$``附加参数''起点填 \texttt{gpu\_memory\_utilization: 0.60} 与 \texttt{enforce\_eager: true}。即便如此，20.4\,GiB 权重仍是硬底，32K 总占用约 24--26\,GiB，相比 \texttt{qwen3.8} 27B \texttt{fp8} 的 35\,GiB 只省 9--11\,GiB；若仍嫌大，只能换模型家族到 \texttt{qwen3.5} 9B/4B。另据实测，\texttt{QuantTrio/Qwen3.5-9B-AWQ} 的 \texttt{total\_size=12,376,374,240}\,B（约 12.4\,GB），因其仅量化 MLP、视觉塔与注意力层保留 BF16，故比 \texttt{ggufv2} + \texttt{Q4\_K\_M}（约 6--7\,GB）大得多，选型时不可混为一谈。
+
+\textbf{262144 在 44.44\,GiB 单卡上实测不可行（2026-12-28，gpu-dev3）}：弹窗默认的
+262144 只是 \texttt{qwen3.6} 的规格上限，所需 KV cache 是 65535 的 4 倍，
+20.4\,GiB 权重之外已无足够余量，强填会在启动或首个长请求触发
+\texttt{CUDA out of memory}、\texttt{No available memory for the cache blocks}
+或 \texttt{To serve at least one request with the model's max seq len ...}。
+当前 \texttt{qwen3.6} 以 65535 部署可稳定服务约 35k--41k tokens 输入；
+再往上只宜逐级试 131072，并同步收紧 \texttt{max\_num\_seqs} 与
+\texttt{gpu\_memory\_utilization}，不要直接填 262144。真需要 262144 上下文，
+应换权重更小的模型（如 \texttt{qwen3.5} 9B \texttt{ggufv2} + \texttt{Q4\_K\_M}）
+或多卡并行；客户端侧仍以新建会话、不挂知识库先行控制输入长度。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
