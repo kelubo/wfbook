@@ -1098,7 +1098,7 @@ Xinference 控制台「启动模型」列出的模型名有些是\textbf{模型�
         \hline
         qwen3.5 & 家族：0.8/2/4/9/27/35/122/397B & 0.8--35B 可；122/397B 不可 & 27B 或 35B-A3B 的 AWQ / Q4\_K\_M \\
         \hline
-        qwen3.6 & 27B dense、35B-A3B MoE，262K & 可 & 35B-A3B AWQ 或 27B AWQ \\
+        qwen3.6 & 仅 27B dense 与 35B-A3B MoE（无 4B/9B 小规格），262K 原生多模态；各含 pytorch / fp8 / awq 共 6 个规格 & 可 & 27B AWQ（Int4，权重实测 20.4\,GiB）或 35B-A3B AWQ \\
         \hline
         qwen3.8 & 27B dense 原生视觉，262K（可扩展 1M） & 可，推荐 & Q4\_K\_M：4K 约 18.5 GiB、32K 约 20.4 GiB、256K 约 34.9 GiB \\
         \hline
@@ -2387,6 +2387,8 @@ $\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\
 \hline
 \texttt{qwen3.5} 27B \texttt{Q4\_K\_M} & 约 17.3\,GB & 约 20--22\,GiB & 省 13--15\,GiB \\
 \hline
+\texttt{qwen3.6} 27B \texttt{AWQ}（Int4） & 20.4\,GiB（实测 21,852,837,344\,B） & 约 24--26\,GiB & 省 9--11\,GiB \\
+\hline
 \texttt{qwen3.5} 9B 4-bit / \texttt{fp8} & 约 6.5\,GB & 约 9--12\,GiB & 省 23--26\,GiB \\
 \hline
 \texttt{qwen3.5} 4B 4-bit & 约 3.5\,GB & 约 5--8\,GiB & 省 27--30\,GiB \\
@@ -2396,6 +2398,10 @@ $\to$ 0.70 下调并重新部署（上下文保持 16384），预计仅省 1--3\
 
 \begin{sloppypar}
 \textbf{推荐}：选 \texttt{qwen3.5} + 模型大小 9（更省选 4；想保留接近 27B 的质量可选 27 + \texttt{Q4\_K\_M}），关掉``开启思考模式''（写文档不需要 \texttt{xhigh} 长推理，省时省 KV cache），上下文 32768，纯文本场景无需 \texttt{mmproj} 视觉投影器；高级引擎参数可将 \texttt{gpu\_memory\_utilization} 降到 0.35（9B）左右，把其余显存留给其他系统。首次部署需下载新权重（4B 约 3--4\,GB、9B 约 6--7\,GB）并新建一次模型虚拟环境，原 27B \texttt{fp8} 缓存保留、不覆盖。质量上，9B 对提纲、润色、改写和常规技术文档已够用；长篇一致性、复杂论证与精确引用仍建议切回 27B。
+\end{sloppypar}
+
+\begin{sloppypar}
+\textbf{关于 \texttt{qwen3.6}（2026-12-28 核实）}：官方开源仅 \texttt{Qwen3.6-27B}（dense）与 \texttt{Qwen3.6-35B-A3B}（MoE，3B 激活）两款，262K 原生多模态，\textbf{没有 4B/9B/14B 小规格}（早期误传的 7B/14B/32B/72B 已更正）；Xinference 内置各含 \texttt{pytorch}/\texttt{fp8}/\texttt{awq} 共 6 个规格，其中 \texttt{QuantTrio/Qwen3.6-27B-AWQ} 的 \texttt{model.safetensors.index.json} 实测 \texttt{total\_size=21852837344}\,B（约 20.4\,GiB），比 \texttt{qwen3.8} 27B \texttt{fp8} 的约 27\,GiB 省约 6.6\,GiB，32K 上下文总占用约 24--26\,GiB。若写文档时想保留 27B 级质量并兼顾编程/技术论证，可选 \texttt{qwen3.6} 27B \texttt{AWQ}；追求生成速度可选 35B-A3B \texttt{AWQ}（权重约 20--22\,GiB）；纯粹省显存仍以 \texttt{qwen3.5} 9B 更优。AWQ 走 \texttt{vLLM} 引擎，复用已修好的 \texttt{CC}/\texttt{CXX}、\texttt{CUDA\_HOME} 与 \texttt{ninja} 工具链；首次下载约 21.9\,GB，上下文 16384 或 32768，高级引擎参数起点为 \texttt{gpu\_memory\_utilization: 0.60} 与 \texttt{enforce\_eager: true}，报 \texttt{No available memory for the cache blocks} 再上调；关思考模式、不挂 \texttt{mmproj}。
 \end{sloppypar}
 
 \subsection{常见根因与处理（RTX 4090D 48G）}
