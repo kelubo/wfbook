@@ -418,6 +418,8 @@ docker run -d --name gpustack --restart unless-stopped \
 - 27B AWQ 约 20.4 GiB，配 `gpu-memory-utilization=0.78` 余量约 14.6 GiB 给 KV cache；要跑 BF16 27B 需 ≥2 张 48GB 卡做张量并行（TP=2，合计 ~90 GiB）。
 - **换其他官方模型以留显存（2026-12-29 ModelScope API 实测权重大小）**：Qwen3.8 系列官方只有 27B（BF16 51.77 GiB / FP8 28.77 GiB），无更小尺寸；要官方 AWQ 须换到 Qwen3 系列：`Qwen/Qwen3-32B-AWQ`（18.01 GiB，**首选**，配 `--gpu-memory-utilization=0.65` 留约 15.7 GiB 给其他项目）、`Qwen/Qwen3-14B-AWQ`（9.31 GiB，util 0.50--0.55 留 20--22.5 GiB）、`Qwen/Qwen3-8B-AWQ`（5.69 GiB，util 0.45 留约 24.7 GiB）。这些 `--` 参数统一填在「高级 → 后端参数」，`max-model-len` 建议 16384、`max-num-seqs=2--4`；服务名保持 `qwen3.6` 可避免 WorkBuddy / New API 改模型名。取舍：3.8-27B 是新代多模态、编程与 agent 更强，32B-AWQ 是上代纯文本，按是否需视觉/3.8 能力决定。
 
+- **场景化推荐：「写项目手册 + 偶尔看图 + 留显存 + 官方权重」（2026-12-29 ModelScope 模型卡核对）**：不必上 27B，**`Qwen/Qwen3.5-9B`**（18.00 GiB BF16，原生统一视觉语言模型，官方称 reasoning/coding/agents/视觉理解超越 Qwen3-VL 系列，262K 原生上下文、201 语言、兼容 vLLM/SGLang）一模型兼顾中文长文写作与截图/图表识别；后端参数填 `--gpu-memory-utilization=0.65`、`--max-model-len=32768`、`--max-num-seqs=4`、`--reasoning-parser=qwen3`，预算约 29.2 GiB、留约 15.7 GiB。更省显存或重度 OCR 选 **`Qwen/Qwen3-VL-8B-Instruct-FP8`**（9.88 GiB 官方 FP8，32 语言 OCR、OCRBench 89.6 / DocVQA 96.1），配 util 0.50 留约 22 GiB，但文本写作弱一档。`OpenGVLab/InternVL3_5-8B-Instruct`（15.89 GiB）文档图表解析分高但中文写作与 vLLM 生态弱；`Qwen/Qwen3-32B-AWQ` 写作强但无视觉。
+
 **03 对外 API**：OpenAI 兼容端点在 `/v1` → WorkBuddy 自定义模型 Base URL 填 `http://<gpu-dev3 IP>:8080/v1`，API Key 在 Settings → API Keys 创建，模型名 `qwen3.6`。经 New API 中转则新增 OpenAI 类型渠道填 Base URL + Key + 模型名。自测：
 ```bash
 export GPUSTACK_API_KEY=<key>
