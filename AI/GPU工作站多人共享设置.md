@@ -407,7 +407,12 @@ docker run -d --name gpustack --restart unless-stopped \
 
 **02 部署模型**：Model Catalog 模型源切 **ModelScope**；选 `qwen3.6` 27B AWQ（或填仓库 ID）；后端选 **vLLM**（AMD64 Linux）；参数按实测稳态填 `max_model_len=65535`、`gpu-memory-utilization=0.78`（与训练共存 0.62）、`max_num_seqs=4`、服务名 `qwen3.6`。Deployments 页等 `pending→running`（首次从 ModelScope 拉约 20.4 GiB 权重）。
 
-- **常见拒单（2026-12-29 gpu-dev3 实测）**：部署 `qwen3.8-27b` 选 **BF16** 时，页面报 `Unable to find a schedulable worker for the model. - Matched 1 worker by cluster selector. - The model requires approximately 64.1 GiB of VRAM. - With --gpu-memory-utilization=0.9, all GPUs combined need to provide at least 71.22 GiB of total VRAM...`。这是显存物理上限：单卡 46068 MiB ≈ 44.99 GiB，BF16 27B 权重约 54 GiB + KV cache 共约 64.1 GiB，71.22 GiB = 64.1 ÷ 0.9。**调低 `gpu-memory-utilization` 救不了**（只会抬高所需总显存门槛），必须回 Model Catalog 换 **AWQ / GPTQ Int4 量化条目**（部署页显示的「精度 BF16」灰色不可改，说明该条目只有 BF16 权重）；27B AWQ 约 20.4 GiB，配 `gpu-memory-utilization=0.78` 余量约 14.6 GiB 给 KV cache。要跑 BF16 27B 需 ≥2 张 48GB 卡做张量并行（TP=2，合计 ~90 GiB）。
+- **常见拒单（2026-12-29 gpu-dev3 实测）**：部署 `qwen3.8-27b` 选 **BF16** 时，页面报 `Unable to find a schedulable worker for the model. - Matched 1 worker by cluster selector. - The model requires approximately 64.1 GiB of VRAM. - With --gpu-memory-utilization=0.9, all GPUs combined need to provide at least 71.22 GiB of total VRAM...`。这是显存物理上限：单卡 46068 MiB ≈ 44.99 GiB，BF16 27B 权重约 54 GiB + KV cache 共约 64.1 GiB，71.22 GiB = 64.1 ÷ 0.9。**调低 `gpu-memory-utilization` 救不了**（只会抬高所需总显存门槛），必须换**量化权重**。
+
+- **「精度」栏灰显是设计如此，不是可改参数**：GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 `quantization` 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。
+- 正确路径：`Deployments → Deploy Model → 下拉选 ModelScope`（不要从 Catalog 卡片进）→ 搜量化仓库 ID；或先 `Model Files → Add Model File → ModelScope` 预下载再点 `Deploy`。
+- `Qwen3.8-27B` 可用量化仓库（ModelScope）：`YanfeiSong/Qwen3.8-27B-AWQ`（AutoAWQ 4bit，20.371 GiB，推荐，模型卡验证环境 SGLang；vLLM 必要时加 `--quantization awq`）、`Qwen/Qwen3.8-27B-FP8`（官方 FP8 约 28GB，精度更好但余量小，上下文先设 32768）、`cyankiwi/Qwen3.8-27B-AWQ-INT4`。
+- 27B AWQ 约 20.4 GiB，配 `gpu-memory-utilization=0.78` 余量约 14.6 GiB 给 KV cache；要跑 BF16 27B 需 ≥2 张 48GB 卡做张量并行（TP=2，合计 ~90 GiB）。
 
 **03 对外 API**：OpenAI 兼容端点在 `/v1` → WorkBuddy 自定义模型 Base URL 填 `http://<gpu-dev3 IP>:8080/v1`，API Key 在 Settings → API Keys 创建，模型名 `qwen3.6`。经 New API 中转则新增 OpenAI 类型渠道填 Base URL + Key + 模型名。自测：
 ```bash
