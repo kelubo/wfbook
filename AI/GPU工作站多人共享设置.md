@@ -342,9 +342,10 @@ docker --version
 docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
 ```
 - 驱动需支持 CUDA 12.8+；GitHub 安装 NVIDIA Container Toolkit（v1.16.2+）后 `nvidia-ctk runtime configure --runtime=docker && systemctl restart docker`。
+- 安装并启用 NTP 保证时钟同步（`timedatectl status` 确认；官方文档明确要求，多节点时尤其关键）。
 - 释放 80 端口（`ss -lntp | grep ':80 '`）；冲突则把 GPUStack 端口改 8080。
 - 部署前停掉旧 Xinference，避免同卡抢显存（两个服务同时抢会直接 OOM）。
-- 放行端口：TCP 8080、10150、10151、40000--40063、41000--41999（distributed vLLM/Ray）。
+- 放行端口：TCP 8080、10150、10151、40000--40063、41000--41999（distributed vLLM/Ray）；启用 TLS 另开 443，指标端口 10161。
 
 **01 启动 server**（v2 单容器，server 与 worker 同镜像）：
 ```bash
@@ -355,6 +356,7 @@ docker run -d --name gpustack --restart unless-stopped \
 docker logs -f gpustack
 docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
 ```
+拉不到 Docker Hub 时改用 `quay.io/gpustack/gpustack`，并在命令末尾加 `--system-default-container-registry quay.io`。
 浏览器 `http://<gpu-dev3 IP>:8080`，`admin` + 初始密码登录并改密码。Workers/Clusters 页确认本机 4090D 被识别；若未自动纳管，用 `docker exec gpustack cat /var/lib/gpustack/token` 的 token 按页面注册命令添加 worker。
 
 **02 部署模型**：Model Catalog 模型源切 **ModelScope**；选 `qwen3.6` 27B AWQ（或填仓库 ID）；后端选 **vLLM**（AMD64 Linux）；参数按实测稳态填 `max_model_len=65535`、`gpu-memory-utilization=0.78`（与训练共存 0.62）、`max_num_seqs=4`、服务名 `qwen3.6`。Deployments 页等 `pending→running`（首次从 ModelScope 拉约 20.4 GiB 权重）。
