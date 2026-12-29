@@ -1,0 +1,577 @@
+# GPU 工作站多人共享设置
+
+**更新时间**：2026-12-29
+
+**适用场景**：写项目手册 + 偶尔看图 + 常驻 GPU 程序（如大语言推理）
+
+**目录**：
+- [第 1 节：多模态模型选择推荐](#1 多模态模型选择推荐)
+- [第 2 节：GPUStack 基础知识](#2 gpustack 基础知识)
+- [第 3 节：GPUStack 部署步骤](#3 gpustack 部署步骤)
+- [第 4 节：API 连接与认证配置](#4 api 连接与认证配置)
+- [第 5 节：WorkBuddy 模型配置](#5 workbuddy 模型配置)
+- [第 6 节：上下文长度超限处理](#6 上下文长度超限处理)
+- [第 7 节：后端参数调优](#7 后端参数调优)
+
+---
+
+## 第 1 节：多模态模型选择推荐
+
+**需求场景**：写项目手册 + 偶尔看图，同时需要为常驻 GPU 程序预留足够显存空间
+
+### 1.1 推荐方案：Qwen3.5-9B
+
+| 特性 | 数值 | 说明 |
+|------|------|------|
+| **规格** | Qwen3.5-9B | FP16 |
+| **显存占用** | ≈6.9 GB | 足够留 15+ GB 给其他程序 |
+| **上下文** | 262K tokens | 原生超长上下文 |
+| **综合表现** | VS Qwen3-VL-8B | 对等，文本能力更强 |
+| **多模态能力** | ✓ | 原生统一视觉语言模型 |
+
+**适用**：写项目手册项目文档为主，偶尔看图，多模态能力对等但文本写作能力更强，显存占用最少，最容易为常驻程序留显存空间。
+
+### 1.2 推荐方案：Qwen3-VL-8B-Instruct-FP8
+
+| 特性 | 数值 | 说明 |
+|------|------|------|
+| **规格** | Qwen3-VL-8B-Instruct-FP8 | FP8 量化 |
+| **显存占用** | ≈7 GB | 量化版本较省显存 |
+| **OCR 能力** | OCRBench 89.6 / DocVQA 96.1 | OCR 表现更强 |
+| **文本写作** | ✗ | 弱于 Qwen3.5-9B |
+
+**适用**：看图需求多、文字处理要求不高的场景。
+
+### 1.3 备选：Qwen3-32B-AWQ（纯文本写作专用）
+
+| 特性 | 数值 | 说明 |
+|------|------|------|
+| **规格** | Qwen3-32B-AWQ | AWQ 量化 |
+| **显存占用** | ≈18-20 GB | 需是纯文本场景 |
+| **文本质量** | ▶▶ 写作质量最高 | 但无常驻程序空间 |
+
+**适用**：纯文本写作场景，无多模态需求，没有常驻 GPU 程序的特殊场景。
+
+### 1.4 本方案选择
+
+**默认推荐**：**Qwen3.5-9B**
+- 满足项目手册写作需求
+- 多模态能力对等
+- 显存占用最少
+- 给常驻程序留约 15+ GB 空闲
+
+---
+
+## 第 2 节：GPUStack 基础知识
+
+### 2.1 GPUStack 简介
+
+GPUStack 是一个多实例推理平台，支持在同一台 GPU 服务器上部署多个模型实例，适合共享 GPU 资源的场景。
+
+**核心特性**：
+- 支持多个模型实例同时运行
+- 每个实例独立分配 GPU 显存
+- 支持 vLLM 后端
+- 内置 Prometheus 和 Grafana 监控
+- OpenAI API 兼容端点
+
+### 2.2 架构
+
+```
+┌─────────────────────────────────────┐
+│             GPUStack Server          │
+│  ┌─────────────────────────────────┐│
+│  │    Model Instance: Instance 1    ││
+│  │  - Model: Qwen3.5-9B            ││
+│  │  - GPU Memory: 6 GB             ││
+│  │  - API: http://IP:80/v1/models/01a2c... │
+│  └─────────────────────────────────┘│
+│  ┌─────────────────────────────────┐│
+│  │    Model Instance: Instance 2    ││
+│  │  - Model: Other Model           ││
+│  │  - GPU Memory: 4 GB             ││
+│  └─────────────────────────────────┘│
+│  - Prometheus（监控）                │
+│  - Grafana（可视化）                 │
+└──────────────┬──────────────────────┘
+               │
+          OpenAI API 兼容
+               │
+        ┌──────┴──────┐
+        ▼             ▼
+   WorkBuddy      Open WebUI
+  前端客户端      前端客户端
+```
+
+### 2.3 版本兼容性
+
+**推荐版本**：v2.3.2 及之前版本
+- v2.4+ 存在已知的 `max-model-len` 配置失效问题
+- v2.3.2 国内可用：`swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2`
+
+---
+
+## 第 3 节：GPUStack 部署步骤
+
+### 3.1 国内镜像源部署（推荐）
+
+```bash
+# 1. 使用华为云镜像源（国内可访问）
+docker pull swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2
+
+# 2. 在 GPU 服务器上启动
+docker run -d \
+  --name gpustack \
+  --gpus all \
+  -p 80:80 \
+  -p 8080:8080 \
+  -p 8081:8081 \
+  swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2
+```
+
+### 3.2 访问 GPUStack UI
+
+**UI 地址**：`http://<服务器 IP>:8080`
+
+**界面入口**：
+- **启动停止容器**：启动 GPUStack 服务
+- **实例管理**：添加/管理模型实例
+- **API Keys**：生成 API 访问密钥
+- **日志/配置**：查看服务日志和配置
+
+### 3.3 确认服务状态
+
+```bash
+# 查看容器 Bolck 状态
+docker ps | grep gpustack
+
+# 查看端口映射
+docker ps --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'
+```
+
+**预期输出示例**：
+```
+gpustack
+80:80/tcp 8080:8080/tcp 8081:8081/tcp → 0.0.0.0:80→80
+Up 2 hours (healthy)
+```
+
+---
+
+## 第 4 节：API 连接与认证配置
+
+### 4.1 API Key 生成
+
+**步骤**：
+
+1. 访问 `http://<服务器 IP>:8080`
+2. 点击左侧 **「API Keys」** 菜单
+3. 点击 **「创建 API Key」**
+4. 命名（如 `workbuddy`）
+5. 点击 **「创建」**
+6. **复制 Key**（仅显示一次，后续无法查看）
+
+**Key 格式**：`sk-xxxxxxxxxxxxxxxxxxxxxxxx`
+
+**注意**：
+- ❌ 不是 admin 登录密码
+- ✅ 必须在 UI 左侧「API Keys」中生成
+- ✅ `sk-` 前缀是 UI 生成的标准 Key 格式
+
+### 4.2 Base URL 配置
+
+**规则**：端口 `-p 80:80` 时，Base URL 为 `http://<IP>:80/v1`（不含 `/chat/completions`）
+
+**示例（已配置工具调用）**：
+```
+http://60.213.106.6:80/v1
+```
+
+**示例（未配置工具调用）**：
+```
+http://60.213.106.6:80/v1
+```
+
+> ⚠️ 验证 API 是否可访问的命令：
+```bash
+curl -s -i http://<IP>:80/v1/models -H "Authorization: Bearer <你的 API Key>"
+```
+
+**预期输出**：
+```
+HTTP/1.1 200 OK
+...
+{"data": [{"id": "xxxxxxxxx", "object": "model", ...}]}
+```
+
+### 4.3 模型实例创建
+
+**步骤**：
+
+1. UI 点击左侧 **「实例管理」** → **「添加实例」**
+2. 填写基本信息：
+   - **名称**：`01a2c073a2c27589a11ea281d9289a77`
+   - **模型参数**：`Qwen/Qwen3.5-9B`
+3. **高级 → 后端参数**（关键！）：
+   ```
+   --gpu-memory-utilization=0.65
+   --max-model-len=32768
+   ```
+4. 点击 **「提交」**
+5. 等待实例启动：
+   - UI 刷新至 **Running** 状态
+   - 时长不少于 1 分钟
+
+### 4.4 连接失败四段排查
+
+**问题**：`Failed to connect endpoint http://...`
+
+**排查流程**：
+
+#### 第一段：查看容器状态
+
+```bash
+docker ps --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'
+```
+
+**不合格状态**：
+- `Exited (137)` - 内存溢出或异常退出
+- `(unhealthy)` - 健康检查未通过
+- `( restarting (1/5))` - 重启循环
+
+**容器活着是前提条件**，不活着先排除容器异常。
+
+#### 第二段：查看实例运行状态
+
+**GPUStack UI** 刷新：
+- ✅ 实例状态：`Running` / `Healthy`
+- ✅ 时长 ≥1 分钟
+
+#### 第三段：检查鉴权配置
+
+**API Key 验证**：
+```bash
+curl -s http://<IP>:80/v1/models \
+  -H "Authorization: Bearer <你的 API Key>" \
+  -H "Content-Type: application/json"
+```
+
+**预期**：
+- ✅ `HTTP 200`：返回模型列表
+- ❌ `HTTP 401`：鉴权失败，检查 API Key 是否正确
+
+#### 第四段：检查端口映射
+
+```bash
+docker ps | grep gpustack
+```
+
+**端口规则**：
+- `-p 80:80` → Base URL 为 `http://<IP>:80/v1`
+- `-p 8080:80` → Base URL 为 `http://<IP>:8080/v1`
+
+**常见错误**：
+- `PORT 80 被占用` → 修改端口
+- 本地 `send inmediatelly returns 106` → 远程服务无法访问
+
+**完整正确示例**：
+```bash
+PORT映射 --> PORT 确认 鉴权异常 --> API 鉴权键验证
+┌─────────────────────┐    ┌─────────────┐    ┌─────────┐
+│ GPUStack 首次使用    │    │ 连接失败     │    │  错误 401  │
+│ 端口配置            │    │ 端口错了     │    │ 立即重试 │
+│ Localhost 90x0 拒绝  │    │ 本地有程序占用│    │         │
+│ → dev 有          │   │ → 远程就巨连接失败│    │         │
+└─────────┬──────────┘    └─────────────┘    └─────────┘
+          │
+    HTTP 200 Model 列表
+          │
+ ┌────────┼────────┐
+ │        ▼        │
+ │ 远程就     │  本地就  拒绝    │
+ │ 连接        │       了        │
+ │ 失败了      │       请求     │
+ └──────┬─────┘    └──────────┘
+        │
+   Base URL 写错
+    (少了/v1)
+```
+
+---
+
+## 第 5 节：WorkBuddy 模型配置
+
+### 5.1 新建自定义模型
+
+**步骤**：
+
+1. WorkBuddy **模型管理** → **新建**
+2. 填写基本参数：
+   - **模型名称**：`01a2c073a2c27589a11ea281d9289a77`
+   - **Base URL**：`http://60.213.106.6:80/v1`
+   - **API Key**：`sk-...`（UI 生成的 Key）
+3. **高级参数**：
+   ```yaml
+   context_length: 32769   # 或实际配置的值
+   temperature: 0.7        # 写手册场景
+   top_p: 0.9              # 写手册场景
+   ```
+
+### 5.2 错误处理
+
+#### 错误 1：`auto tool choice requires`
+
+```
+400 auto tool choice requires --enable-auto-tool-choice and
+     --tool-call-parser to be set correctly or tool_choice set to null
+```
+
+**原因**：User Message 中包含 `<tool_code>` 标记，vLLM 后端未配置工具调用解析器
+
+**修复方法**（已在第 7 节详述）：
+- UI 编辑模型 → **高级 → 后端参数**
+- 添加配置，然后**删除并重建实例**
+
+#### 错误 2：400 上下文长度超限
+
+```
+maximum context length is 32768 tokens.
+However, your prompt contains at least 32769 input tokens...
+```
+
+**原因**：系统提示词 + 工具定义 + 历史对话 + 附件 = 32769 token，超过实例配置的 `max-model-len`
+
+**解决方案**：
+- **方案 A**：精简输入，重建会话，不携带长历史
+- **方案 B**：调整实例 `--max-model-len` 至 40960 或 65536（需重建实例）
+- **方案 C**：WorkBuddy 侧调整模型配置
+
+### 5.3 模型测试
+
+**测试命令**：
+```yaml
+/popup/tool_code:
+  name:
+    - 图片内容提取与图表处理
+  description:
+    - 提取图片内容并处理，生成结构化文本
+  parameters:
+    image:
+      type: string
+      required: true
+  name: image_tool
+```
+
+**测试方法**：
+1. WorkBuddy **测试**按钮
+2. System Message 填写测试提示词
+3. User Message 填写测试内容
+4. 发送测试 → 期待返回 `{"output": "xxx"}`
+
+---
+
+## 第 6 节：上下文长度超限处理
+
+### 6.1 错误识别
+
+```
+400 This model's maximum context length is 32768 tokens.
+However, your prompt contains at least 32769 input tokens,
+which exceeds this limit even without any output tokens.
+```
+
+### 6.2 常见场景
+
+| 场景 | 配置 | 实际 token | 超限情况 |
+|------|------|-----------|----------|
+| 新会话测试 | `--max-model-len=32768` | 32769 | 超限 1 token |
+| 长历史对话 | `--max-model-len=65535` | 65536 | 超限 1 token |
+| 图片 + 文本混合 | `--max-model-len=32768` | 40960 | 超限显著 |
+
+### 6.3 排查步骤
+
+1. **检查实例配置**：确认实例 `max-model-len` 是否已配置
+2. **计算 token 数**：系统提示词 + 工具定义 + 历史对话 + 附件
+3. **判断超限原因**：
+   - 是否超过模型原生 context_length（如 32768）
+   - 是否历史对话过长未及时清理
+
+### 6.4 解决方案
+
+#### 方案 A：精简输入（推荐）
+
+**操作**：
+1. WorkBuddy 新建会话
+2. 仅保留系统提示词和当前任务
+3. 不携带过大历史对话
+4. 提交测试
+
+#### 方案 B：调整实例参数
+
+**前提**：确保模型原生支持更长 context（如 32768+）
+
+**操作**：
+1. GPUStack UI → **编辑实例** → **删除**
+2. 重新创建实例，参数修改为：
+   ```yaml
+   --max-model-len=40960  # 或 65536
+   ```
+3. 等待实例运行至 Ready 状态
+
+**门槛成本**：
+- 实例 `max-model-len` 已设置 → **0 成本**，仅调整输入
+- 实例 `max-model-len` 未设置 → 需删除重建实例
+
+---
+
+## 第 7 节：后端参数调优
+
+### 7.1 常用参数清单
+
+#### 显存管理
+
+```yaml
+--gpu-memory-utilization=0.65  # 当前设置
+--gpu-memory-utilization=0.62  # 建议值（给常驻程序留更多余量）
+```
+
+**计算**：
+- GPU 显存：32 GB
+- 利用率：65% → 占用 20.8 GB，预留 11.2 GB
+- 利用率：62% → 占用 19.84 GB，预留 12.16 GB
+
+#### 上下文长度
+
+```yaml
+--max-model-len=32768  # 默认值，节省 KV cache 显存
+--max-model-len=40960  # 若需支持 40960 token，需重建实例
+--max-model-len=65536  # 需模型原生支持
+```
+
+### 7.2 工具调用配置
+
+**关键参数**：
+
+```yaml
+--enable-auto-tool-choice           # 启用自动工具调用
+--tool-call-parser=qwen3_coder      # 指定工具调用解析器
+--reasoning-parser=qwen3            # 思考内容解析器
+```
+
+**场景**：User Message 中包含 `<tool_code>` 标记
+
+**完整示例**：
+
+```yaml
+模型设置：
+  名称: 01a2c073a2c27589a11ea281d9289a77
+  模型: Qwen/Qwen3.5-9B
+  基础 URL: http://60.213.106.6:80/v1
+  高级参数：
+    --gpu-memory-utilization=0.65
+    --max-model-len=32768
+    --feature=tool_choice
+    --enable-auto-tool-choice
+    --tool-call-parser=qwen3_coder
+    --reasoning-parser=qwen3
+```
+
+### 7.3 参数配置注意事项
+
+1. **修改后端参数必须重建实例**：
+   - UI 编辑 → 提交后仍需 **删除实例**
+   - 再次 **添加** 生效
+   - 仅提交不删除无法生效
+
+2. **参数保存字段**：
+   - `max-model-len`: `integer` 类型，如 `32768`
+   - `gpu-memory-utilization`: `float` 类型，如 `0.65`
+
+3. **实例运行状态**：
+   - 后台运行时间不足 1 分钟的不合格
+   - 需要达到 **Running** / **Healthy** 状态
+   - 时长需不少于 1 分钟，否则认证超时
+
+### 7.4 完整启动命令参考
+
+```bash
+docker run -d \
+  --name vllm-instance \
+  --gpus all \
+  -p 80:80 \
+  -v /data/models:/models \
+  -v /data/logs:/logs \
+  vllm/examples:vllm-0.xx \
+  python -m vllm.entrypoints.openai.api_server \
+  --model Qwen/Qwen3.5-9B \
+  --host 0.0.0.0 \
+  --port 80 \
+  --gpu-memory-utilization 0.65 \
+  --max-model-len 32768 \
+  --enable-auto-tool-choice \
+  --tool-call-parser qwen3_coder \
+  --reasoning-parser qwen3 \
+  --served-model-name 01a2c073a2c27589a11ea281d9289a77
+```
+
+---
+
+## A 附录：实用命令仓库
+
+### A.1 容器状态监控
+
+```bash
+# 查看所有容器状态和端口
+docker ps --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'
+
+# 查看所有容器（包括已退出的）
+docker ps -a
+
+# 查看 GPU 使用情况
+nvidia-smi
+```
+
+### A.2 日志查看
+
+```bash
+# GPUStack 主服务日志
+docker logs -f gpustack | grep "INFO  Listening"
+
+# 具体实例日志
+docker logs <实例容器 ID> | grep "ERROR"
+```
+
+### A.3 文件备份
+
+```bash
+# 备份 GPUStack 数据
+docker cp gpustack:/data <本地备份路径>
+
+# 恢复数据
+docker cp <本地备份路径> gpustack:/data
+```
+
+### A.4 示例代码
+
+```yaml
+/popup/tool_code:
+  name:
+    - 图片内容提取与图表处理
+  description:
+    - 提取图片内容并处理，生成结构化文本
+  parameters:
+    image:
+      type: string
+      required: true
+      description: 要处理的图片路径或 URL
+  name: extract_chart_images
+```
+
+---
+
+## B 参考资料
+
+- Qwen3.5 官方文档：[Qwen3.5 Model Overview](https://www.modelscope.cn/page/Qwen3.5)
+- GPUStack 官方文档：[GPUStack Documentation](https://docs.gpustack.io/)
+- vLLM 官方文档：[vLLM Documentation](https://vllm.readthedocs.io/)
+- ModelScope 权重下载地址：[ModelScope Model Zoo](https://modelscope.cn/models)
