@@ -411,7 +411,8 @@ docker run -d --name gpustack --restart unless-stopped \
 
 - **「精度」栏灰显是设计如此，不是可改参数**：GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 `quantization` 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。
 - 正确路径：`Deployments → Deploy Model → 下拉选 ModelScope`（不要从 Catalog 卡片进）→ 搜量化仓库 ID；或先 `Model Files → Add Model File → ModelScope` 预下载再点 `Deploy`。
-- `Qwen3.8-27B` 可用量化仓库（ModelScope）：`YanfeiSong/Qwen3.8-27B-AWQ`（AutoAWQ 4bit，20.371 GiB，推荐，模型卡验证环境 SGLang；vLLM 必要时加 `--quantization awq`）、`Qwen/Qwen3.8-27B-FP8`（官方 FP8 约 28GB，精度更好但余量小，上下文先设 32768）、`cyankiwi/Qwen3.8-27B-AWQ-INT4`。
+- `Qwen3.8-27B` 可用量化仓库（ModelScope）：`YanfeiSong/Qwen3.8-27B-AWQ`（AutoAWQ 4bit，20.371 GiB，模型卡验证环境 SGLang；vLLM 必要时加 `--quantization awq`）、`cyankiwi/Qwen3.8-27B-AWQ-INT4`（社区）。
+- **只用官方权重时的选择（2026-12-29 API 核对）**：Qwen 官方在 ModelScope 只发布了 `Qwen/Qwen3.8-27B`（BF16，51.77 GiB）和 `Qwen/Qwen3.8-27B-FP8`（FP8，28.77 GB ≈ 26.8 GiB）两个 27B 权重，**没有官方 AWQ/Int4**。GPUStack 部署页显示「该模型大约需要占用 40.49 GiB 显存」是按默认 `gpu-memory-utilization=0.9` 算的预算上限（44.99×0.9=40.49），并非权重大小。要给其他项目留显存，在「性能」页把 `gpu-memory-utilization` 降到 **0.70--0.75**（实际占用约 31.5--33.7 GiB，留出约 11--13.5 GiB），同时把 `max-model-len` 压到 8192--16384、`max-num-seqs=2--4`；因 FP8 权重本身约 26.8 GiB，**不要低于 0.70**，否则 KV cache 不足会导致 vLLM 启动失败。
 - 27B AWQ 约 20.4 GiB，配 `gpu-memory-utilization=0.78` 余量约 14.6 GiB 给 KV cache；要跑 BF16 27B 需 ≥2 张 48GB 卡做张量并行（TP=2，合计 ~90 GiB）。
 
 **03 对外 API**：OpenAI 兼容端点在 `/v1` → WorkBuddy 自定义模型 Base URL 填 `http://<gpu-dev3 IP>:8080/v1`，API Key 在 Settings → API Keys 创建，模型名 `qwen3.6`。经 New API 中转则新增 OpenAI 类型渠道填 Base URL + Key + 模型名。自测：
