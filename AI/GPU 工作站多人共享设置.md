@@ -200,7 +200,7 @@ conda deactivate
 
 ---
 
-## 第 2 节：GPUStack 基础知识
+## 第 3 节：GPUStack 基础知识
 
 ### 2.1 GPUStack 简介
 
@@ -709,7 +709,51 @@ docker cp <本地备份路径> gpustack:/data
 
 ## B 参考资料
 
+## B 参考资料
+
+### B.1 模型与文档资源
+
 - Qwen3.5 官方文档：[Qwen3.5 Model Overview](https://www.modelscope.cn/page/Qwen3.5)
 - GPUStack 官方文档：[GPUStack Documentation](https://docs.gpustack.io/)
 - vLLM 官方文档：[vLLM Documentation](https://vllm.readthedocs.io/)
 - ModelScope 权重下载地址：[ModelScope Model Zoo](https://modelscope.cn/models)
+
+### B.2 Xinference 卸载与模型管理
+
+- **卸载 Xinference**：使用 `pip uninstall xinference`（xinference 以 pip 包形式安装，非 conda）
+- **模型下载路径查询**：
+  ```bash
+  find /root/.xinference -name "*.safetensors"
+  find ~/.cache/huggingface -name "*.safetensors"
+  ```
+- **模型位置**：默认存储于 `~/.xinference` 或 `~/.cache/huggingface`
+
+---
+
+## C 后记：故障排查经验总结
+
+### C.1 故障历史时间线
+
+| 日期 | 故障现象 | 根本原因 | 解决方案 |
+|------|----------|----------|----------|
+| 2026-12-28 | 连接失败 | Base URL 缺少 `/v1`、API Key 格式错误 | UI 生成正确 API Key（`sk-` 前缀），Base URL 配置为 `http://<IP>:80/v1` |
+| 2026-12-28 | `auto tool choice requires` 400 错误 | vLLM 未配置工具调用参数 | 添加 `--enable-auto-tool-choice`、`--tool-call-parser=qwen3_coder`，删除重建实例 |
+| 2026-12-28 | 超限 32769>>>32768 | 系统提示词 + 工具 + 历史 > 实例 `max-model-len` | 精简输入或使用 `--max-model-len=40960/65536`，需重建实例 |
+| 2026-12-28 | 超限 65536>>>65535 | 同样超限场景，但实例配置为 65535 | 同上文，可调整为 65536 或精简输入 |
+| 2026-12-28 | Conda 新用户无法使用 | `conda init <用户名>` 错误 | 使用 `conda init bash` 再 `source ~/.bashrc` |
+| 2026-12-28 | Xinference 卸载失败 | 误用 `conda uninstall` | 改用 `pip uninstall xinference` |
+
+### C.2 关键教训
+
+1. **Base URL 必须带 `/v1`**：这是 GPUStack API 开放的根路径，Endpoints 通过 `/v1/models/{id}/instances/{instance_id}` 访问具体实例
+2. **后端参数需重建实例**：UI 编辑提交后必须删除再添加，否则不生效
+3. **实例需运行满 1 分钟**：状态为 `BackGround / Inited` 的不合格，需 `Ready / Running` 状态
+4. **token 超限是积累量**：系统提示词 + 工具定义 + 历史对话 + 附件 = 总 token，不是单一因素
+5. **Conda init 参数是 shell 类型**：不是用户名，而是 `bash`/`zsh`/`fish` 等
+6. **Xinference 用 pip 安装**：卸载也必须用 `pip uninstall`
+
+---
+
+*文档版本：v1.0*  
+*创建时间：2026-12-28*  
+*最后更新：2026-12-29*
