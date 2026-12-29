@@ -434,6 +434,17 @@ curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/jso
 - 只看到 `gpustack` 一个容器不等于模型在跑：**每个模型实例是独立容器**（`docker ps` 中名字带模型名+随机后缀）。若 `docker ps` 只有 gpustack，说明部署未成功，回 Deployments 页看实例状态与日志。
 - 一条命令定位：`docker ps --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'` + `curl -s -i http://127.0.0.1/v1/models -H "Authorization: Bearer <你的Key>" | head -20`，可同时确认实例、端口映射与 Key 鉴权。
 - **连上了但返回 400：`"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set`**（2026-12-29 gpu-dev3 实测，WorkBuddy 客户端触发）。这是 vLLM 的硬校验：工具调用需要服务端显式开解析器，WorkBuddy 发请求带 `tool_choice: "auto"` 时若服务端没配就 400。解法：GPUStack 编辑模型 →「高级 → 后端参数」加 `--enable-auto-tool-choice` 和 `--tool-call-parser=qwen3_coder`（Qwen3.5 官方写法，SGLang 同）；Qwen3-VL 用 `hermes` 或 `qwen3_coder`，Qwen3 系列用 `hermes`。另加 `--reasoning-parser=qwen3` 让思考内容正常分离。**改后端参数需删除并重建实例才生效**。验证：带 `tools` 请求应返回 `tool_calls` 而非 400。
+- **连上了但返回 400：上下文长度超限**（2026-12-29 实测，WorkBuddy 报「自定义模型出现错误，请稍后重试或切换模型」）：
+  ```
+  400 This model's maximum context length is 32768 tokens. However, your prompt contains
+  at least 32769 input tokens, which exceeds this limit even without any output tokens.
+  Please reduce the length of the input prompt. (parameter=input_tokens, value=32769)
+  ```
+  含义：输入 prompt（含系统提示、工具定义、历史对话、附件）已 ≥ 32769 token，超过当前实例 `--max-model-len=32768` 的上限；`exceeds this limit **even without any output tokens**` 说明给输出留 0 token 都放不下，与 `max_tokens` 无关。常见触发：WorkBuddy 带全套工具定义 + 长对话历史 + 项目上下文一次性发送，单轮就能顶到 3 万多 token。
+  - **先确认现网上限**：`curl -s http://127.0.0.1/v1/models -H "Authorization: Bearer <Key>"` 看返回的 `max_model_len`，或 GPUStack 实例详情；与报错里的 `maximum context length is 32768` 对上即证实是参数设的，不是模型硬件上限（Qwen3.5-9B 原生 262K）。
+  - **方案 A（推荐，不动服务）**：精简输入——新建会话（不带长历史）、关闭/减少挂载的工具与知识库、少贴超大附件与整段日志、只贴关键片段。
+  - **方案 B（调大参数）**：GPUStack 编辑模型 →「高级 → 后端参数」把 `--max-model-len` 从 `32768` 调到 `40960`（最省）或 `65536`（成倍留余量）；**改后端参数需删除并重建实例才生效**。代价是 KV cache 变大、显存余量变小：9B BF16 下 `--max-model-len=65536` 会多占约 2.5--3 GiB KV cache（按 util 0.65 仍大致放得下，但给程序的余量随之缩水），以 `nvidia-smi` 实测和启动日志 `KV cache size` 为准；若启动报 OOM/`The model's max seq len exceeds the maximum number of tokens that can be stored in KV cache`，就回退到 40960 或同步调低 `--gpu-memory-utilization` 的取舍。**注意 65536 不要超过训练/程序需要的余量底线**，与第七节「留显存」目标冲突时优先方案 A。
+  - **方案 C（WorkBuddy 侧兜底）**：在 WorkBuddy 里换一个上下文更小的会话/模型，或把该自定义模型的「最大上下文」配置调成与 `max-model-len` 一致，避免客户端按更大值乐观截断。
 
 ## 八、冲突多了再上调度（可选）
 
