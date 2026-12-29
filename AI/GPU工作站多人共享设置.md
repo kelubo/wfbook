@@ -387,16 +387,18 @@ docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配�
 docker run -d --name gpustack --restart unless-stopped \
   -p 8080:80 -p 10150:10150 -p 10151:10151 \
   -p 40000-40063:40000-40063 -p 41000-41999:41000-41999 \
-  --volume gpustack-data:/var/lib/gpustack gpustack/gpustack:latest
+  --volume /data/gpustack:/var/lib/gpustack gpustack/gpustack:latest
 docker logs -f gpustack
 docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
 ```
+
+- **数据目录必须保留**：`/var/lib/gpustack` 存内嵌 PostgreSQL（集群/用户/API Key/部署记录）、`initial_admin_password`、`token`、模型与编译缓存（`/var/lib/gpustack/cache`）、日志；删容器不丢，删卷或清空目录等于重装。推荐 bind mount 到 `/data/gpustack`（先 `mkdir -p /data/gpustack` 并确保可写，`df -h /data` 留足 150--200GB），便于备份扩容；若已用命名卷 `gpustack-data` 起过并有数据，先 `docker stop gpustack`，再 `cp -a /var/lib/docker/volumes/gpustack-data/_data/. /data/gpustack/` 迁移，不要直接换路径。
 **2026-12-29 gpu-dev3 实测：Docker Hub 公共 mirror 拉 `gpustack/gpustack:latest` 很慢（冷门镜像回源慢）。优先用 GPUStack 官方镜像选择器的「国内镜像源」华为云 SWR**，核心镜像、推理后端 `runner`、`runtime:pause`、`benchmark-runner` 全在同一仓库，且通过 `--system-default-container-registry` 让后续所有后端镜像都走国内源：
 ```bash
 docker pull --platform linux/amd64 swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1
 docker run -d --name gpustack --restart unless-stopped \
   -p 80:80 \
-  --volume gpustack-data:/var/lib/gpustack \
+  --volume /data/gpustack:/var/lib/gpustack \
   swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1 \
   --system-default-container-registry swr.cn-south-1.myhuaweicloud.com
 ```
