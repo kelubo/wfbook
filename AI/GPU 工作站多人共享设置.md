@@ -13,6 +13,7 @@
 - [第 6 节：WorkBuddy 模型配置](#第-6-节WorkBuddy-模型配置)
 - [第 7 节：上下文长度超限处理](#第-7-节上下文长度超限处理)
 - [第 8 节：后端参数调优](#第-8-节后端参数调优)
+- [第 9 节：回复内容重复输出排查与修复](#第-9-节回复内容重复输出排查与修复)
 - [A 附录：实用命令仓库](#A-附录实用命令仓库)
 - [B 参考资料](#B-参考资料)
 - [C 后记：故障排查经验总结](#C-后记故障排查经验总结)
@@ -640,6 +641,83 @@ docker run -d \
   --tool-call-parser qwen3_coder \
   --reasoning-parser qwen3 \
   --served-model-name 01a2c073a2c27589a11ea281d9289a77
+```
+
+---
+
+## 第 9 节：回复内容重复输出排查与修复
+
+**现象**：WorkBuddy 对话中同一段回复正文被逐字原样重复输出两遍（例如同一段说明连续出现两次）。注意与「文档目录编号重复」区分，二者不是同一问题。
+
+### 9.1 先定位重复发生在哪一层
+
+| 层级 | 可能原因 | 判定方式 |
+|------|----------|----------|
+| **后端层** | 模型 / vLLM 生成时复读（采样参数、思考循环、EOS 异常、推测解码退化） | 直接 curl GPUStack API，原始 `content` 也重复 |
+| **前端层** | 流式分片被追加两次、前端重绘或重复请求 | curl 返回正常，只有 WorkBuddy 界面重复 |
+
+**绕过 WorkBuddy 直测 API**：
+
+```bash
+curl -s http://60.213.106.6:80/v1/chat/completions \
+  -H "Authorization: Bearer sk-你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "01a2c073a2c27589a11ea281d9289a77",
+    "stream": false,
+    "messages": [{"role": "user", "content": "用一句话说明什么是 GPUStack"}]
+  }'
+```
+
+查看 `choices[0].message.content`：也重复 → 按 9.2 处理；不重复 → 按 9.3 处理。
+
+### 9.2 后端层修复
+
+**方案 1：加重复惩罚（Qwen3.5 官方推荐，优先尝试）**
+
+WorkBuddy **模型管理 → 编辑模型 → 高级参数**：
+
+```yaml
+temperature: 0.7
+top_p: 0.8
+presence_penalty: 1.5   # 官方推荐 0~2，压制复读
+frequency_penalty: 0.2  # 可选，抑制高频重复
+```
+
+- Qwen3.5 官方四组采样参数中 `presence_penalty` 为 1.5～2.0，`repetition_penalty` 默认 1.0
+- `repetition_penalty` 不建议一上来拉高（>1.2 容易损伤文字质量），先用 `presence_penalty=1.5`
+
+**方案 2：关闭思考模式**
+
+Qwen3.5 不支持 `/think`、`/nothink` 软切换，只能通过参数控制：
+
+- 请求体传 `chat_template_kwargs: {"enable_thinking": false}`，或
+- vLLM 后端参数加 `--default-chat-template-kwargs '{"enable_thinking": false}'`
+
+保留 `--reasoning-parser qwen3`。思考循环（thinking loop）是重复输出的常见来源，写项目手册场景无需思考过程。
+
+**方案 3：新建会话，历史不带 `<think>` 片段**
+
+多轮历史回传思考内容会显著提高复读概率，也与第 7 节 token 超限同源。
+
+**方案 4：排查 MTP / 推测解码**
+
+若实例配置了 `--speculative-config`，先去掉测一轮，排除推测解码退化导致的输出重复。
+
+**注意**：修改后端参数后必须**删除并重建实例**才生效（见 C.2 第 2 条）。
+
+### 9.3 前端层修复
+
+1. 刷新页面 / 重发当前会话，先用短 prompt 测试是否所有回复都重复
+2. 若只在带工具调用或长回复时重复，考虑流式分片拼接或前端重绘问题：尝试关闭流式输出、换浏览器或更新客户端
+3. 换一个模型实例（如 Qwen3-VL-8B）交叉验证，区分是实例问题还是 WorkBuddy 侧问题
+
+### 9.4 推荐处置顺序
+
+```text
+curl 直测 API
+  ├─ 也重复 → 加 presence_penalty=1.5 + 关闭 enable_thinking + 新建会话
+  └─ 不重复 → 刷新重发 / 关闭流式 / 换实例交叉验证
 ```
 
 ---
