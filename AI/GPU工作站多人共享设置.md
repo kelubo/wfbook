@@ -395,14 +395,14 @@ docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
 - **数据目录必须保留**：`/var/lib/gpustack` 存内嵌 PostgreSQL（集群/用户/API Key/部署记录）、`initial_admin_password`、`token`、模型与编译缓存（`/var/lib/gpustack/cache`）、日志；删容器不丢，删卷或清空目录等于重装。推荐 bind mount 到 `/data/gpustack`（先 `mkdir -p /data/gpustack` 并确保可写，`df -h /data` 留足 150--200GB），便于备份扩容；若已用命名卷 `gpustack-data` 起过并有数据，先 `docker stop gpustack`，再 `cp -a /var/lib/docker/volumes/gpustack-data/_data/. /data/gpustack/` 迁移，不要直接换路径。
 **2026-12-29 gpu-dev3 实测：Docker Hub 公共 mirror 拉 `gpustack/gpustack:latest` 很慢（冷门镜像回源慢）。优先用 GPUStack 官方镜像选择器的「国内镜像源」华为云 SWR**，核心镜像、推理后端 `runner`、`runtime:pause`、`benchmark-runner` 全在同一仓库，且通过 `--system-default-container-registry` 让后续所有后端镜像都走国内源：
 ```bash
-docker pull --platform linux/amd64 swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1
+docker pull --platform linux/amd64 swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2
 docker run -d --name gpustack --restart unless-stopped \
   -p 80:80 \
   --volume /data/gpustack:/var/lib/gpustack \
-  swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1 \
+  swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2 \
   --system-default-container-registry swr.cn-south-1.myhuaweicloud.com
 ```
-版本以 `https://docs.gpustack.ai/latest/zh/image-selector` 切「国内镜像源」后的清单为准，建议固定版本。拉不到 Docker Hub 时的另一个官方备选是 `quay.io/gpustack/gpustack` + `--system-default-container-registry quay.io`。
+2026-12-29 核对最新稳定版为 **v2.3.2**（GitHub Release 2026-12-25）；版本以 `https://docs.gpustack.ai/latest/zh/image-selector` 切「国内镜像源」后的清单为准，建议固定版本，若国内源某版本标签未同步则改用 `:latest`（官方选择器示例即 `:latest`）。同系列升级只需停删容器、备份 `/data/gpustack` 后用新标签重跑，数据不动。拉不到 Docker Hub 时的另一个官方备选是 `quay.io/gpustack/gpustack` + `--system-default-container-registry quay.io`。
 浏览器 `http://<gpu-dev3 IP>:8080`，`admin` + 初始密码登录并改密码。Workers/Clusters 页确认本机 4090D 被识别；若未自动纳管，用 `docker exec gpustack cat /var/lib/gpustack/token` 的 token 按页面注册命令添加 worker。
 
 **02 部署模型**：Model Catalog 模型源切 **ModelScope**；选 `qwen3.6` 27B AWQ（或填仓库 ID）；后端选 **vLLM**（AMD64 Linux）；参数按实测稳态填 `max_model_len=65535`、`gpu-memory-utilization=0.78`（与训练共存 0.62）、`max_num_seqs=4`、服务名 `qwen3.6`。Deployments 页等 `pending→running`（首次从 ModelScope 拉约 20.4 GiB 权重）。
