@@ -4,6 +4,10 @@
 
 **适用场景**：写项目手册 + 偶尔看图 + 常驻 GPU 程序（如大语言推理）
 
+**服务器地址**：内网 `192.168.3.193` / 公网 `60.213.106.6`
+- GPUStack UI：`http://192.168.3.193:8080`（内网）或 `http://60.213.106.6:8080`（公网）
+- API Base URL：`http://192.168.3.193:80/v1`（内网，服务器本机或同内网调用）或 `http://60.213.106.6:80/v1`（公网，WorkBuddy 客户端外部访问）
+
 **目录**：
 - [第 1 节：多模态模型选择推荐](#第-1-节多模态模型选择推荐)
 - [第 2 节：Conda 多用户环境配置](#第-2-节Conda-多用户环境配置)
@@ -314,19 +318,15 @@ Up 2 hours (healthy)
 
 **规则**：端口 `-p 80:80` 时，Base URL 为 `http://<IP>:80/v1`（不含 `/chat/completions`）
 
-**示例（已配置工具调用）**：
+**本服务器实际地址**：
 ```
-http://60.213.106.6:80/v1
-```
-
-**示例（未配置工具调用）**：
-```
-http://60.213.106.6:80/v1
+内网：http://192.168.3.193:80/v1    # 服务器本机或同内网调用
+公网：http://60.213.106.6:80/v1     # WorkBuddy 客户端外部访问
 ```
 
 > ⚠️ 验证 API 是否可访问的命令：
 ```bash
-curl -s -i http://<IP>:80/v1/models -H "Authorization: Bearer <你的 API Key>"
+curl -s -i http://192.168.3.193:80/v1/models -H "Authorization: Bearer <你的 API Key>"
 ```
 
 **预期输出**：
@@ -656,10 +656,10 @@ docker run -d \
 | **后端层** | 模型 / vLLM 生成时复读（采样参数、思考循环、EOS 异常、推测解码退化） | 直接 curl GPUStack API，原始 `content` 也重复 |
 | **前端层** | 流式分片被追加两次、前端重绘或重复请求 | curl 返回正常，只有 WorkBuddy 界面重复 |
 
-**绕过 WorkBuddy 直测 API**：
+**绕过 WorkBuddy 直测 API**（在服务器本机或同内网执行；外网客户端把 IP 换成公网 `60.213.106.6`）：
 
 ```bash
-curl -s http://60.213.106.6:80/v1/chat/completions \
+curl -s http://192.168.3.193:80/v1/chat/completions \
   -H "Authorization: Bearer sk-你的Key" \
   -H "Content-Type: application/json" \
   -d '{
