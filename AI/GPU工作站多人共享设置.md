@@ -391,7 +391,16 @@ docker run -d --name gpustack --restart unless-stopped \
 docker logs -f gpustack
 docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
 ```
-拉不到 Docker Hub 时改用 `quay.io/gpustack/gpustack`，并在命令末尾加 `--system-default-container-registry quay.io`。
+**2026-12-29 gpu-dev3 实测：Docker Hub 公共 mirror 拉 `gpustack/gpustack:latest` 很慢（冷门镜像回源慢）。优先用 GPUStack 官方镜像选择器的「国内镜像源」华为云 SWR**，核心镜像、推理后端 `runner`、`runtime:pause`、`benchmark-runner` 全在同一仓库，且通过 `--system-default-container-registry` 让后续所有后端镜像都走国内源：
+```bash
+docker pull --platform linux/amd64 swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1
+docker run -d --name gpustack --restart unless-stopped \
+  -p 80:80 \
+  --volume gpustack-data:/var/lib/gpustack \
+  swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.1 \
+  --system-default-container-registry swr.cn-south-1.myhuaweicloud.com
+```
+版本以 `https://docs.gpustack.ai/latest/zh/image-selector` 切「国内镜像源」后的清单为准，建议固定版本。拉不到 Docker Hub 时的另一个官方备选是 `quay.io/gpustack/gpustack` + `--system-default-container-registry quay.io`。
 浏览器 `http://<gpu-dev3 IP>:8080`，`admin` + 初始密码登录并改密码。Workers/Clusters 页确认本机 4090D 被识别；若未自动纳管，用 `docker exec gpustack cat /var/lib/gpustack/token` 的 token 按页面注册命令添加 worker。
 
 **02 部署模型**：Model Catalog 模型源切 **ModelScope**；选 `qwen3.6` 27B AWQ（或填仓库 ID）；后端选 **vLLM**（AMD64 Linux）；参数按实测稳态填 `max_model_len=65535`、`gpu-memory-utilization=0.78`（与训练共存 0.62）、`max_num_seqs=4`、服务名 `qwen3.6`。Deployments 页等 `pending→running`（首次从 ModelScope 拉约 20.4 GiB 权重）。
