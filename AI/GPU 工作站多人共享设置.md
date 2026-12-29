@@ -6,6 +6,8 @@
 
 **目录**：
 - [第 1 节：多模态模型选择推荐](#1 多模态模型选择推荐)
+- [第 2 节：Conda 多用户环境配置](#2 conda 多用户环境配置)
+- [第 3 节：GPUStack 基础知识](#3 gpustack 基础知识)
 - [第 2 节：GPUStack 基础知识](#2 gpustack 基础知识)
 - [第 3 节：GPUStack 部署步骤](#3 gpustack 部署步骤)
 - [第 4 节：API 连接与认证配置](#4 api 连接与认证配置)
@@ -16,6 +18,8 @@
 ---
 
 ## 第 1 节：多模态模型选择推荐
+
+### 1.1 推荐方案：Qwen3.5-9B
 
 **需求场景**：写项目手册 + 偶尔看图，同时需要为常驻 GPU 程序预留足够显存空间
 
@@ -30,6 +34,140 @@
 | **多模态能力** | ✓ | 原生统一视觉语言模型 |
 
 **适用**：写项目手册项目文档为主，偶尔看图，多模态能力对等但文本写作能力更强，显存占用最少，最容易为常驻程序留显存空间。
+
+---
+
+## 第 2 节：Conda 多用户环境配置
+
+### 2.1 问题场景
+
+在 Linux 服务器上为**新用户（如 `liubin`）**创建新环境后，发现该用户无法使用 `conda` 命令。
+
+### 2.2 错误排除
+
+**错误示例**：
+```bash
+conda init <错误参数> bash
+# 返回：
+conda init: error: argument SHELLS: invalid choice: '<用户名>' (choose from 'bash', 'fish', 'tcsh', 'xonsh', 'zsh', 'powershell')
+```
+
+**原因分析**：
+- `conda init` 的后缀参数是 shell 类型（如 `bash`、`zsh`），而非用户名
+- 新用户登录后，其配置的 shell 环境变量可能未包含 conda 的 PATH
+
+### 2.3 配置步骤
+
+#### 2.3.1 初始化 shell 环境
+
+```bash
+# 切换到新用户（如 liubin）
+su - liubin
+
+# 执行 conda shell 初始化（选择正确的 shell 类型）
+conda init bash
+```
+
+**预期输出**：
+系统会将以下配置自动写入 `~/.bashrc` 或 `~/.bash_profile`：
+```bash
+export PATH="$CONDA/bin:$PATH"
+```
+
+#### 2.3.2 使配置立即生效
+
+```bash
+source ~/.bashrc
+# 或
+source ~/.bash_profile
+```
+
+#### 2.3.3 验证 conda 命令
+
+```bash
+# 检查 conda 版本
+conda --version
+
+# 查看环境列表
+conda env list
+```
+
+#### 2.3.4 创建与使用环境
+
+```bash
+# 创建新用户环境
+conda create -n myenv python=3.11 -y
+
+# 进入环境
+conda activate myenv
+
+# 安装依赖
+pip install pillow
+
+# 退出环境
+conda deactivate
+```
+
+### 2.4 常见问题
+
+#### 问题 1：用户 shell 非 bash
+
+**检查当前 shell**：
+```bash
+echo $SHELL
+```
+
+**根据输出使用对应初始化命令**：
+- bash → `conda init bash`
+- zsh → `conda init zsh`
+- fish → `conda init fish`
+- tcsh → `conda init tcsh`
+
+#### 问题 2：MINICONDA 废弃问题
+
+**路径验证**：
+```bash
+echo $CONDA_ROOT
+# 或
+which conda
+```
+
+**修复方法**：
+```bash
+# 手动重新设置路径
+export PATH="/path/to/your/miniconda3/bin:$PATH"
+hash -r
+conda init bash
+source ~/.bashrc
+```
+
+### 2.5 完整示例流程
+
+```bash
+# === 切换到新用户 ===
+su - liubin
+
+# === 执行初始化 ===
+conda init bash
+source ~/.bashrc
+
+# === 验证 ===
+conda --version
+conda env list
+
+# === 创建环境并安装依赖 ===
+conda create -n myenv python=3.11 -y
+conda activate myenv
+pip install pillow
+
+# === 使用环境 ===
+python 脚本.py
+
+# === 退出环境 ===
+conda deactivate
+```
+
+---
 
 ### 1.2 推荐方案：Qwen3-VL-8B-Instruct-FP8
 
