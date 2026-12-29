@@ -341,7 +341,19 @@ nvidia-smi                                   # 驱动可见、显存余量
 docker --version
 docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
 ```
-- 驱动需支持 CUDA 12.8+；GitHub 安装 NVIDIA Container Toolkit（v1.16.2+）后 `nvidia-ctk runtime configure --runtime=docker && systemctl restart docker`。
+- 驱动需支持 CUDA 12.8+；NVIDIA Container Toolkit 推荐 apt 安装（官方 1.20.3-1，见 `AI/Ollama/1_安装.md` 的 apt 源配置）：
+  ```bash
+  export NVIDIA_CONTAINER_TOOLKIT_VERSION=1.20.3-1
+  apt-get install -y \
+    nvidia-container-toolkit=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+    nvidia-container-toolkit-base=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+    libnvidia-container-tools=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+    libnvidia-container1=${NVIDIA_CONTAINER_TOOLKIT_VERSION}
+  nvidia-ctk runtime configure --runtime=docker && systemctl restart docker
+  docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+  docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi
+  ```
+  2026-12-29 本机实测：驱动 620.73.04 / CUDA UMD 13.5、Docker 29.1.3、80 端口空闲、NTP active，仅 NCT 未配置；80 空闲时可直接用官方默认 `-p 80:80`，无需改 8080。
 - 安装并启用 NTP 保证时钟同步（`timedatectl status` 确认；官方文档明确要求，多节点时尤其关键）。
 - 释放 80 端口（`ss -lntp | grep ':80 '`）；冲突则把 GPUStack 端口改 8080。
 - 部署前停掉旧 Xinference，避免同卡抢显存（两个服务同时抢会直接 OOM）。
