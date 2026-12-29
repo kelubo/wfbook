@@ -6,7 +6,7 @@
 
 **服务器地址**：内网 `192.168.3.193` / 公网 `60.213.106.6`
 - GPUStack UI：`http://192.168.3.193:8080`（内网）或 `http://60.213.106.6:8080`（公网）
-- API Base URL：`http://192.168.3.193:80/v1`（内网，服务器本机或同内网调用）或 `http://60.213.106.6:80/v1`（公网，WorkBuddy 客户端外部访问）
+- API Base URL：`http://192.168.3.193:80/v1`（内网，服务器本机或同内网调用）或 `http://60.213.106.6:80/v1`（公网，2026-12-29 实测 502 不可用，优先走内网）
 
 **目录**：
 - [第 1 节：多模态模型选择推荐](#第-1-节多模态模型选择推荐)
@@ -321,7 +321,7 @@ Up 2 hours (healthy)
 **本服务器实际地址**：
 ```
 内网：http://192.168.3.193:80/v1    # 服务器本机或同内网调用
-公网：http://60.213.106.6:80/v1     # WorkBuddy 客户端外部访问
+公网：http://60.213.106.6:80/v1     # 2026-12-29 实测 502，暂不可用
 ```
 
 > ⚠️ 验证 API 是否可访问的命令：
@@ -342,7 +342,7 @@ HTTP/1.1 200 OK
 
 1. UI 点击左侧 **「实例管理」** → **「添加实例」**
 2. 填写基本信息：
-   - **名称**：`01a2c073a2c27589a11ea281d9289a77`
+   - **名称**：`qwen3.5-9b`
    - **模型参数**：`Qwen/Qwen3.5-9B`
 3. **高级 → 后端参数**（关键！）：
    ```
@@ -438,7 +438,7 @@ PORT映射 --> PORT 确认 鉴权异常 --> API 鉴权键验证
 
 1. WorkBuddy **模型管理** → **新建**
 2. 填写基本参数：
-   - **模型名称**：`01a2c073a2c27589a11ea281d9289a77`
+   - **模型名称**：`qwen3.5-9b`
    - **Base URL**：`http://60.213.106.6:80/v1`
    - **API Key**：`sk-...`（UI 生成的 Key）
 3. **高级参数**：
@@ -593,7 +593,7 @@ which exceeds this limit even without any output tokens.
 
 ```yaml
 模型设置：
-  名称: 01a2c073a2c27589a11ea281d9289a77
+  名称: qwen3.5-9b
   模型: Qwen/Qwen3.5-9B
   基础 URL: http://60.213.106.6:80/v1
   高级参数：
@@ -640,7 +640,7 @@ docker run -d \
   --enable-auto-tool-choice \
   --tool-call-parser qwen3_coder \
   --reasoning-parser qwen3 \
-  --served-model-name 01a2c073a2c27589a11ea281d9289a77
+  --served-model-name qwen3.5-9b
 ```
 
 ---
@@ -663,7 +663,7 @@ curl -s http://192.168.3.193:80/v1/chat/completions \
   -H "Authorization: Bearer sk-你的Key" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "01a2c073a2c27589a11ea281d9289a77",
+    "model": "qwen3.5-9b",
     "stream": false,
     "messages": [{"role": "user", "content": "用一句话说明什么是 GPUStack"}]
   }'
@@ -717,8 +717,33 @@ Qwen3.5 不支持 `/think`、`/nothink` 软切换，只能通过参数控制：
 ```text
 curl 直测 API
   ├─ 也重复 → 加 presence_penalty=1.5 + 关闭 enable_thinking + 新建会话
-  └─ 不重复 → 刷新重发 / 关闭流式 / 换实例交叉验证
+  └─ 不重复 → 首选关闭 enable_thinking 缩短流式；仍偶发则刷新重发 / 关闭流式
 ```
+
+### 9.5 实测记录（2026-12-29，192.168.3.193）
+
+**环境**：GPUStack + `qwen3.5-9b`，`/v1/models` 返回模型 ID 为 `qwen3.5-9b`；公网 `60.213.106.6:80` 当天实测 502（upstream connect failed），内网 `192.168.3.193:80` 正常。
+
+| 测试项 | 结果 | 说明 |
+|--------|------|------|
+| 非流式对话 ×2 | 正文均正常，无重复；40s / 62s | `reasoning_tokens` 2021 / 3126，默认开启思考 |
+| 流式对话 | 3604 个 chunk，正文 65 字正常，无重复；74s | 思考占 3500+ chunk，字段为 `delta.reasoning` |
+| 关闭思考后 | 0.78s，34 tokens，`reasoning_tokens=0` | 正文干净，响应大幅提速 |
+
+**结论**：重复输出发生在 WorkBuddy 客户端层（长流式过程的渲染/重发/拼接），GPUStack 后端原始返回未重复。
+
+**推荐配置（WorkBuddy 模型高级参数）**：
+
+```yaml
+chat_template_kwargs: {"enable_thinking": false}
+temperature: 0.7
+top_p: 0.8
+presence_penalty: 1.5
+```
+
+或从后端统一关闭：`--default-chat-template-kwargs '{"enable_thinking": false}'`，修改后删除重建实例。
+
+**注意**：GPUStack 流式思考字段名为 `delta.reasoning`，并非 OpenAI 标准 `delta.reasoning_content`；客户端若按标准字段解析或把它与正文混拼，可能在长思考流中出现异常。
 
 ---
 ## A 附录：实用命令仓库
