@@ -745,6 +745,49 @@ presence_penalty: 1.5
 
 **注意**：GPUStack 流式思考字段名为 `delta.reasoning`，并非 OpenAI 标准 `delta.reasoning_content`；客户端若按标准字段解析或把它与正文混拼，可能在长思考流中出现异常。
 
+### 9.6 GPUStack 侧统一关闭思考模式（推荐）
+
+在服务端关闭后，所有客户端（WorkBuddy、Open WebUI 等）都生效，无需逐个配置。
+
+**操作步骤**：
+
+1. 访问 `http://192.168.3.193:8080` → **模型服务 → 部署** → 找到 `qwen3.5-9b` → **编辑（Edit）**
+2. 展开 **高级（Advanced）→ 后端参数（Backend Parameters）**，在原有参数后追加一行：
+
+```text
+--default-chat-template-kwargs '{"enable_thinking": false}'
+```
+
+保留原有参数，完整示例：
+
+```text
+--gpu-memory-utilization=0.65
+--max-model-len=32768
+--enable-auto-tool-choice
+--tool-call-parser=qwen3_coder
+--reasoning-parser=qwen3
+--default-chat-template-kwargs '{"enable_thinking": false}'
+```
+
+3. **保存后必须删除实例重建**：官方说明编辑部署不会应用到已有实例，需到实例列表点 `>` → 实例省略号菜单 → **删除（Delete）**，GPUStack 按新配置自动重建，等待 `Ready / Running` 且运行满 1 分钟
+
+**参数格式**：GPUStack 支持 `--key '{"a": b}'`（shell 风格空格拆分）与 `--key={"a": b}`（等号）两种形式；若后端 `Flag Format` 设为 Equal Sign，用等号形式。
+
+**验证生效**：
+
+```bash
+curl -s http://192.168.3.193:80/v1/chat/completions \
+  -H "Authorization: Bearer <你的 API Key>" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen3.5-9b","stream":false,"messages":[{"role":"user","content":"用一句话说明什么是 GPUStack"}]}'
+```
+
+`usage.completion_tokens_details.reasoning_tokens` 变为 **0**、响应降到 1 秒内即生效。
+
+**备选入口**：**模型服务 → 推理后端 → vLLM → 编辑 → Default Backend Parameters** 加同一行，可对后续新部署预填（已存在实例仍需重建）。
+
+**版本兼容**：若启动报 `unrecognized arguments: --default-chat-template-kwargs`，说明内置 vLLM 版本偏旧，需在「推理后端 → vLLM → 编辑 → 版本配置」添加较新的自定义版本（名称必须以 `-custom` 结尾），再重建实例。
+
 ---
 ## A 附录：实用命令仓库
 
