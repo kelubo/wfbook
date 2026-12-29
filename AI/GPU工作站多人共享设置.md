@@ -354,6 +354,29 @@ docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配�
   docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi
   ```
   2026-12-29 本机实测：驱动 620.73.04 / CUDA UMD 13.5、Docker 29.1.3、80 端口空闲、NTP active，仅 NCT 未配置；80 空闲时可直接用官方默认 `-p 80:80`，无需改 8080。
+
+- **NCT 已 OK 但拉镜像失败（2026-12-29 实测）**：`nvidia-ctk runtime configure --runtime=docker` 后 `docker info` 已显示 `NCT OK`，但 `docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi` 报 `lookup registry-1.docker.io on 127.0.0.53:53: server misbehaving`。这是 systemd-resolved 上游 DNS / Docker Hub 不可达，与 NCT 无关。
+  - 快速验证 GPU 容器链路（不改配置）：`docker pull docker.1ms.run/library/ubuntu:latest && docker tag docker.1ms.run/library/ubuntu:latest ubuntu:latest`，再跑原来的 `docker run`；能看到 4090D 即通过。
+  - 持久化镜像加速：**必须先 `cat /etc/docker/daemon.json` 确认 `runtimes.nvidia` 存在，再用脚本合并，勿用 `cat >` 覆盖**（否则 NCT 丢失）：
+    ```bash
+    python3 - <<'EOF'
+    import json
+    p = '/etc/docker/daemon.json'
+    d = json.load(open(p))
+    d['registry-mirrors'] = [
+      'https://docker.1ms.run',
+      'https://docker.xuanyuan.me',
+      'https://docker.m.daocloud.io'
+    ]
+    json.dump(d, open(p, 'w'), indent=2)
+    EOF
+    systemctl daemon-reload && systemctl restart docker
+    docker info | grep -A4 "Registry Mirrors"
+    docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+    ```
+    USTC / TUNA / 网易云 `hub-mirror.c.163.com` 等旧公共源 2026 年已停用，不要配置。
+  - 若 mirror 域名也解析失败：`getent hosts registry-1.docker.io` 测通断，在 `/etc/systemd/resolved.conf.d/dns.conf` 写 `[Resolve]` + `DNS=223.5.5.5 114.114.114.114`，`systemctl restart systemd-resolved`。
+  - `registry-mirrors` 只作用于 `docker.io`；GPUStack 拉 vLLM 等后端还会用 `quay.io`，需配 `--system-default-container-registry quay.io` 或给 Docker daemon 配 `HTTPS_PROXY`。
 - 安装并启用 NTP 保证时钟同步（`timedatectl status` 确认；官方文档明确要求，多节点时尤其关键）。
 - 释放 80 端口（`ss -lntp | grep ':80 '`）；冲突则把 GPUStack 端口改 8080。
 - 部署前停掉旧 Xinference，避免同卡抢显存（两个服务同时抢会直接 OOM）。
