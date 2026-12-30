@@ -64,6 +64,26 @@ ISC Stork 是一个用于监控和管理 ISC Kea DHCP 与 BIND 9 的现代 Web �
 
 本指南基于 Ubuntu 系统，涵盖安装、配置及常见错误的解决方法。
 
+\subsection*{版本现状}
+
+截至 2026 年 12 月，ISC 官方发布的 Stork 版本状态如下：
+
+\begin{center}
+	\begin{tabular}{|c|c|c|c|}
+		\hline
+		\textbf{版本} & \textbf{状态} & \textbf{发布时间} & \textbf{EOL} \\
+		\hline
+		2.6.2 & 当前稳定版（Current Stable） & 2026 年 12 月 & 2027 Q2 \\
+		\hline
+		2.7.0 & 开发版（Development） & 2026 年 11 月 & 2027 Q1 \\
+		\hline
+		2.4.4 & 已停止维护（EOL） & 2026 年 12 月 & 2026 Q4 \\
+		\hline
+	\end{tabular}
+\end{center}
+
+官方软件包发布于 Cloudsmith（\url{https://cloudsmith.io/~isc/repos/stork/}），源码位于 \url{https://downloads.isc.org/isc/stork/2.6.2/}。
+
 \chapter{安装 Stork Server}
 
 \section{添加 Stork 官方仓库}
@@ -287,6 +307,16 @@ Stork Server 需要 PostgreSQL 存储数据：
 	systemctl restart isc-stork-server
 \end{lstlisting}
 
+\section{黄色安全提示：Enable machine registration}
+
+\textbf{现象}：进入 \texttt{Configuration $\rightarrow$ Settings $\rightarrow$ Security} 页面时，出现黄色提示框：\texttt{Machine registration is enabled. To reduce the risk of malicious registration requests, disable this option when no new machine registrations or re-registrations with a different agent token are expected.}，且 \texttt{Enable machine registration} 处于勾选状态。
+
+\textbf{原因}：这不是报错，而是 Stork 的安全提醒。只要「机器注册」开关保持开启，Web 界面就会持续显示该提示，以降低恶意注册请求的风险。
+
+\textbf{解决}：所有 Agent 注册完成后，取消勾选 \texttt{Enable machine registration}，滚动到页面底部点击 \texttt{Save} 保存，黄色提示随即消失；导航栏 \texttt{Configuration} 上的橙点（表示有未保存的设置变更）也会一并清除。
+
+\textbf{影响范围}：关闭该选项\textbf{仅阻止新的 Agent 注册，以及使用不同 agent token 重新注册}，不会影响已注册机器，也不会中断现有监控与 DNS 服务。后续需要新增机器或重装 Agent 时，临时重新勾选并保存，待注册完成后再关闭即可。
+
 \chapter{主从 DNS 服务器的注意事项}
 
 若 DNS 服务器为主从架构，\textbf{两台服务器都需要进行相同的配置}。因为每台服务器上都会独立运行一个 Stork Agent，每个 Agent 只负责监控本机的 BIND 9 实例。因此，两台服务器上的 BIND 9 都需要添加 \texttt{statistics-channels} 配置，并重启相应的 Agent，才能确保 Stork Server 获取到完整的区域信息。
@@ -317,6 +347,7 @@ Ubuntu 26.04.1 LTS（Resolute Raccoon）已于 2026 年 4 月发布。不过，I
 	\item Agent 服务以 \texttt{stork-agent} 用户运行，注册后需修正证书文件所有权。
 	\item BIND 9 必须配置 \texttt{statistics-channels} 才能使用区域清单功能，主从服务器均需配置。
 	\item 遇到通信错误时，依次检查网络连通性、防火墙、监听地址和证书权限。
+	\item 所有 Agent 注册完成后，应在 \texttt{Configuration $\rightarrow$ Settings $\rightarrow$ Security} 关闭 \texttt{Enable machine registration}，以降低恶意注册风险；该操作仅阻止新注册，不影响已接入机器。
 \end{itemize}
 
 \end{document}

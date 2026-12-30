@@ -6,7 +6,7 @@
 
 \documentclass[12pt,UTF8]{ctexbook}
 
-\input{../../common/page}
+\input{../../../../Book/common/page}
 
 \xeCJKsetup{AutoFallBack=true}
 \setCJKfamilyfont{hei}{SimHei}
@@ -31,7 +31,7 @@
 
 \usepackage{enumitem}
 
-\title{\heiti\zihao{0} Bind DNS 服务器入门指南}
+\title{\heiti\zihao{0} Bind DNS 服务器}
 \author{WangFei}
 \date{\today}
 
@@ -198,6 +198,63 @@ dig @localhost example.com
 \end{verbatim}
 
 如果服务状态显示 active（running），说明 Bind 已成功安装并运行。
+
+\section{软件源与版本升级}
+\label{sec:upgrade_bind}
+
+Ubuntu 官方仓库中的 \texttt{bind9} 版本通常滞后于 ISC 发布的最新稳定版。以 Ubuntu 26.04（resolute）为例，官方源提供的是 \texttt{1:9.20.24-1ubuntu0.5}，而 ISC 的 9.20 ESV 稳定分支已发布 9.20.32。若需要跟进上游版本，先确认当前软件源与候选版本：
+
+\begin{verbatim}
+named -v
+apt policy bind9
+apt-mark showhold | grep bind
+\end{verbatim}
+
+\subsection*{ISC PPA 已弃用}
+
+ISC 原先提供的 \texttt{ppa:isc/bind} 已标记为 Deprecated，官方说明其已迁移至 \url{https://packages.sury.org/bind-9.20/}。该 PPA 对 Ubuntu 26.04 停留在 \texttt{9.20.31}（9.20.32 仅发布到 24.04/22.04），因此仅执行 \texttt{apt update \&\& apt upgrade} 无法升级。
+
+\subsection*{切换到 deb.sury.org 的 BIND 9.20 仓库}
+
+\begin{verbatim}
+sudo add-apt-repository --remove ppa:isc/bind
+
+sudo apt update
+sudo apt install -y ca-certificates curl
+sudo curl -sSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb
+sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+
+sudo tee /etc/apt/sources.list.d/bind-9.20.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://packages.sury.org/bind-9.20/
+Suites: resolute
+Components: main
+Signed-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg
+EOF
+
+sudo apt update
+apt policy bind9
+\end{verbatim}
+
+候选版本应变为 \texttt{1:9.20.32-1+debsuryorg26.04.1+1}。执行升级并重启服务：
+
+\begin{verbatim}
+sudo apt install --only-upgrade bind9 bind9-utils bind9-dnsutils bind9-libs
+named-checkconf
+sudo systemctl restart bind9
+named -v
+sudo rndc status
+sudo systemctl restart isc-stork-agent
+\end{verbatim}
+
+若使用 Stork 监控，升级后重启 \texttt{isc-stork-agent} 可让 Web 界面及时刷新 daemon 版本与统计通道信息。
+
+\subsection*{9.20.32 升级前的兼容性检查}
+
+\begin{itemize}
+	\item \textbf{独立 RRSIG 查询返回 FORMERR}：权威服务器与递归服务器不再接受单独查询 \texttt{RRSIG} 类型；DNSSEC 签名随其覆盖的记录一并返回。依赖 \texttt{dig ... RRSIG} 的监控脚本需改为查询 A/AAAA/MX 等业务记录并附 \texttt{+dnssec}。
+	\item \textbf{移除 SIG、NXT、KEY 的遗留特殊处理}：同一名称下同时存在 \texttt{CNAME} 与 \texttt{KEY}/\texttt{NXT} 的不合规区域将加载失败。升级前应对所有区域执行 \texttt{named-checkzone} 检查。
+\end{itemize}
 
 \chapter{Bind 基础配置}
 \label{chap:bind_basic_config}
