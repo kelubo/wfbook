@@ -99,14 +99,54 @@ DataX-Web 典型环境要求（v2.1.2）：JDK 8、Python 2.7（Python 3 需替�
 - 运行时支持 JDK 8~21；源码构建推荐 JDK 8（仓库自带 `./mvnw`）。
 - 执行作业：`python bin/datax.py <job.json>` 或 `bin/datax.sh <job.json>`；Windows 用 `bin\datax.bat`。
 
-## 5. 参考资料与可信度
+## 5. DataX-Web 维护状态与替代方案
+
+> 核实时间：2026-12-30（GitHub API）。**DataX-Web 已事实停更，但 DataX 引擎本体仍在活跃维护**——停的只是 Web 管理/调度层。
+
+| 仓库 | 最后代码推送 | 未关闭 issue | Stars | 状态 |
+| --- | --- | --- | --- | --- |
+| `WeiYe-Jing/datax-web` | 2024-06-02 | 318 | 6019 | 事实停更；仓库未归档，无正式 EOL 声明 |
+| `alibaba/DataX`（引擎本体） | 2026-12-30 | 25 | 17432 | 活跃维护 |
+
+**安全风险**：社区加固项目 XinSync 称原版 DataX-Web 存在 RCE、IDOR、SQL 注入、命令注入、Log4Shell 等未修漏洞（B 级，来源为其自述；2 年无提交与 318 个未关闭 issue 为 A 级事实）。本机部署务必保持内网隔离，不要暴露公网。
+
+**替代路线**：
+
+| 路线 | 方案 | 最近推送 | 特点与风险 |
+| --- | --- | --- | --- |
+| 保留 DataX 引擎，换调度层 | **Apache DolphinScheduler** | 2026-12-30 | 14603 stars、Apache-2.0，自带完整 Web UI，原生支持 DataX / Shell / SQL 任务调度、依赖与告警；DataX JSON 仍需自行生成或模板化 |
+| 保留 DataX 引擎，换加固 Web | **XinSync 信数通** | 2026-10-07 | DataX-Web v2.1.2 的安全加固 fork，修 15 个 CVE、31 处鉴权缝，兼容 9527 控制台；**AGPL-3.0、仅 3 stars**，社区极小 |
+| 保留 DataX 引擎，增强 Web | **DataX-Web-Plus** | 2026-11-19 | OpenAPI 安全网关、批量对账、Schema 漂移、RBAC；MIT，但仅 1 star，刚起步 |
+| 换同步引擎 | **Apache SeaTunnel** | 2026-12-29 | 9921 stars、Apache-2.0，批流一体，支持集群、upsert、CDC，弥补 DataX 单机/无 upsert 短板；Web 编排通常配合 DolphinScheduler |
+| 换目标库原生能力 | **Doris 4.x Streaming Job** | — | 仅当目标是 Doris 时适用，内置全量 + Binlog 增量，无需 DataX / Flink / 独立 Web 平台 |
+
+**选型建议**：已有 DataX-Web 内网任务可继续运行、不必立刻拆除；需要长期维护的调度平台优先 **DataX + DolphinScheduler** 或 **SeaTunnel + DolphinScheduler**；XinSync / DataX-Web-Plus 仅在安全需求强且能自行兜底时考虑。
+
+### Doris 能否直接替代 DataX
+
+**不能通用替代，只能在「目标端是 Doris」的场景下替代**。两者定位不同：
+
+| 维度 | DataX | Doris 4.x 原生能力 |
+| --- | --- | --- |
+| 定位 | 通用异构数据同步引擎（Reader→Writer 插件，覆盖 50+ 数据源） | 分析型数据库，自带从 MySQL 等源端「拉数据」的能力 |
+| 可写目标 | MySQL、Oracle、Hive、HDFS、ClickHouse、Doris 等任意 Writer 支持的目标 | 主要就是 Doris 自身 |
+| 数据 transform | Transformer（脱敏、补全、过滤、Groovy 自定义） | SQL 表达能力，可在 `INSERT ... SELECT` / CTAS 中完成 |
+| 全量 + 增量 | 离线批量，增量需靠时间戳/主键并配合外部调度 | JDBC Catalog（一次性）、Streaming Job（内置全量 + Binlog 增量 CDC） |
+| 运维组件 | DataX 本体 + 调度/Web（如 DataX-Web、DolphinScheduler） | 仅需 Doris 自身 |
+
+结论：**MySQL → Doris** 这一条链路，Doris 的 JDBC Catalog / Streaming Job 可以直接替代 DataX，且组件更少、支持 Binlog 增量；但如果要把数据同步到 Doris 以外的目标（如 Hive、ClickHouse、另一个 MySQL），或需要统一的多源 ETL 调度平台，Doris 无法替代 DataX。
+
+## 6. 参考资料与可信度
 
 | 来源 | 等级 | 说明 |
 | --- | --- | --- |
 | https://github.com/alibaba/DataX （README.md、introduction.md） | A | 官方定义、架构、支持的数据通道表 |
 | https://github.com/alibaba/DataX/blob/master/doriswriter/doc/doriswriter.md | A | DorisWriter 原理、参数与 MySQL→Doris 配置样例 |
+| https://api.github.com/repos/{alibaba/DataX,WeiYe-Jing/datax-web,ericjrex/datax-web-plus,bianqiang-ui/xinsync,apache/seatunnel,apache/dolphinscheduler} | A | 各仓库最后推送时间、issue 数、stars、许可证 |
 | https://github.com/WeiYe-Jing/datax-web | B | DataX-Web 功能与部署要求 |
 | https://github.com/ericjrex/datax-web-plus | B | DataX-Web-Plus 增强功能 |
+| https://github.com/bianqiang-ui/xinsync | B | 原版已知漏洞清单与安全加固说明 |
+| https://github.com/apache/seatunnel 、https://github.com/apache/dolphinscheduler | A | 替代方案官方仓库 |
 | `Work/1_房颤智慧病房/文档/3交付阶段-部署文档/README.md` | 本机事实 | 本机 DataX Admin/Executor 部署记录 |
 
 > 可信度分级：**A（90+）** 官方/权威站点；**B（70+）** GitHub、Stack Overflow、Wikipedia 等专业参考；**C（45+）** 一般技术社区/博客；**D（<45）** 词典、百科、聚合站，不作为事实依据。
