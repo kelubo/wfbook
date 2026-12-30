@@ -642,6 +642,55 @@ for batch in ppo_trainer.dataloader:
     stats = ppo_trainer.step(query_tensors, response_tensors, rewards)
 \end{verbatim}}
 
+\section{渐进式个人化学习：边用边学}
+
+一个自然的想法是：能否不做专门训练，让模型在日常使用中一点点积累经验？结论是\textbf{可行，但不能把「学习」等同于每轮对话都直接更新权重}。实用做法是把学习拆成快慢两层——快的部分改记忆，慢的部分才动权重。
+
+\subsection*{为什么不能每句话都更新权重}
+
+\begin{enumerate}[leftmargin=2cm]
+	\item \textbf{缺少监督信号}：日常对话中用户很少给出标准答案，模型并不知道回答对错；只有显式点赞、点踩或纠错才构成可靠反馈。
+	\item \textbf{灾难性遗忘}：个人对话的数据分布很窄，直接对权重做梯度更新，容易把通用能力覆盖掉。
+	\item \textbf{成本与延迟}：即便 0.5B 的小模型，反向传播加上优化器状态也要额外显存与耗时，交互时同步训练会明显卡顿。
+	\item \textbf{不可逆污染}：一次口误、一条错误事实或恶意输入被写入权重后难以撤销，而记忆条目可以逐条删除。
+\end{enumerate}
+
+\subsection*{分层学习路线}
+
+\begin{center}
+	\begin{tabularx}{\textwidth}{l X l l}
+		\toprule
+		\textbf{路线} & \textbf{做法} & \textbf{时效} & \textbf{可回滚} \\
+		\midrule
+		记忆库（RAG） & 沉淀结构化事实与偏好，回答前检索注入上下文；不改权重 & 即时 & 易 \\
+		会话内快速适配 & 用当前对话上下文做短暂局部适配，会话结束即丢弃 & 会话内 & 自动 \\
+		后台低频 LoRA & 积累高质量反馈后离线小步训练极小适配器，混入回放数据防遗忘 & 定期 & 易 \\
+		偏好对齐 & 把采纳、改写、点踩转成偏好对，用 DPO 一类方法定期调整 & 定期 & 中 \\
+		\bottomrule
+	\end{tabularx}
+\end{center}
+
+其中\textbf{记忆库}最实用：即时生效、可删除、可审计，现有产品的「长期记忆」大多采用这一思路。\textbf{后台低频 LoRA}则用于把反复出现、已被确认的行为模式固化到模型中，两者配合形成「日常使用 $\rightarrow$ 提取反馈 $\rightarrow$ 分层沉淀 $\rightarrow$ 下一次回答」的闭环。
+
+\subsection*{模型规模的选择}
+
+\begin{itemize}[leftmargin=2cm]
+	\item \textbf{小于 100M}：语言能力不足以泛化，只适合意图分类、习惯预测等窄任务。
+	\item \textbf{0.5B--3B}：端侧可运行的「底座 + 记忆」甜点区，配合检索后能表现出明显的个人化效果。
+\end{itemize}
+
+一个反直觉但重要的结论是：\textbf{小模型 + 好记忆，通常胜过纯靠权重硬记的大模型}。
+
+\subsection*{最小可行实现}
+
+\begin{enumerate}[leftmargin=2cm]
+	\item 选用 0.5B--1.5B 的开源模型作为底座。
+	\item 用本地数据库保存「事实／偏好卡片」，每条带来源、时间、置信度，并支持逐条删除。
+	\item 每次对话前检索相关卡片，拼入系统提示词。
+	\item 设置写入门槛：仅在用户显式纠错或确认后写入，避免一次口误被永久记住。
+	\item 运行一段时间后，再评估是否值得用积累的高质量反馈离线训练一个小型 LoRA 适配器。
+\end{enumerate}
+
 \chapter{训练资源与工具}
 
 \section{常用框架}
