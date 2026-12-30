@@ -527,6 +527,8 @@ Doris 没有名为「MySQL 迁移工具」的独立安装包，但 4.x 内置了
 | **Flink Doris Connector + Flink CDC** | 已有 Flink 体系、需复杂 ETL 或多端同步 | 支持（`mysql-sync-database` 整库同步并自动同步 DDL） | 支持 INSERT/UPDATE/DELETE | Flink 集群 |
 | **第三方工具**（DataX、SeaTunnel、CloudCanal、NineData） | 已有数据集成平台、需可视化运维 | 视工具而定 | 视工具而定 | 对应工具 |
 
+> DataX 官方提供 `dorisreader` / `doriswriter`（后者基于 Stream Load），已成为离线批量导入 Doris 的可选链路；详见 `wfbook/大数据/大数据处理/DataX.md`。
+
 > 注意：SelectDB 的 **X2Doris** 是一站式可视化迁移工具，但源端只支持 Hive / Kudu / ClickHouse / StarRocks / Doris，**不支持 MySQL**；不要把 MySQL 迁移和它混为一谈。
 >
 > 选型建议：只搬一次历史数据 → **JDBC Catalog**；既要历史又要持续跟 Binlog、又不想装 Flink/Kafka → **Streaming Job**；已有 Flink 或需要复杂加工 → **Flink CDC + Flink Doris Connector**。
