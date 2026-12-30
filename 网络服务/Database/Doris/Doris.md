@@ -4,298 +4,215 @@
 
 ## 概述
 
-Apache Doris 是一个基于 MPP 架构的高性能、实时的分析型数据库，以极速易用的特点被人们所熟知，仅需亚秒级响应时间即可返回海量数据下的查询结果，不仅可以支持高并发的点查询场景，也能支持高吞吐的复杂分析场景。
+Apache Doris 是一款基于 MPP 架构的高性能、实时分析型数据库，以高效、简单、统一著称：在亚秒级时间内返回海量数据查询结果，一套系统同时支持高并发点查询（10,000+ QPS）和高吞吐复杂分析，存储规模可达 PB 级。兼容 MySQL 协议与 ANSI SQL，可承载实时报表、湖仓融合分析以及向量 + 全文 + 结构化混合检索（AI 数据栈）等场景。
+
+架构上分为两类进程：
+
+- **Frontend（FE）**：接收请求、查询解析、元数据管理、节点管理；角色分为 Master、Follower、Observer。
+- **Backend（BE）**：数据存储与查询执行，多副本存储。
+
+部署模式分为**存算一体**（FE + BE，数据存 BE 本地盘，运维简单）与**存算分离**（FE + MetaService + 计算组，数据存 S3/HDFS/OSS 等共享存储，弹性扩缩容）。
+
+> 本文基于 Apache Doris 4.x 官方文档（[安装与部署](https://doris.apache.org/zh-CN/docs/4.x/install/intro/)、[手动部署存算一体集群](https://doris.apache.org/zh-CN/docs/4.x/install/deploy-manually/integrated-storage-compute-deploy-manually/)）更新，替代早期 1.x 的安装说明。
+
+## 环境检查与前置条件
+
+| 检查项 | 要求 |
+| --- | --- |
+| 操作系统 | CentOS 7+ / Ubuntu 22.04+ |
+| JDK | **17+**（3.0 及之后版本要求，推荐 `jdk-17.0.10+`；2.1 及之前为 Java 8） |
+| CPU | 建议支持 AVX2 指令集（否则下载 `no avx2` 安装包） |
+| 磁盘 | FE 建议 100GB+ SSD，BE 建议 500GB+；ext4 或 xfs |
+| 网络 | 节点间互通、端口可访问；生产建议 10GbE |
+
+检查 CPU 是否支持 AVX2 与 Java 版本：
+
+```bash
+cat /proc/cpuinfo | grep avx2
+java -version
+echo $JAVA_HOME
+```
+
+容量估算：BE 存储空间约按「总数据量 × 3（三副本）× 1.4（预留 40% compaction 空间）」规划；存算分离模式下本地盘仅作缓存。
+
+参考配置（测试环境单台混部 1 FE + 1 BE 需 8 核 / FE 8GB / BE 16GB；生产环境 FE 16 核 64GB+ SSD 100GB+，BE 16 核 64GB+ 3 节点）：
+
+```bash
+sudo sysctl -w vm.max_map_count=2000000
+sudo swapoff -a
+echo "* soft nofile 1000000" | sudo tee -a /etc/security/limits.conf
+echo "* hard nofile 1000000" | sudo tee -a /etc/security/limits.conf
+```
 
 ## 下载 Doris
 
-Doris 运行在 Linux 环境中，推荐 CentOS 7.x 或者 Ubuntu 16.04 以上版本，同时需要安装 Java 运行环境（ JDK 版本要求为8），要检查所安装的 Java 版本，请运行以下命令：
+官方下载页：<https://doris.apache.org/zh-CN/download>。当前维护分支为 **4.2（Latest，4.2.0）** 与 **4.1（Stable，4.1.6）**；提供 `x64 (avx2)`、`x64 (no avx2)`、`ARM64` 三种二进制包及源码包，并附 SHA-512 与 ASC 签名，部署前应校验。
 
 ```bash
-java -version
+wget https://apache-doris-downloads.oss-accelerate.aliyuncs.com/apache-doris-4.2.0-bin-x64.tar.gz
+sha512sum apache-doris-4.2.0-bin-x64.tar.gz
+tar xf apache-doris-4.2.0-bin-x64.tar.gz
+cd apache-doris-4.2.0-bin-x64
 ```
 
-接下来，[下载 Doris 的最新二进制版本](https://doris.apache.org/zh-CN/download)，然后解压。
+Kubernetes 部署使用官方镜像 `apache/doris:fe-4.2.0`、`apache/doris:be-4.2.0`、`apache/doris:ms-4.2.0`；从 4.1.6 / 4.2.0 起同时提供 Ubuntu 26.04 与 Red Hat UBI 9 两种非 root 镜像，同一集群各组件须使用同一版本。
+
+## 配置与启动 FE
+
+进入 `apache-doris-4.2.0-bin-x64/fe` 目录，修改 `conf/fe.conf`。
+
+### 元数据目录
+
+FE 元数据建议放在**独立于 BE 数据的 SSD** 上，生产环境不要放在 Doris 安装目录内。可创建独立目录并软链接到默认的 `doris-meta`：
 
 ```bash
-tar xf apache-doris-x.x.x.tar.xz
+mkdir -p /data/doris-meta
+ln -s /data/doris-meta <doris_install_dir>/fe/doris-meta
 ```
 
-## 配置 Doris
+也可在 `fe.conf` 中直接配置 `meta_dir=/path/your/doris-meta`（目录需提前创建并可写）。
 
-### 配置 FE
-
-进入到 `apache-doris-x.x.x/fe` 目录
-
-```bash
-cd apache-doris-x.x.x/fe
-```
-
-修改 FE 配置文件 `conf/fe.conf` ，这里主要修改两个参数：`priority_networks` 及 `meta_dir` ，如果需要更多优化配置，请参考 [FE 参数配置](https://doris.apache.org/zh-CN/docs/dev/admin-manual/config/fe-config)说明，进行调整。
-
-1. 添加 priority_networks 参数
+### 关键配置参数
 
 ```ini
-priority_networks=172.23.16.0/24
+priority_networks = 192.168.1.0/24          # 节点 IP 所在网段 CIDR，多网卡时必填
+lower_case_table_names = 1                  # 建议 1（大小写不敏感），集群创建后不可再改
+JAVA_HOME = /usr/lib/jvm/java-17-openjdk-amd64
+JAVA_OPTS = "-Xmx16384m ..."                # 生产环境建议 16G 以上，测试机按实际内存调小
 ```
 
-> 注意：
->
-> 这个参数我们在安装的时候是必须要配置的，特别是当一台机器拥有多个IP地址的时候，我们要为 FE 指定唯一的IP地址。
+`priority_networks` 用于指定 FE 绑定 IP 所在网段；FQDN 环境下可忽略。更多参数见 [FE 配置项](https://doris.apache.org/zh-CN/docs/4.x/admin-manual/config/fe-config/)。
 
-> 这里假设你的节点 IP 是 `172.23.16.32`，那么我们可以通过掩码的方式配置为 `172.23.16.0/24`。
+### 启动与检查
 
-1. 添加元数据目录
+```bash
+bin/start_fe.sh --daemon
+curl http://127.0.0.1:8030/api/bootstrap    # 返回含 "msg":"success" 表示启动成功
+```
+
+日志默认在 `log/` 目录，启动失败时查看 `log/fe.log` 或 `log/fe.out`。也可用浏览器访问 `http://<fe_ip>:8030` 查看 FE Web UI。
+
+使用 MySQL 客户端连接 FE（初始用户 `root`，默认密码为空）：
+
+```bash
+mysql -uroot -P9030 -h127.0.0.1
+mysql> SHOW FRONTENDS\G
+```
+
+确认 `Alive`、`Join`、`IsMaster` 均为 `true`。停止 FE：
+
+```bash
+bin/stop_fe.sh
+```
+
+### 加密连接 FE
+
+Doris 支持 TLS 1.2 / TLS 1.3，在 `conf/fe.conf` 添加 `enable_ssl = true` 开启；默认密钥证书位于 `fe/mysql_ssl_default_certificate/`，生成方式见[密钥证书配置](https://doris.apache.org/zh-CN/docs/dev/admin-manual/certificate)。MySQL 客户端连接模式：
+
+1. `mysql -uroot -P9030 -h127.0.0.1` 或 `--ssl-mode=PREFERRED`：优先 SSL，失败回退普通连接；
+2. `--ssl-mode=DISABLE`：不使用 SSL；
+3. `--ssl-mode=REQUIRED`：强制 SSL；
+4. `--ssl-mode=VERIFY_CA --ssl-ca=ca.pem`：强制 SSL 并验证服务端 CA；
+5. `--ssl-mode=VERIFY_CA --ssl-ca=ca.pem --ssl-cert=client-cert.pem --ssl-key=client-key.pem`：双向验证。
+
+> `--ssl-mode` 参数由 MySQL 5.7.11 引入。
+
+## 部署 FE 集群（生产高可用）
+
+单 FE 可用于测试，生产建议至少 3 个 FE Follower（奇数）组成高可用，读扩展可再增加 Observer FE。
+
+先在存活 FE 上注册新节点：
+
+```sql
+ALTER SYSTEM ADD FOLLOWER "<fe_ip>:<fe_edit_log_port>";   -- fe_edit_log_port 默认 9010
+ALTER SYSTEM ADD OBSERVER "<fe_ip>:<fe_edit_log_port>";
+```
+
+再在新 FE 节点上首次启动（指定任一存活 FE 为 helper，仅首次启动需要，之后重启无需 `--helper`）：
+
+```bash
+bin/start_fe.sh --helper <helper_fe_ip>:9010 --daemon
+```
+
+通过 `SHOW FRONTENDS\G` 确认新节点 `Alive: true`、`IsMaster: false`。
+
+## 配置与启动 BE
+
+进入 `be` 目录，修改 `conf/be.conf`：
 
 ```ini
-meta_dir=/path/your/doris-meta
+priority_networks = 192.168.1.0/24
+storage_root_path = /home/disk1/doris,medium:HDD;/home/disk2/doris,medium:SSD
+JAVA_HOME = /usr/lib/jvm/java-17-openjdk-amd64
+JAVA_OPTS = "-Xmx2048m ..."                 # 生产建议 2G 以上
 ```
 
-> 注意：
->
-> 这里可以不配置，默认是在你的Doris FE 安装目录下的 doris-meta，
->
-> 单独配置元数据目录，需要提前创建好你指定的目录
+- `storage_root_path` 支持多盘，用分号分隔，可分别指定 `medium:HDD` / `medium:SSD`；目录需提前创建。
+- 从 1.2 起 BE 支持 Java UDF，需配置 `JAVA_HOME`（也可在 `start_be.sh` 中导出）。
 
-### 启动 FE
-
-在 FE 安装目录下执行下面的命令，来完成 FE 的启动。
-
-```bash
-./bin/start_fe.sh --daemon
-```
-
-#### 查看 FE 运行状态
-
-可以通过下面的命令来检查 Doris 是否启动成功
-
-```text
-curl http://127.0.0.1:8030/api/bootstrap
-```
-
-这里 IP 和 端口分别是 FE 的 IP 和 http_port（默认8030），如果是你在 FE 节点执行，直接运行上面的命令即可。
-
-如果返回结果中带有 `"msg":"success"` 字样，则说明启动成功。
-
-你也可以通过 Doris FE 提供的Web UI 来检查，在浏览器里输入地址
-
-http:// fe_ip:8030
-
-可以看到下面的界面，说明 FE 启动成功
-
-![image-20220822091951739](https://cdnd.selectdb.com/zh-CN/assets/images/image-20220822091951739-fa716b28e6eb8b251098011657de50db.png)
-
-> 注意：
->
-> 1. 这里我们使用 Doris 内置的默认用户 root 进行登录，密码是空
-> 2. 这是一个 Doris 的管理界面，只能拥有管理权限的用户才能登录，普通用户不能登录。
-
-#### 连接 FE
-
-我们下面通过 MySQL 客户端来连接 Doris FE，下载免安装的 [MySQL 客户端](https://doris-build-hk.oss-cn-hongkong.aliyuncs.com/mysql-client/mysql-5.7.22-linux-glibc2.12-x86_64.tar.gz)
-
-解压刚才下载的 MySQL 客户端，在 `bin/` 目录下可以找到 `mysql` 命令行工具。然后执行下面的命令连接 Doris。
-
-```bash
-mysql -uroot -P 9030 -h 127.0.0.1
-```
-
-> 注意：
->
-> 1. 这里使用的 root 用户是 doris 内置的默认用户，也是超级管理员用户，具体的用户权限查看 [权限管理](https://doris.apache.org/zh-CN/docs/dev/admin-manual/privilege-ldap/user-privilege)
-> 2. -P ：这里是我们连接 Doris 的查询端口，默认端口是 9030，对应的是fe.conf里的 `query_port`
-> 3. -h ： 这里是我们连接的 FE IP地址，如果你的客户端和 FE 安装在同一个节点可以使用127.0.0.1。
-
-执行下面的命令查看 FE 运行状态
+**先在 FE 中注册 BE，再启动 BE**（顺序不可颠倒）：
 
 ```sql
-show frontends\G;
+ALTER SYSTEM ADD BACKEND "<be_ip>:<be_heartbeat_service_port>";   -- 默认 9050
 ```
-
-然后你可以看到类似下面的结果：
-
-```sql
-mysql> show frontends\G
-*************************** 1. row ***************************
-             Name: 172.21.32.5_9010_1660549353220
-               IP: 172.21.32.5
-      EditLogPort: 9010
-         HttpPort: 8030
-        QueryPort: 9030
-          RpcPort: 9020
-             Role: FOLLOWER
-         IsMaster: true
-        ClusterId: 1685821635
-             Join: true
-            Alive: true
-ReplayedJournalId: 49292
-    LastHeartbeat: 2022-08-17 13:00:45
-         IsHelper: true
-           ErrMsg:
-          Version: 1.1.2-rc03-ca55ac2
- CurrentConnected: Yes
-1 row in set (0.03 sec)
-```
-
-1. 如果 IsMaster、Join 和 Alive 三列均为true，则表示节点正常。
-
-#### 加密连接 FE
-
-Doris支持基于SSL的加密连接，当前支持TLS1.2，TLS1.3协议，可以通过以下配置开启Doris的SSL模式： 修改FE配置文件`conf/fe.conf`，添加`enable_ssl = true`即可。
-
-接下来通过`mysql`客户端连接Doris，mysql支持五种SSL模式：
-
-1.`mysql -uroot -P9030 -h127.0.0.1`与`mysql --ssl-mode=PREFERRED -uroot -P9030 -h127.0.0.1`一样，都是一开始试图建立SSL加密连接，如果失败，则尝试使用普通连接。
-
-2.`mysql --ssl-mode=DISABLE -uroot -P9030 -h127.0.0.1`，不使用SSL加密连接，直接使用普通连接。
-
-3.`mysql --ssl-mode=REQUIRED -uroot -P9030 -h127.0.0.1`，强制使用SSL加密连接。
-
-4.`mysql --ssl-mode=VERIFY_CA --ssl-ca=ca.pem -uroot -P9030 -h127.0.0.1`，强制使用SSL加密连接，并且通过指定CA证书验证服务端身份是否有效。
-
-5.`mysql --ssl-mode=VERIFY_CA --ssl-ca=ca.pem --ssl-cert=client-cert.pem --ssl-key=client-key.pem -uroot -P9030 -h127.0.0.1`，强制使用SSL加密连接，双向验证。
-
-> 注意： `--ssl-mode`参数是mysql5.7.11版本引入的，低于此版本的mysql客户端请参考[这里](https://dev.mysql.com/doc/connector-j/8.0/en/connector-j-connp-props-security.html)。
-
-Doris开启SSL加密连接需要密钥证书文件验证，默认的密钥证书文件位于`Doris/fe/mysql_ssl_default_certificate/`下。密钥证书文件的生成请参考[密钥证书配置](https://doris.apache.org/zh-CN/docs/dev/admin-manual/certificate)。
-
-#### 停止 FE 节点
-
-Doris FE 的停止可以通过下面的命令完成
 
 ```bash
-./bin/stop_fe.sh
-```
-
-### 配置 BE
-
-我们进入到 `apache-doris-x.x.x/be` 目录
-
-```bash
-cd apache-doris-x.x.x/be
-```
-
-修改 BE 配置文件 `conf/be.conf` ，这里我们主要修改两个参数：`priority_networks` 及 `storage_root` ，如果你需要更多优化配置，请参考 [BE 参数配置](https://doris.apache.org/zh-CN/docs/dev/admin-manual/config/be-config)说明，进行调整。
-
-1. 添加 priority_networks 参数
-
-```ini
-priority_networks=172.23.16.0/24
-```
-
-> 注意：
->
-> 这个参数我们在安装的时候是必须要配置的，特别是当一台机器拥有多个IP地址的时候，我们要为 BE 指定唯一的IP地址。
-
-1. 配置 BE 数据存储目录
-
-```ini
-storage_root_path=/path/your/data_dir
-```
-
-> 注意：
->
-> 1. 默认目录在 BE安装目录的 storage 目录下。
-> 2. BE 配置的存储目录必须先创建好
-
-1. 配置 JAVA_HOME 环境变量
-
-SinceVersion 1.2.0由于从 1.2 版本开始支持 Java UDF 函数，BE 依赖于 Java 环境。所以要预先配置 `JAVA_HOME` 环境变量，也可以在  `start_be.sh` 启动脚本第一行添加 `export JAVA_HOME=your_java_home_path` 来添加环境变量。
-
-1. 安装 Java UDF 函数
-
-SinceVersion 1.2.0安装Java UDF 函数因为从1.2 版本开始支持Java UDF 函数，需要从官网下载 Java UDF 函数的 JAR 包放到 BE 的 lib 目录下，否则可能会启动失败。
-
-### 启动 BE
-
-在 BE 安装目录下执行下面的命令，来完成 BE 的启动。
-
-```bash
-./bin/start_be.sh --daemon
-```
-
-#### 添加 BE 节点到集群
-
-通过MySQL 客户端连接到 FE 之后执行下面的 SQL，将 BE 添加到集群中
-
-```sql
-ALTER SYSTEM ADD BACKEND "be_host_ip:heartbeat_service_port";
-```
-
-1. be_host_ip：这里是你 BE 的 IP 地址，和你在 `be.conf` 里的 `priority_networks` 匹配
-2. heartbeat_service_port：这里是你 BE 的心跳上报端口，和你在 `be.conf` 里的 `heartbeat_service_port` 匹配，默认是 `9050`。
-
-#### 查看 BE 运行状态
-
-你可以在 MySQL 命令行下执行下面的命令查看 BE 的运行状态。
-
-```sql
-SHOW BACKENDS\G
-```
-
-示例：
-
-```sql
+bin/start_be.sh --daemon
 mysql> SHOW BACKENDS\G
-*************************** 1. row ***************************
-            BackendId: 10003
-              Cluster: default_cluster
-                   IP: 172.21.32.5
-        HeartbeatPort: 9050
-               BePort: 9060
-             HttpPort: 8040
-             BrpcPort: 8060
-        LastStartTime: 2022-08-16 15:31:37
-        LastHeartbeat: 2022-08-17 13:33:17
-                Alive: true
- SystemDecommissioned: false
-ClusterDecommissioned: false
-            TabletNum: 170
-     DataUsedCapacity: 985.787 KB
-        AvailCapacity: 782.729 GB
-        TotalCapacity: 984.180 GB
-              UsedPct: 20.47 %
-       MaxDiskUsedPct: 20.47 %
-                  Tag: {"location" : "default"}
-               ErrMsg:
-              Version: 1.1.2-rc03-ca55ac2
-               Status: {"lastSuccessReportTabletsTime":"2022-08-17 13:33:05","lastStreamLoadTime":-1,"isQueryDisabled":false,"isLoadDisabled":false}
-1 row in set (0.01 sec)
 ```
 
-1. Alive : true表示节点运行正常
+确认 `Alive: true`；`TabletNum` 会随数据均衡逐渐趋于平均。停止 BE：
 
-#### 停止 BE 节点
-
-Doris BE 的停止可以通过下面的命令完成
-
-```text
-./bin/stop_be.sh
+```bash
+bin/stop_be.sh
 ```
+
+常用端口：FE `8030`(HTTP) / `9030`(MySQL 查询) / `9010`(EditLog) / `9020`(RPC)；BE `8040`(HTTP) / `9050`(心跳) / `9060` / `8060`(BRPC)。
+
+## 验证集群与修改密码
+
+```sql
+-- 立即修改默认 root 空密码
+SET PASSWORD = PASSWORD('doris_new_passwd');
+
+-- 创建测试库表（4.x 官方示例）
+CREATE DATABASE testdb;
+CREATE TABLE testdb.table_hash
+(
+    k1 TINYINT,
+    k2 DECIMAL(10, 2) DEFAULT "10.5",
+    k3 VARCHAR(10) COMMENT "string column",
+    k4 INT NOT NULL DEFAULT "1" COMMENT "int column"
+)
+COMMENT "my first table"
+DISTRIBUTED BY HASH(k1) BUCKETS 32;
+
+INSERT INTO testdb.table_hash VALUES
+(1, 10.1, 'AAA', 10), (2, 10.2, 'BBB', 20), (3, 10.3, 'CCC', 30);
+SELECT * FROM testdb.table_hash;
+```
+
+忘记 root 密码时，可在 FE 本机通过 `mysql -h127.0.0.1 -P9030 -uroot` 免密登录后重设。
 
 ## 创建数据表
 
-1. 创建一个数据库
+Doris 4.x 支持明细模型（Duplicate Key，默认）、聚合模型（Aggregate Key）、主键模型（Unique / Primary Key）。建表时通过 `DUPLICATE KEY` 等关键字指定排序键，排序键建议不超过 3 列，并指定分桶：
 
 ```sql
-create database demo;
-```
-
-1. 创建数据表
-
-```sql
-use demo;
+CREATE DATABASE demo;
+USE demo;
 
 CREATE TABLE IF NOT EXISTS demo.example_tbl
 (
-    `user_id` LARGEINT NOT NULL COMMENT "用户id",
-    `date` DATE NOT NULL COMMENT "数据灌入日期时间",
-    `city` VARCHAR(20) COMMENT "用户所在城市",
-    `age` SMALLINT COMMENT "用户年龄",
-    `sex` TINYINT COMMENT "用户性别",
-    `last_visit_date` DATETIME REPLACE DEFAULT "1970-01-01 00:00:00" COMMENT "用户最后一次访问时间",
-    `cost` BIGINT SUM DEFAULT "0" COMMENT "用户总消费",
-    `max_dwell_time` INT MAX DEFAULT "0" COMMENT "用户最大停留时间",
-    `min_dwell_time` INT MIN DEFAULT "99999" COMMENT "用户最小停留时间"
+    `user_id`         LARGEINT    NOT NULL COMMENT "用户id",
+    `date`            DATE        NOT NULL COMMENT "数据灌入日期",
+    `city`            VARCHAR(20) COMMENT "用户所在城市",
+    `age`             SMALLINT    COMMENT "用户年龄",
+    `sex`             TINYINT     COMMENT "用户性别",
+    `last_visit_date` DATETIME    REPLACE DEFAULT "1970-01-01 00:00:00" COMMENT "最后访问时间",
+    `cost`            BIGINT      SUM DEFAULT "0" COMMENT "总消费",
+    `max_dwell_time`  INT         MAX DEFAULT "0" COMMENT "最大停留时间",
+    `min_dwell_time`  INT         MIN DEFAULT "99999" COMMENT "最小停留时间"
 )
 AGGREGATE KEY(`user_id`, `date`, `city`, `age`, `sex`)
 DISTRIBUTED BY HASH(`user_id`) BUCKETS 1
@@ -304,97 +221,72 @@ PROPERTIES (
 );
 ```
 
-1. 示例数据
+若只需保留全量原始记录、不去重不聚合，使用明细模型：
 
-```text
+```sql
+CREATE TABLE IF NOT EXISTS demo.example_tbl_duplicate
+(
+    log_time   DATETIME    NOT NULL,
+    log_type   INT         NOT NULL,
+    error_code INT,
+    error_msg  VARCHAR(1024),
+    op_id      BIGINT
+)
+DUPLICATE KEY(log_time, log_type, error_code)
+DISTRIBUTED BY HASH(log_type) BUCKETS 10;
+```
+
+## 导入数据
+
+Stream Load 示例（将 CSV 导入 `demo.example_tbl`）：
+
+```bash
+cat > test.csv <<'EOF'
 10000,2017-10-01,北京,20,0,2017-10-01 06:00:00,20,10,10
 10000,2017-10-01,北京,20,0,2017-10-01 07:00:00,15,2,2
 10001,2017-10-01,北京,30,1,2017-10-01 17:05:45,2,22,22
 10002,2017-10-02,上海,20,1,2017-10-02 12:59:12,200,5,5
-10003,2017-10-02,广州,32,0,2017-10-02 11:20:00,30,11,11
+10003,2017-10-02,广州,32,0,2017-10-02 11:20:00,30,11,6
 10004,2017-10-01,深圳,35,0,2017-10-01 10:00:15,100,3,3
 10004,2017-10-03,深圳,35,0,2017-10-03 10:20:22,11,6,6
+EOF
+
+curl --location-trusted -u root: -T test.csv \
+  -H "column_separator:," \
+  http://127.0.0.1:8030/api/demo/example_tbl/_stream_load
 ```
 
-将上面的数据保存在`test.csv`文件中。
-
-1. 导入数据
-
-这里我们通过Stream load 方式将上面保存到文件中的数据导入到我们刚才创建的表里。
-
-```text
-curl  --location-trusted -u root: -T test.csv -H "column_separator:," http://127.0.0.1:8030/api/demo/example_tbl/_stream_load
-```
-
-- -T test.csv : 这里使我们刚才保存的数据文件，如果路径不一样，请指定完整路径
-- -u root :  这里是用户名密码，我们使用默认用户root，密码是空
-- 127.0.0.1:8030 : 分别是 fe 的 ip 和 http_port
-
-执行成功之后我们可以看到下面的返回信息
-
-```json
-{
-    "TxnId": 30303,
-    "Label": "8690a5c7-a493-48fc-b274-1bb7cd656f25",
-    "TwoPhaseCommit": "false",
-    "Status": "Success",
-    "Message": "OK",
-    "NumberTotalRows": 7,
-    "NumberLoadedRows": 7,
-    "NumberFilteredRows": 0,
-    "NumberUnselectedRows": 0,
-    "LoadBytes": 399,
-    "LoadTimeMs": 381,
-    "BeginTxnTimeMs": 3,
-    "StreamLoadPutTimeMs": 5,
-    "ReadDataTimeMs": 0,
-    "WriteDataTimeMs": 191,
-    "CommitAndPublishTimeMs": 175
-}
-```
-
-1. `NumberLoadedRows`: 表示已经导入的数据记录数
-2. `NumberTotalRows`: 表示要导入的总数据量
-3. `Status` :Success 表示导入成功
-
-到这里我们已经完成的数据导入，下面就可以根据我们自己的需求对数据进行查询分析了。
+返回 JSON 中 `Status: Success`、`NumberLoadedRows: 7` 即导入成功。也可直接用 `INSERT INTO ... VALUES` 写入。
 
 ## 查询数据
 
-我们上面完成了建表，输数据导入，下面我们就可以体验 Doris 的数据快速查询分析能力。
-
 ```sql
-mysql> select * from example_tbl;
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-| user_id | date       | city   | age  | sex  | last_visit_date     | cost | max_dwell_time | min_dwell_time |
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-| 10000   | 2017-10-01 | 北京   |   20 |    0 | 2017-10-01 07:00:00 |   35 |             10 |              2 |
-| 10001   | 2017-10-01 | 北京   |   30 |    1 | 2017-10-01 17:05:45 |    2 |             22 |             22 |
-| 10002   | 2017-10-02 | 上海   |   20 |    1 | 2017-10-02 12:59:12 |  200 |              5 |              5 |
-| 10003   | 2017-10-02 | 广州   |   32 |    0 | 2017-10-02 11:20:00 |   30 |             11 |             11 |
-| 10004   | 2017-10-01 | 深圳   |   35 |    0 | 2017-10-01 10:00:15 |  100 |              3 |              3 |
-| 10004   | 2017-10-03 | 深圳   |   35 |    0 | 2017-10-03 10:20:22 |   11 |              6 |              6 |
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-6 rows in set (0.02 sec)
-
-mysql> select * from example_tbl where city='上海';
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-| user_id | date       | city   | age  | sex  | last_visit_date     | cost | max_dwell_time | min_dwell_time |
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-| 10002   | 2017-10-02 | 上海   |   20 |    1 | 2017-10-02 12:59:12 |  200 |              5 |              5 |
-+---------+------------+--------+------+------+---------------------+------+----------------+----------------+
-1 row in set (0.05 sec)
-
-mysql> select city, sum(cost) as total_cost from example_tbl group by city;
-+--------+------------+
-| city   | total_cost |
-+--------+------------+
-| 广州   |         30 |
-| 上海   |        200 |
-| 北京   |         37 |
-| 深圳   |        111 |
-+--------+------------+
-4 rows in set (0.05 sec)
+mysql> SELECT * FROM example_tbl;
+mysql> SELECT * FROM example_tbl WHERE city='上海';
+mysql> SELECT city, SUM(cost) AS total_cost FROM example_tbl GROUP BY city;
 ```
 
-到这里我们整个快速开始就结束了，我们从 Doris 安装部署、启停、创建库表、数据导入及查询，完整的体验了Doris的操作流程，下面开始我们 Doris 使用之旅吧。
+Doris 4.x 还支持在单条 SQL 中融合结构化筛选、全文检索与向量相似度搜索（`match()` + `MATCH` 谓词），配合 VARIANT 动态 JSON 类型可直接支撑 RAG 与混合检索应用。
+
+## 其他部署方式
+
+- **Kubernetes（Doris Operator）**：当前 Operator 26.0.1，提供存算一体（约 5 CPU / 10Gi）与存算分离（需 S3 兼容对象存储、FoundationDB，约 11 CPU / 16.25Gi）两套流程，见 [Kubernetes 部署](https://doris.apache.org/zh-CN/docs/4.x/install/deploy-on-kubernetes/intro/)。
+- **云上部署**：AWS EKS 等环境，见[云上部署](https://doris.apache.org/zh-CN/docs/4.x/install/deploy-on-cloud/doris-on-aws/)。
+- **存算分离**：额外部署 MetaService（MS）与 FoundationDB，数据存 S3/HDFS/OSS，本地盘仅作缓存；FE、BE、MS 必须使用同一 Doris 版本，并确认 MS 内置 FoundationDB 客户端版本兼容。
+
+## 常见问题
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| FE 启动失败 | 端口被占用、Java 环境不对、元数据目录无权限 | 检查 `echo $JAVA_HOME`、`log/fe.log`、`query_port`(9030)、`doris-meta` 权限 |
+| BE 无法注册 | FE 不可用、网络不通、`priority_networks` 不匹配 | `SHOW FRONTENDS` 确认存活；`telnet <fe_ip> 9030`；核对 `be.conf` 与 `log/be.log` |
+| BE 显示 Alive 但无 Tablet | 数据均衡尚未完成 | 等待一段时间，新节点会自动均衡 |
+| `lower_case_table_names` 无法修改 | 集群创建后禁止变更 | 初始化时即确定（建议 1） |
+
+## 参考资料
+
+- [Apache Doris 下载](https://doris.apache.org/zh-CN/download)
+- [安装与部署](https://doris.apache.org/zh-CN/docs/4.x/install/intro/)
+- [软硬件环境检查](https://doris.apache.org/zh-CN/docs/4.x/install/preparation/env-checking/)
+- [手动部署存算一体集群](https://doris.apache.org/zh-CN/docs/4.x/install/deploy-manually/integrated-storage-compute-deploy-manually/)
+- [明细模型](https://doris.apache.org/zh-CN/docs/4.x/table-design/data-model/duplicate)
