@@ -579,7 +579,51 @@ SELECT id, amount, note FROM migration_mysql.migration_source.migration_demo;
 
 ### 持续同步：Streaming Job（4.1+，无需 Flink）
 
-MySQL 端需开启 Binlog，同步账号授予 REPLICATION 权限；Doris 目标表仅支持主键模型（Unique Key），需 Load 权限。自动建表同步首次自动创建下游表（at-least-once）；SQL 映射同步目标表需预建，支持列映射与转换（exactly-once）：
+Streaming Job 内置 Flink CDC 读取能力，持续把 MySQL 全量与 Binlog 增量写入 Doris，分「自动建表同步」和「SQL 映射同步」两种模式。
+
+**前置配置（MySQL 端）**：开启 Row 格式 Binlog，同步账号授予 REPLICATION 权限。
+
+```ini
+# /etc/mysql/mysql.conf.d/mysqld.cnf
+[mysqld]
+server-id = 1
+log_bin = /var/log/mysql/mysql-bin.log
+binlog_format = ROW
+binlog_row_image = FULL
+```
+
+```sql
+GRANT SELECT, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO '<sync-user>'@'%';
+FLUSH PRIVILEGES;
+```
+
+**使用限制**：仅支持主键表（Unique Key）同步；需 Load 权限，自动建表同步首次建表还需 Create 权限；同步账号用户名不要带 `@主机` 后缀。
+
+**模式 1：自动建表同步（4.2 实测推荐，省去预建表）**
+
+使用 `FROM MYSQL ... TO DATABASE` 语法，目标为 Doris database，首次同步时 Doris 自动创建下游表（at-least-once）。`include_tables` 控制同步一张、多张（逗号分隔）或留空同步整库：
+
+```sql
+CREATE DATABASE IF NOT EXISTS doris_db;
+
+CREATE JOB mysql_db_sync
+ON STREAMING
+FROM MYSQL (
+    "jdbc_url"       = "jdbc:mysql://<mysql_host>:3306",
+    "driver_url"     = "mysql-connector-j-8.3.0.jar",
+    "driver_class"   = "com.mysql.cj.jdbc.Driver",
+    "user"           = "<sync-user>",
+    "password"       = "<sync-password>",
+    "database"       = "source_db",
+    "include_tables" = "source_table",
+    "offset"         = "initial"
+)
+TO DATABASE doris_db (
+    "table.create.properties.replication_num" = "1"  -- 单 BE 部署时设为 1
+);
+```
+
+**模式 2：SQL 映射同步（目标表预建，支持列映射与转换）**
 
 ```sql
 CREATE JOB mysql_single_sync
@@ -601,7 +645,7 @@ SELECT * FROM cdc_stream(
 SELECT * FROM jobs("type"="insert") WHERE ExecuteType = "STREAMING";
 ```
 
-`offset`：`initial` 全量 + 增量，`snapshot` 仅全量，`latest` 仅启动后的增量。需要处理 UPDATE / DELETE 时，开启 `include_delete_sign = "true"` 并显式映射 `__DORIS_DELETE_SIGN__`（目标须为 Merge-on-Write 主键表）。
+`offset`：`initial` 全量 + 增量，`snapshot` 仅全量，`latest` 仅启动后的增量。语义随版本变化（SQL 映射同步自 4.2.1 起默认 at-least-once）；需要处理 UPDATE / DELETE 时，开启 `include_delete_sign = "true"` 并显式映射 `__DORIS_DELETE_SIGN__`（目标须为 Merge-on-Write 主键表）。
 
 ## 查询数据
 
@@ -638,4 +682,6 @@ Doris 4.x 还支持在单条 SQL 中融合结构化筛选、全文检索与向�
 - [MySQL 迁移到 Doris（4.x）](https://doris.apache.org/zh-CN/docs/4.x/migration/mysql-to-doris)
 - [从其他 TP 系统迁移数据](https://doris.apache.org/zh-CN/docs/4.x/data-operate/import/data-source/migrate-data-from-other-oltp/)
 - [MySQL 数据源与 Streaming Job](https://doris.apache.org/zh-CN/docs/4.x/data-operate/import/data-source/mysql)
+- [MySQL CDC 自动建表同步](https://doris.apache.org/zh-CN/docs/4.x/data-operate/import/import-way/streaming-job/continuous-load-mysql-database/)
+- [MySQL CDC SQL 映射同步](https://doris.apache.org/zh-CN/docs/4.x/data-operate/import/import-way/streaming-job/continuous-load-mysql-table/)
 - [JDBC Catalog 与驱动部署](https://doris.apache.org/zh-CN/docs/4.x/lakehouse/catalogs/jdbc-catalog-overview/)
