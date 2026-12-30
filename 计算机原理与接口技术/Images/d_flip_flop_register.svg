@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 820" width="1100" height="820">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif; fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 20px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .dot { fill: #111827; }
+      .wave { stroke: #1d4ed8; stroke-width: 2.2; fill: none; }
+      .guide { stroke: #cbd5e1; stroke-width: 1.2; stroke-dasharray: 4,4; fill: none; }
+    </style>
+  </defs>
+  <rect width="1100" height="820" fill="#ffffff"/>
+  <text x="550" y="38" text-anchor="middle" class="title">触发器与寄存器：电路怎么记住一个比特</text>
+  <text x="550" y="64" text-anchor="middle" class="note">从交叉耦合的反馈，到时钟上升沿采样，再到多位寄存器</text>
+
+  <!-- ============ 1. SR latch ============ -->
+  <text x="40" y="102" class="sub">① SR 锁存器：两个或非门交叉耦合，靠反馈锁住状态</text>
+
+  <line x1="140" y1="150" x2="350" y2="150" class="wire"/>
+  <text x="130" y="155" text-anchor="end" class="pin">R（复位）</text>
+  <line x1="140" y1="310" x2="350" y2="310" class="wire"/>
+  <text x="130" y="315" text-anchor="end" class="pin">S（置位）</text>
+
+  <rect x="350" y="130" width="110" height="80" class="gate"/>
+  <text x="405" y="178" text-anchor="middle" class="sym">≥1</text>
+  <circle cx="460" cy="170" r="5" class="gate"/>
+  <line x1="465" y1="170" x2="540" y2="170" class="wire"/>
+  <text x="550" y="175" class="pin">Q</text>
+
+  <rect x="350" y="250" width="110" height="80" class="gate"/>
+  <text x="405" y="298" text-anchor="middle" class="sym">≥1</text>
+  <circle cx="460" cy="290" r="5" class="gate"/>
+  <line x1="465" y1="290" x2="540" y2="290" class="wire"/>
+  <text x="550" y="295" class="pin">Q（反）</text>
+
+  <!-- Q feeds back to lower NOR upper input -->
+  <circle cx="485" cy="170" r="4.5" class="dot"/>
+  <line x1="485" y1="170" x2="485" y2="230" class="wire"/>
+  <line x1="310" y1="230" x2="485" y2="230" class="wire"/>
+  <line x1="310" y1="230" x2="310" y2="270" class="wire"/>
+  <line x1="310" y1="270" x2="350" y2="270" class="wire"/>
+
+  <!-- Q-bar feeds back to upper NOR lower input -->
+  <circle cx="520" cy="290" r="4.5" class="dot"/>
+  <line x1="520" y1="290" x2="520" y2="370" class="wire"/>
+  <line x1="280" y1="370" x2="520" y2="370" class="wire"/>
+  <line x1="280" y1="190" x2="280" y2="370" class="wire"/>
+  <line x1="280" y1="190" x2="350" y2="190" class="wire"/>
+
+  <!-- SR truth table -->
+  <rect x="620" y="130" width="420" height="210" class="gate"/>
+  <line x1="620" y1="172" x2="1040" y2="172" class="wire"/>
+  <line x1="620" y1="214" x2="1040" y2="214" class="wire"/>
+  <line x1="620" y1="256" x2="1040" y2="256" class="wire"/>
+  <line x1="620" y1="298" x2="1040" y2="298" class="wire"/>
+  <line x1="690" y1="130" x2="690" y2="340" class="wire"/>
+  <line x1="760" y1="130" x2="760" y2="340" class="wire"/>
+  <line x1="850" y1="130" x2="850" y2="340" class="wire"/>
+  <text x="655" y="157" text-anchor="middle" class="label">S</text>
+  <text x="725" y="157" text-anchor="middle" class="label">R</text>
+  <text x="805" y="157" text-anchor="middle" class="label">Q</text>
+  <text x="945" y="157" text-anchor="middle" class="label">说明</text>
+  <text x="655" y="199" text-anchor="middle" class="label">0</text>
+  <text x="725" y="199" text-anchor="middle" class="label">0</text>
+  <text x="805" y="199" text-anchor="middle" class="label">保持</text>
+  <text x="945" y="199" text-anchor="middle" class="note">记住原状态</text>
+  <text x="655" y="241" text-anchor="middle" class="label">1</text>
+  <text x="725" y="241" text-anchor="middle" class="label">0</text>
+  <text x="805" y="241" text-anchor="middle" class="label">1</text>
+  <text x="945" y="241" text-anchor="middle" class="note">置位（Q=1）</text>
+  <text x="655" y="283" text-anchor="middle" class="label">0</text>
+  <text x="725" y="283" text-anchor="middle" class="label">1</text>
+  <text x="805" y="283" text-anchor="middle" class="label">0</text>
+  <text x="945" y="283" text-anchor="middle" class="note">复位（Q=0）</text>
+  <text x="655" y="325" text-anchor="middle" class="label">1</text>
+  <text x="725" y="325" text-anchor="middle" class="label">1</text>
+  <text x="805" y="325" text-anchor="middle" class="label">禁用</text>
+  <text x="945" y="325" text-anchor="middle" class="note">不允许</text>
+
+  <text x="620" y="366" class="note">实心圆点表示导线相连，交叉处无圆点表示不相连</text>
+  <line x1="40" y1="388" x2="1060" y2="388" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- ============ 2. D flip-flop ============ -->
+  <text x="40" y="415" class="sub">② D 触发器：只在时钟上升沿把 D 采进去，平时 Q 保持不变</text>
+
+  <line x1="140" y1="470" x2="220" y2="470" class="wire"/>
+  <text x="130" y="475" text-anchor="end" class="pin">D</text>
+  <line x1="140" y1="520" x2="220" y2="520" class="wire"/>
+  <text x="130" y="525" text-anchor="end" class="pin">CLK</text>
+  <rect x="220" y="445" width="180" height="100" class="gate"/>
+  <polygon points="222,511 234,520 222,529" fill="#f8fafc" stroke="#111827" stroke-width="1.6"/>
+  <text x="316" y="492" text-anchor="middle" class="sym">DFF</text>
+  <text x="316" y="520" text-anchor="middle" class="label">上升沿触发</text>
+  <line x1="400" y1="470" x2="480" y2="470" class="wire"/>
+  <text x="490" y="475" class="pin">Q</text>
+
+  <!-- Timing diagram -->
+  <line x1="560" y1="450" x2="560" y2="580" class="guide"/>
+  <text x="550" y="475" text-anchor="end" class="pin">CLK</text>
+  <text x="550" y="515" text-anchor="end" class="pin">D</text>
+  <text x="550" y="560" text-anchor="end" class="pin">Q</text>
+  <line x1="620" y1="448" x2="620" y2="580" class="guide"/>
+  <line x1="700" y1="448" x2="700" y2="580" class="guide"/>
+  <line x1="780" y1="448" x2="780" y2="580" class="guide"/>
+  <line x1="860" y1="448" x2="860" y2="580" class="guide"/>
+  <line x1="940" y1="448" x2="940" y2="580" class="guide"/>
+  <path d="M580,482 L620,482 L620,458 L660,458 L660,482 L700,482
+           L700,458 L740,458 L740,482 L780,482 L780,458 L820,458
+           L820,482 L860,482 L860,458 L900,458 L900,482 L940,482
+           L940,458 L980,458 L980,482 L1030,482" class="wave"/>
+  <path d="M580,503 L660,503 L660,527 L840,527 L840,503 L1030,503" class="wave"/>
+  <path d="M580,572 L620,572 L620,548 L700,548 L700,572 L860,572 L860,548 L1030,548" class="wave"/>
+  <text x="800" y="594" text-anchor="middle" class="note">虚线为时钟上升沿：Q 只在这些时刻取当时 D 的值</text>
+  <line x1="40" y1="612" x2="1060" y2="612" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- ============ 3. 4-bit register ============ -->
+  <text x="40" y="628" class="sub">③ 寄存器：n 个 D 触发器共用同一个时钟</text>
+
+  <line x1="200" y1="660" x2="200" y2="668" class="wire"/>
+  <text x="200" y="656" text-anchor="middle" class="pin">D₃</text>
+  <rect x="130" y="668" width="140" height="76" class="gate"/>
+  <text x="200" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="200" y="728" text-anchor="middle" class="note">1 bit</text>
+  <line x1="270" y1="706" x2="300" y2="706" class="wire"/>
+  <text x="306" y="711" class="pin">Q₃</text>
+  <line x1="200" y1="744" x2="200" y2="776" class="wire"/>
+  <circle cx="200" cy="776" r="4.5" class="dot"/>
+
+  <line x1="430" y1="660" x2="430" y2="668" class="wire"/>
+  <text x="430" y="656" text-anchor="middle" class="pin">D₂</text>
+  <rect x="360" y="668" width="140" height="76" class="gate"/>
+  <text x="430" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="430" y="728" text-anchor="middle" class="note">1 bit</text>
+  <line x1="500" y1="706" x2="530" y2="706" class="wire"/>
+  <text x="536" y="711" class="pin">Q₂</text>
+  <line x1="430" y1="744" x2="430" y2="776" class="wire"/>
+  <circle cx="430" cy="776" r="4.5" class="dot"/>
+
+  <line x1="660" y1="660" x2="660" y2="668" class="wire"/>
+  <text x="660" y="656" text-anchor="middle" class="pin">D₁</text>
+  <rect x="590" y="668" width="140" height="76" class="gate"/>
+  <text x="660" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="660" y="728" text-anchor="middle" class="note">1 bit</text>
+  <line x1="730" y1="706" x2="760" y2="706" class="wire"/>
+  <text x="766" y="711" class="pin">Q₁</text>
+  <line x1="660" y1="744" x2="660" y2="776" class="wire"/>
+  <circle cx="660" cy="776" r="4.5" class="dot"/>
+
+  <line x1="890" y1="660" x2="890" y2="668" class="wire"/>
+  <text x="890" y="656" text-anchor="middle" class="pin">D₀</text>
+  <rect x="820" y="668" width="140" height="76" class="gate"/>
+  <text x="890" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="890" y="728" text-anchor="middle" class="note">1 bit</text>
+  <line x1="960" y1="706" x2="990" y2="706" class="wire"/>
+  <text x="996" y="711" class="pin">Q₀</text>
+  <line x1="890" y1="744" x2="890" y2="776" class="wire"/>
+  <circle cx="890" cy="776" r="4.5" class="dot"/>
+
+  <line x1="100" y1="776" x2="890" y2="776" class="wire"/>
+  <text x="90" y="781" text-anchor="end" class="pin">CLK（共用）</text>
+  <text x="550" y="806" text-anchor="middle" class="note">若 D₃D₂D₁D₀ = 1011，下一个时钟上升沿后 Q₃Q₂Q₁Q₀ 就变成 1011</text>
+</svg>

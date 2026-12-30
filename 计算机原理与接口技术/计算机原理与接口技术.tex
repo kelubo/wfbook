@@ -379,9 +379,40 @@
 \chapter{数字逻辑基础}
 \label{chap:logic}
 
+\section{从开关到比特}
+
+一切从一只开关开始。CPU 里数以亿计的晶体管，本质上都是可控开关：导通时电路输出高电平，截止时输出低电平。电路不认识``数字''，只辨认电压落在哪个区间——比如高于 2.0\,V 算 1、低于 0.8\,V 算 0，中间是过渡区。只要干扰没大到把电压推过阈值，信息就不会错。
+
+为什么不用十进制？要在同一根线上区分 10 个电压档（0--9），每档之间余量极小，稍有噪声、温漂或长线衰减就会判错；而只需区分``高 / 低''两档，电路最简单、抗干扰最强、速度也最快。二进制不是计算机``喜欢''0 和 1，而是\textbf{物理上最可靠的选择}。
+
+从一位到一字：
+
+\begin{table}[htbp]
+    \centering
+    \caption{位、字节与字长}
+    \begin{tabular}{|p{3cm}|p{6.5cm}|p{5.5cm}|}
+        \hline
+        \textbf{单位} & \textbf{是什么} & \textbf{能表示多少种状态} \\
+        \hline
+        位（bit） & 一个开关、一个 0 或 1 & 2 种 \\
+        \hline
+        字节（Byte） & 8 个位 & $2^8=256$ 种（0--255） \\
+        \hline
+        字长 & CPU 一次能同时处理的位数（32 / 64 位） & 决定单次运算范围与寻址能力 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+一个具体的例子：大写字母 \texttt{A} 在计算机里存成一个字节 \texttt{01000001}（十进制 65），这是 ASCII 编码；一个常用汉字在 UTF-8 下通常占 3 个字节。所以文字、图片、声音到了最底层，全都是一长串 0 和 1。晶体管用高/低电平造出了位，位组成字节，字节再被编码成一切信息。
+
 \section{二进制与逻辑运算}
 
-计算机使用二进制表示数据：
+计算机内部使用二进制，日常书写时常用十六进制缩写（4 个二进制位对应 1 个十六进制位）。按位权展开即可换算，例如
+\[
+(01000001)_2 = 1\times 2^6 + 1\times 2^0 = 65 = \text{\texttt{0x41}}.
+\]
+
+逻辑运算直接对应开关的组合：与（AND）相当于串联开关，或（OR）相当于并联开关，非（NOT）相当于反相。基本真值表如下：
 
 \begin{table}[htbp]
     \centering
@@ -401,30 +432,506 @@
     \end{tabular}
 \end{table}
 
-\section{半加器}
+其中 NOT 是一元运算，只按 A 取反，与 B 无关。
 
-半加器由 XOR 电路和 AND 电路组成，用于两个 1 位二进制数相加：
+\section{逻辑门的电路符号}
+
+门电路在电路图中有统一的图形符号，常见的是两套体系：一套是 \textbf{ANSI/IEEE Std 91} 的异形符号（D 形与门、月牙形或门、三角加圆圈非门），多见于欧美教材和电路仿真软件；另一套是 \textbf{IEC 60617 / GB/T 4728} 的矩形符号（我国现行国标 GB/T 4728.12 等同采用 IEC 60617-12），所有器件统一用矩形框，靠框内限定符号区分功能，国内教材与工程图纸常用。
+
+\begin{table}[htbp]
+    \centering
+    \caption{基本逻辑门的符号对照}
+    \begin{tabular}{|p{2.2cm}|p{2.8cm}|p{2.8cm}|p{5cm}|}
+        \hline
+        \textbf{门} & \textbf{ANSI/IEEE（异形）} & \textbf{IEC/GB（矩形内标记）} & \textbf{含义} \\
+        \hline
+        与 AND & D 形 & \texttt{\&} & 全部输入为 1 时输出 1 \\
+        \hline
+        或 OR & 月牙 / 盾形 & $\geq 1$ & 至少一个输入为 1 时输出 1 \\
+        \hline
+        非 NOT & 三角形 + 输出小圆圈 & \texttt{1} + 输出小圆圈 & 输出与输入相反 \\
+        \hline
+        异或 XOR & 或门 + 输入侧多一条弧线 & \texttt{=1} & 输入恰好一个为 1 时输出 1（两输入即相异） \\
+        \hline
+    \end{tabular}
+\end{table}
+
+输出端（或输入端）的\textbf{小圆圈统一表示取反或低电平有效}：与门加圆圈就是与非门（NAND），或门加圆圈就是或非门（NOR），异或门加圆圈就是同或门（XNOR）。矩形框内的 \texttt{1} 本身是缓冲器（输出等于输入，增强驱动能力），加上输出小圆圈才成为非门。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{logic_gate_symbols.png}
+    \caption{基本逻辑门的电路符号（左：ANSI/IEEE 异形；右：IEC/GB 矩形）}
+    \label{fig:logic_gate_symbols}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{logic\_gate\_symbols.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480"
+        width="1000" height="480">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 24px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 14px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 20px; font-weight: bold; fill: #111827; }
+      .note { font-size: 13px; fill: #6b7280; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+    </style>
+  </defs>
+  <rect width="1000" height="480" fill="#ffffff"/>
+  <text x="500" y="38" text-anchor="middle" class="title">
+  基本逻辑门的电路符号</text>
+  <text x="270" y="72" text-anchor="middle" class="sub">
+  ANSI / IEEE Std 91（异形，欧美教材常见）</text>
+  <text x="740" y="72" text-anchor="middle" class="sub">
+  IEC 60617 / GB/T 4728（矩形，国内教材常用）</text>
+  <line x1="500" y1="52" x2="500" y2="440" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- Row 1: AND -->
+  <text x="30" y="128" class="label">与门 AND</text>
+  <line x1="150" y1="108" x2="193" y2="108" class="wire"/>
+  <line x1="150" y1="148" x2="193" y2="148" class="wire"/>
+  <path d="M195,90 L225,90 A38,38 0 0 1 225,166 L195,166 Z"
+        class="gate"/>
+  <line x1="265" y1="128" x2="295" y2="128" class="wire"/>
+  <text x="132" y="113" text-anchor="end" class="pin">A</text>
+  <text x="132" y="153" text-anchor="end" class="pin">B</text>
+  <text x="305" y="133" class="pin">Y</text>
+  <text x="340" y="133" class="note">D 形</text>
+
+  <line x1="600" y1="108" x2="650" y2="108" class="wire"/>
+  <line x1="600" y1="148" x2="650" y2="148" class="wire"/>
+  <rect x="650" y="90" width="80" height="76" class="gate"/>
+  <text x="690" y="135" text-anchor="middle" class="sym">
+  &amp;</text>
+  <line x1="730" y1="128" x2="775" y2="128" class="wire"/>
+  <text x="582" y="113" text-anchor="end" class="pin">A</text>
+  <text x="582" y="153" text-anchor="end" class="pin">B</text>
+  <text x="785" y="133" class="pin">Y</text>
+  <text x="820" y="133" class="note">框内 &amp;</text>
+
+  <!-- Row 2: OR -->
+  <text x="30" y="218" class="label">或门 OR</text>
+  <line x1="150" y1="198" x2="200" y2="198" class="wire"/>
+  <line x1="150" y1="238" x2="200" y2="238" class="wire"/>
+  <path d="M195,180 Q218,180 258,218 Q218,256 195,256 Q210,218 195,180 Z"
+        class="gate"/>
+  <line x1="259" y1="218" x2="295" y2="218" class="wire"/>
+  <text x="132" y="203" text-anchor="end" class="pin">A</text>
+  <text x="132" y="243" text-anchor="end" class="pin">B</text>
+  <text x="305" y="223" class="pin">Y</text>
+  <text x="340" y="223" class="note">月牙 / 盾形</text>
+
+  <line x1="600" y1="198" x2="650" y2="198" class="wire"/>
+  <line x1="600" y1="238" x2="650" y2="238" class="wire"/>
+  <rect x="650" y="180" width="80" height="76" class="gate"/>
+  <text x="690" y="225" text-anchor="middle" class="sym">≥1</text>
+  <line x1="730" y1="218" x2="775" y2="218" class="wire"/>
+  <text x="582" y="203" text-anchor="end" class="pin">A</text>
+  <text x="582" y="243" text-anchor="end" class="pin">B</text>
+  <text x="785" y="223" class="pin">Y</text>
+  <text x="820" y="223" class="note">框内 ≥1</text>
+
+  <!-- Row 3: NOT -->
+  <text x="30" y="308" class="label">非门 NOT</text>
+  <line x1="150" y1="288" x2="195" y2="288" class="wire"/>
+  <path d="M195,262 L250,288 L195,314 Z" class="gate"/>
+  <circle cx="258" cy="288" r="7" fill="#ffffff" stroke="#111827"
+        stroke-width="2.2"/>
+  <line x1="265" y1="288" x2="295" y2="288" class="wire"/>
+  <text x="132" y="293" text-anchor="end" class="pin">A</text>
+  <text x="305" y="293" class="pin">Y</text>
+  <text x="340" y="293" class="note">三角 + 输出小圆圈</text>
+
+  <line x1="600" y1="288" x2="650" y2="288" class="wire"/>
+  <rect x="650" y="262" width="80" height="52" class="gate"/>
+  <text x="690" y="295" text-anchor="middle" class="sym">1</text>
+  <circle cx="738" cy="288" r="7" fill="#ffffff" stroke="#111827"
+        stroke-width="2.2"/>
+  <line x1="745" y1="288" x2="775" y2="288" class="wire"/>
+  <text x="582" y="293" text-anchor="end" class="pin">A</text>
+  <text x="785" y="293" class="pin">Y</text>
+  <text x="820" y="293" class="note">框内 1 + 输出小圆圈</text>
+
+  <!-- Row 4: XOR -->
+  <text x="30" y="398" class="label">异或门 XOR</text>
+  <line x1="150" y1="378" x2="197" y2="378" class="wire"/>
+  <line x1="150" y1="418" x2="197" y2="418" class="wire"/>
+  <path d="M195,360 Q200,398 195,436" class="gate"/>
+  <path d="M195,360 Q218,360 258,398 Q218,436 195,436 Q215,398 195,360 Z"
+        class="gate"/>
+  <line x1="259" y1="398" x2="295" y2="398" class="wire"/>
+  <text x="132" y="383" text-anchor="end" class="pin">A</text>
+  <text x="132" y="423" text-anchor="end" class="pin">B</text>
+  <text x="305" y="403" class="pin">Y</text>
+  <text x="340" y="403" class="note">或门 + 输入侧多一条弧线</text>
+
+  <line x1="600" y1="378" x2="650" y2="378" class="wire"/>
+  <line x1="600" y1="418" x2="650" y2="418" class="wire"/>
+  <rect x="650" y="360" width="80" height="76" class="gate"/>
+  <text x="690" y="405" text-anchor="middle" class="sym">=1</text>
+  <line x1="730" y1="398" x2="775" y2="398" class="wire"/>
+  <text x="582" y="383" text-anchor="end" class="pin">A</text>
+  <text x="582" y="423" text-anchor="end" class="pin">B</text>
+  <text x="785" y="403" class="pin">Y</text>
+  <text x="820" y="403" class="note">框内 =1</text>
+
+  <line x1="30" y1="448" x2="970" y2="448" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+  <text x="500" y="470" text-anchor="middle" class="note">
+  输出（或输入）端的小圆圈表示取反 / 低电平有效，如 &amp; 加圆圈即与非门（
+  NAND）</text>
+</svg>
+\end{verbatim}
+}
+
+\section{异或门与半加器}
+
+做加法最关键的是异或门（XOR，符号见上一节）。它的规则是``两个输入不同时输出 1，相同时输出 0''：
+
+\begin{table}[htbp]
+    \centering
+    \caption{异或（XOR）真值表}
+    \begin{tabular}{|p{3cm}|p{3cm}|p{4cm}|}
+        \hline
+        \textbf{A} & \textbf{B} & \textbf{A XOR B} \\
+        \hline
+        0 & 0 & 0 \\
+        \hline
+        0 & 1 & 1 \\
+        \hline
+        1 & 0 & 1 \\
+        \hline
+        1 & 1 & 0 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+把两个 1 位二进制数 A、B 相加，只需回答两件事：本位写什么、要不要向高位进 1。
 
 \begin{itemize}[leftmargin=2cm]
-    \item \textbf{和输出（S）}：A XOR B
-    \item \textbf{进位输出（C）}：A AND B
+    \item \textbf{和输出（S）}：A、B 不同时为 1，相同时为 0，正是 XOR
+    \item \textbf{进位输出（C）}：只有 A、B 都是 1 才进位，正是 AND
 \end{itemize}
 
-半加器的逻辑表达式：
+于是几个门电路就能做加法，这就是半加器。其逻辑表达式为：
 \[
-S = A \oplus B
+S = A \oplus B, \qquad C = A \cdot B
 \]
-\[
-C = A \cdot B
-\]
+
+把 A、B 同时接到一个异或门和一个与门，就得到半加器的完整电路；在电路图中也常把它整体画成矩形功能块，框内标 \texttt{HA}（Half Adder），左侧接输入 A、B，右侧出结果 S、C：
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.72\textwidth]{half_adder.png}
+    \caption{半加器（HA）的完整逻辑电路与功能块符号}
+    \label{fig:half_adder}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{half\_adder.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 580"
+        width="720" height="580">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 22px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .dot { fill: #111827; }
+    </style>
+  </defs>
+  <rect width="720" height="580" fill="#ffffff"/>
+  <text x="360" y="38" text-anchor="middle" class="title">
+  半加器（Half Adder，HA）</text>
+  <text x="360" y="66" text-anchor="middle" class="note">
+  完整逻辑电路与功能块符号（门符号采用 IEC / GB 矩形表示）</text>
+
+  <text x="40" y="104" class="sub">
+  完整逻辑电路：1 个异或门 + 1 个与门</text>
+
+  <!-- A input: into XOR and branch down at x=250 into AND upper
+  input -->
+  <line x1="110" y1="150" x2="320" y2="150" class="wire"/>
+  <line x1="250" y1="150" x2="250" y2="290" class="wire"/>
+  <!-- B input: into XOR (crosses A branch without connection) and
+  branch down at x=190 -->
+  <line x1="110" y1="190" x2="320" y2="190" class="wire"/>
+  <line x1="190" y1="190" x2="190" y2="330" class="wire"/>
+  <!-- AND inputs -->
+  <line x1="250" y1="290" x2="320" y2="290" class="wire"/>
+  <line x1="190" y1="330" x2="320" y2="330" class="wire"/>
+  <!-- Junction dots: A and B each split into XOR and AND -->
+  <circle cx="250" cy="150" r="4.5" class="dot"/>
+  <circle cx="190" cy="190" r="4.5" class="dot"/>
+
+  <text x="94" y="155" text-anchor="end" class="pin">A</text>
+  <text x="94" y="195" text-anchor="end" class="pin">B</text>
+
+  <!-- XOR gate -->
+  <rect x="320" y="130" width="110" height="80" class="gate"/>
+  <text x="375" y="177" text-anchor="middle" class="sym">=1</text>
+  <line x1="430" y1="170" x2="545" y2="170" class="wire"/>
+  <text x="555" y="175" class="pin">S（和）</text>
+
+  <!-- AND gate -->
+  <rect x="320" y="270" width="110" height="80" class="gate"/>
+  <text x="375" y="317" text-anchor="middle" class="sym">
+  &amp;</text>
+  <line x1="430" y1="310" x2="545" y2="310" class="wire"/>
+  <text x="555" y="315" class="pin">C（进位）</text>
+
+  <text x="360" y="382" text-anchor="middle" class="note">
+  实心圆点表示导线相连，交叉处无圆点表示不相连；A、B
+  同时接到异或门和与门</text>
+
+  <line x1="40" y1="404" x2="680" y2="404" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+  <text x="40" y="436" class="sub">功能块符号</text>
+
+  <line x1="150" y1="470" x2="270" y2="470" class="wire"/>
+  <line x1="150" y1="520" x2="270" y2="520" class="wire"/>
+  <rect x="270" y="445" width="180" height="100" class="gate"/>
+  <text x="360" y="488" text-anchor="middle" class="sym">HA</text>
+  <text x="360" y="520" text-anchor="middle" class="label">
+  半加器</text>
+  <line x1="450" y1="470" x2="545" y2="470" class="wire"/>
+  <line x1="450" y1="520" x2="545" y2="520" class="wire"/>
+  <text x="134" y="475" text-anchor="end" class="pin">A</text>
+  <text x="134" y="525" text-anchor="end" class="pin">B</text>
+  <text x="555" y="475" class="pin">S（和）</text>
+  <text x="555" y="525" class="pin">C（进位）</text>
+
+  <text x="360" y="568" text-anchor="middle" class="note">
+  S = A ⊕ B（异或）　　C = A · B（与）</text>
+</svg>
+\end{verbatim}
+}
+
+这两个式子要对着二进制加法的四种情况看：
+
+\begin{table}[htbp]
+    \centering
+    \caption{半加器的四种输入与结果}
+    \begin{tabular}{|p{2cm}|p{2cm}|p{2cm}|p{2cm}|p{3cm}|}
+        \hline
+        \textbf{A} & \textbf{B} & \textbf{S（本位）} & \textbf{C（进位）} & \textbf{结果（CS）} \\
+        \hline
+        0 & 0 & 0 & 0 & 00（0） \\
+        \hline
+        0 & 1 & 1 & 0 & 01（1） \\
+        \hline
+        1 & 0 & 1 & 0 & 01（1） \\
+        \hline
+        1 & 1 & 0 & 1 & 10（2） \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{itemize}[leftmargin=2cm]
+    \item $\oplus$ 是异或：两个数不一样得 1，一样得 0。它正好回答``本位写什么''——$0+0$ 和 $1+1$ 的本位都是 0，$0+1$ 和 $1+0$ 的本位都是 1。
+    \item $\cdot$ 是与（相当于乘法）：只有 $1\cdot 1=1$，其余都是 0。它正好回答``要不要向高位进 1''——只有两个 1 相加才产生进位。
+    \item 把 C 写在左边、S 写在右边，就是完整结果。例如 $1+1$ 得 $C=1,\ S=0$，即二进制 \text{\texttt{10}}（十进制 2）。
+\end{itemize}
+
+之所以叫``半''加器，是因为它不管来自低位的进位，只能加两个裸的 1 位数。要串成多位加法器，还得再补一个进位输入，那就是下一节的全加器。
+
+\subsection*{动手搭一个：用继电器实现半加器}
+
+门电路不一定要用晶体管——任何能受控通断的元件都行，继电器就是最早的``逻辑元件''。让输入 A、B 各驱动一个继电器线圈（K1、K2），用触点当开关：线圈吸合时，常开触点闭合、常闭触点断开。于是：
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{异或（S）}：两条支路并联——``A 常开 + B 常闭''与``B 常开 + A 常闭''。恰好一个输入为 1 时，只有一条支路两个触点都导通，S 亮；A、B 都是 1 时，两条支路的常闭触点全被拉开，S 灭。
+    \item \textbf{与（C）}：一条支路串两个常开触点（A 常开 + B 常开），只有 A、B 同时为 1 才导通，C 亮。
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{relay_half_adder.png}
+    \caption{用继电器触点搭出半加器：常开/常闭触点的串并联构成异或与与}
+    \label{fig:relay_half_adder}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{relay\_half\_adder.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800"
+        width="1100" height="800">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+    </style>
+  </defs>
+  <rect width="1100" height="800" fill="#ffffff"/>
+  <text x="550" y="40" text-anchor="middle" class="title">
+  继电器实现的半加器</text>
+  <text x="550" y="66" text-anchor="middle" class="note">
+  线圈吸合时：常开触点闭合、常闭触点断开——触点就是受控开关</text>
+
+  <!-- ============ Left: control circuits ============ -->
+  <text x="40" y="105" class="sub">
+  ① 控制回路：A、B 各驱动一个线圈</text>
+
+  <line x1="60" y1="150" x2="280" y2="150" class="wire"/>
+  <text x="60" y="142" class="pin">V+</text>
+  <line x1="60" y1="300" x2="280" y2="300" class="wire"/>
+  <text x="60" y="318" class="pin">0V</text>
+
+  <!-- Branch A: switch + coil K1 -->
+  <line x1="120" y1="150" x2="120" y2="180" class="wire"/>
+  <circle cx="120" cy="180" r="3" class="wire"/>
+  <circle cx="120" cy="230" r="3" class="wire"/>
+  <line x1="120" y1="230" x2="138" y2="188" class="wire"/>
+  <text x="146" y="212" class="pin">A</text>
+  <line x1="120" y1="230" x2="120" y2="255" class="wire"/>
+  <rect x="100" y="255" width="40" height="26" class="gate"/>
+  <text x="120" y="273" text-anchor="middle" class="label">K1</text>
+  <line x1="120" y1="281" x2="120" y2="300" class="wire"/>
+
+  <!-- Branch B: switch + coil K2 -->
+  <line x1="230" y1="150" x2="230" y2="180" class="wire"/>
+  <circle cx="230" cy="180" r="3" class="wire"/>
+  <circle cx="230" cy="230" r="3" class="wire"/>
+  <line x1="230" y1="230" x2="248" y2="188" class="wire"/>
+  <text x="256" y="212" class="pin">B</text>
+  <line x1="230" y1="230" x2="230" y2="255" class="wire"/>
+  <rect x="210" y="255" width="40" height="26" class="gate"/>
+  <text x="230" y="273" text-anchor="middle" class="label">K2</text>
+  <line x1="230" y1="281" x2="230" y2="300" class="wire"/>
+
+  <text x="40" y="340" class="note">
+  A=1 时开关 A 接通，K1 吸合；吸合后 K1 的</text>
+  <text x="40" y="362" class="note">
+  常开触点闭合、常闭触点断开。B 控制 K2 同理。</text>
+
+  <line x1="340" y1="90" x2="340" y2="660" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- ============ Right: contact logic ============ -->
+  <text x="360" y="105" class="sub">
+  ② 触点逻辑：左两条支路为异或（S），右一条为与（C）</text>
+
+  <line x1="380" y1="150" x2="1040" y2="150" class="wire"/>
+  <text x="380" y="142" class="pin">V+</text>
+  <line x1="380" y1="640" x2="1040" y2="640" class="wire"/>
+  <text x="380" y="662" class="pin">0V</text>
+
+  <!-- Branch 1: A NO + B NC -->
+  <line x1="480" y1="150" x2="480" y2="190" class="wire"/>
+  <circle cx="480" cy="190" r="3" class="wire"/>
+  <circle cx="480" cy="240" r="3" class="wire"/>
+  <line x1="480" y1="240" x2="500" y2="198" class="wire"/>
+  <text x="510" y="222" class="pin">A 常开</text>
+  <line x1="480" y1="240" x2="480" y2="310" class="wire"/>
+  <circle cx="480" cy="310" r="3" class="wire"/>
+  <circle cx="480" cy="360" r="3" class="wire"/>
+  <line x1="480" y1="310" x2="500" y2="368" class="wire"/>
+  <text x="510" y="342" class="pin">B 常闭</text>
+  <line x1="480" y1="360" x2="480" y2="450" class="wire"/>
+
+  <!-- Branch 2: B NO + A NC -->
+  <line x1="650" y1="150" x2="650" y2="190" class="wire"/>
+  <circle cx="650" cy="190" r="3" class="wire"/>
+  <circle cx="650" cy="240" r="3" class="wire"/>
+  <line x1="650" y1="240" x2="670" y2="198" class="wire"/>
+  <text x="680" y="222" class="pin">B 常开</text>
+  <line x1="650" y1="240" x2="650" y2="310" class="wire"/>
+  <circle cx="650" cy="310" r="3" class="wire"/>
+  <circle cx="650" cy="360" r="3" class="wire"/>
+  <line x1="650" y1="310" x2="670" y2="368" class="wire"/>
+  <text x="680" y="342" class="pin">A 常闭</text>
+  <line x1="650" y1="360" x2="650" y2="450" class="wire"/>
+
+  <!-- Merge and lamp S -->
+  <line x1="480" y1="450" x2="650" y2="450" class="wire"/>
+  <line x1="565" y1="450" x2="565" y2="500" class="wire"/>
+  <circle cx="565" cy="522" r="20" class="wire"/>
+  <line x1="551" y1="508" x2="579" y2="536" class="wire"/>
+  <line x1="579" y1="508" x2="551" y2="536" class="wire"/>
+  <text x="598" y="528" class="pin">S（和）</text>
+  <line x1="565" y1="542" x2="565" y2="640" class="wire"/>
+
+  <!-- AND branch: A NO + B NO, lamp C -->
+  <line x1="920" y1="150" x2="920" y2="190" class="wire"/>
+  <circle cx="920" cy="190" r="3" class="wire"/>
+  <circle cx="920" cy="240" r="3" class="wire"/>
+  <line x1="920" y1="240" x2="940" y2="198" class="wire"/>
+  <text x="950" y="222" class="pin">A 常开</text>
+  <line x1="920" y1="240" x2="920" y2="310" class="wire"/>
+  <circle cx="920" cy="310" r="3" class="wire"/>
+  <circle cx="920" cy="360" r="3" class="wire"/>
+  <line x1="920" y1="360" x2="940" y2="318" class="wire"/>
+  <text x="950" y="342" class="pin">B 常开</text>
+  <line x1="920" y1="360" x2="920" y2="500" class="wire"/>
+  <circle cx="920" cy="522" r="20" class="wire"/>
+  <line x1="906" y1="508" x2="934" y2="536" class="wire"/>
+  <line x1="934" y1="508" x2="906" y2="536" class="wire"/>
+  <text x="952" y="528" class="pin">C（进位）</text>
+  <line x1="920" y1="542" x2="920" y2="640" class="wire"/>
+
+  <!-- ============ Legend and walk-through ============ -->
+  <line x1="40" y1="682" x2="1060" y2="682" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <circle cx="60" cy="700" r="3" class="wire"/>
+  <circle cx="60" cy="722" r="3" class="wire"/>
+  <line x1="60" y1="722" x2="78" y2="706" class="wire"/>
+  <text x="95" y="715" class="note">
+  常开触点：未吸合时断开，吸合后闭合</text>
+
+  <circle cx="440" cy="700" r="3" class="wire"/>
+  <circle cx="440" cy="722" r="3" class="wire"/>
+  <line x1="440" y1="700" x2="458" y2="730" class="wire"/>
+  <text x="475" y="715" class="note">
+  常闭触点：未吸合时搭合导通，吸合后被拉开</text>
+
+  <text x="40" y="756" class="note">
+  A=1、B=0：支路 1（A 常开 + B 常闭）导通，S 亮；A=0、B=1：支路 2 导通，S
+  亮</text>
+  <text x="40" y="780" class="note">
+  A=1、B=1：两条支路的常闭触点都被拉开，S 灭，右侧与门支路导通，C 亮；A=0、B=0：S、C
+  均灭</text>
+</svg>
+\end{verbatim}
+}
+
+对照上表逐一检验四种输入组合，灯 S、C 的亮灭与 $S = A \oplus B$、$C = A \cdot B$ 完全一致。早期计算机（如哈佛 Mark II）正是这样用成千上万个继电器搭出运算器——机械触点速度慢、体积大，但把``逻辑 = 开关的组合''展示得一清二楚。
 
 \section{全加器}
 
-全加器可以处理两个 1 位二进制数和来自低位的进位：
+半加器只能加两个 1 位数，可多位加法是从最低位往高位依次做的：除了本位的 A、B，高位还可能收到低位传上来的进位 $C_{in}$。因此全加器有三个输入 A、B、$C_{in}$，两个输出 S、$C_{out}$，算的是 $A+B+C_{in}$。
+
+做法是把两个半加器串起来：
 
 \begin{itemize}[leftmargin=2cm]
-    \item \textbf{输入}：A、B、进位输入 Cin
-    \item \textbf{输出}：和 S、进位输出 Cout
+    \item 第一个半加器加 A 和 B，得到中间和 $s = A \oplus B$、中间进位 $c = A \cdot B$；
+    \item 第二个半加器把 $s$ 和 $C_{in}$ 相加，得到最终和 $S = s \oplus C_{in}$；
+    \item 两路进位只要有一路是 1，就要向更高位进位。由于 $c$ 与 $s\cdot C_{in}$ 不可能同时为 1，用或门即可。
 \end{itemize}
 
 全加器的逻辑表达式：
@@ -435,15 +942,581 @@ S = A \oplus B \oplus C_{in}
 C_{out} = (A \cdot B) + ((A \oplus B) \cdot C_{in})
 \]
 
+全加器有三种常见画法：一是完整门级电路（2 个异或门 + 2 个与门 + 1 个或门），二是用两个半加器方块 \texttt{HA} 加一个或门级联，三是整体画成矩形功能块，框内标 \texttt{FA}（Full Adder），左侧接输入 A、B、$C_{in}$，右侧出结果 S、$C_{out}$：
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.78\textwidth]{full_adder.png}
+    \caption{全加器（FA）的完整门级电路、半加器级联结构与功能块符号}
+    \label{fig:full_adder}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{full\_adder.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1080"
+        width="760" height="1080">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 22px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .dot { fill: #111827; }
+    </style>
+  </defs>
+  <rect width="760" height="1080" fill="#ffffff"/>
+  <text x="380" y="38" text-anchor="middle" class="title">
+  全加器（Full Adder，FA）</text>
+  <text x="380" y="66" text-anchor="middle" class="note">
+  完整门级电路、半加器级联结构与功能块符号（门符号采用 IEC / GB
+  矩形表示）</text>
+
+  <!-- ============ Section 1: gate-level circuit ============ -->
+  <text x="40" y="100" class="sub">
+  ① 完整门级电路：2 个异或门 + 2 个与门 + 1 个或门</text>
+
+  <!-- A, B inputs and branches -->
+  <line x1="110" y1="140" x2="190" y2="140" class="wire"/>
+  <line x1="110" y1="180" x2="190" y2="180" class="wire"/>
+  <line x1="150" y1="140" x2="150" y2="285" class="wire"/>
+  <line x1="150" y1="285" x2="190" y2="285" class="wire"/>
+  <line x1="135" y1="180" x2="135" y2="325" class="wire"/>
+  <line x1="135" y1="325" x2="190" y2="325" class="wire"/>
+  <circle cx="150" cy="140" r="4.5" class="dot"/>
+  <circle cx="135" cy="180" r="4.5" class="dot"/>
+  <text x="94" y="145" text-anchor="end" class="pin">A</text>
+  <text x="94" y="185" text-anchor="end" class="pin">B</text>
+
+  <!-- XOR1 and AND1 -->
+  <rect x="190" y="118" width="86" height="84" class="gate"/>
+  <text x="233" y="167" text-anchor="middle" class="sym">=1</text>
+  <rect x="190" y="263" width="86" height="84" class="gate"/>
+  <text x="233" y="312" text-anchor="middle" class="sym">
+  &amp;</text>
+
+  <!-- s = A xor B, branches to XOR2 and AND2 -->
+  <line x1="276" y1="160" x2="400" y2="160" class="wire"/>
+  <line x1="320" y1="160" x2="320" y2="250" class="wire"/>
+  <line x1="320" y1="250" x2="400" y2="250" class="wire"/>
+  <circle cx="320" cy="160" r="4.5" class="dot"/>
+
+  <!-- Cin input, branches to XOR2 and AND2 -->
+  <line x1="110" y1="220" x2="365" y2="220" class="wire"/>
+  <line x1="365" y1="200" x2="365" y2="220" class="wire"/>
+  <line x1="365" y1="200" x2="400" y2="200" class="wire"/>
+  <line x1="365" y1="220" x2="365" y2="290" class="wire"/>
+  <line x1="365" y1="290" x2="400" y2="290" class="wire"/>
+  <circle cx="365" cy="220" r="4.5" class="dot"/>
+  <text x="94" y="225" text-anchor="end" class="pin">Cin</text>
+
+  <!-- XOR2 and AND2 -->
+  <rect x="400" y="128" width="86" height="84" class="gate"/>
+  <text x="443" y="177" text-anchor="middle" class="sym">=1</text>
+  <rect x="400" y="228" width="86" height="84" class="gate"/>
+  <text x="443" y="277" text-anchor="middle" class="sym">
+  &amp;</text>
+
+  <!-- S output -->
+  <line x1="486" y1="170" x2="650" y2="170" class="wire"/>
+  <text x="660" y="175" class="pin">S（和）</text>
+
+  <!-- c = A·B routed below AND2 into OR lower input -->
+  <line x1="276" y1="305" x2="295" y2="305" class="wire"/>
+  <line x1="295" y1="305" x2="295" y2="355" class="wire"/>
+  <line x1="295" y1="355" x2="530" y2="355" class="wire"/>
+  <line x1="530" y1="355" x2="530" y2="325" class="wire"/>
+  <line x1="530" y1="325" x2="550" y2="325" class="wire"/>
+
+  <!-- s·Cin into OR upper input -->
+  <line x1="486" y1="270" x2="550" y2="270" class="wire"/>
+
+  <!-- OR gate and Cout -->
+  <rect x="550" y="240" width="70" height="110" class="gate"/>
+  <text x="585" y="302" text-anchor="middle" class="sym">≥1</text>
+  <line x1="620" y1="295" x2="650" y2="295" class="wire"/>
+  <text x="660" y="300" class="pin">Cout</text>
+
+  <text x="380" y="382" text-anchor="middle" class="note">
+  实心圆点表示导线相连，交叉处无圆点表示不相连；s = A ⊕ B</text>
+  <line x1="40" y1="404" x2="720" y2="404" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- ============ Section 2: two half adders + OR ============ -->
+  <text x="40" y="434" class="sub">
+  ② 用半加器方块表示：两个 HA + 一个或门</text>
+
+  <line x1="110" y1="475" x2="170" y2="475" class="wire"/>
+  <line x1="110" y1="515" x2="170" y2="515" class="wire"/>
+  <text x="94" y="480" text-anchor="end" class="pin">A</text>
+  <text x="94" y="520" text-anchor="end" class="pin">B</text>
+
+  <!-- HA1 (upper left): c goes straight to OR, s goes down to HA2 -->
+  <rect x="170" y="455" width="140" height="80" class="gate"/>
+  <text x="240" y="488" text-anchor="middle" class="sym">HA</text>
+  <text x="240" y="515" text-anchor="middle" class="label">
+  半加器</text>
+  <line x1="310" y1="475" x2="580" y2="475" class="wire"/>
+  <text x="400" y="465" text-anchor="middle" class="note">c</text>
+  <line x1="310" y1="515" x2="340" y2="515" class="wire"/>
+  <line x1="340" y1="515" x2="340" y2="595" class="wire"/>
+  <line x1="340" y1="595" x2="370" y2="595" class="wire"/>
+  <text x="350" y="560" class="note">s</text>
+
+  <!-- Cin into HA2 lower input -->
+  <line x1="110" y1="635" x2="370" y2="635" class="wire"/>
+  <text x="94" y="640" text-anchor="end" class="pin">Cin</text>
+
+  <!-- HA2 (lower middle): c2 goes up to OR, s is final sum -->
+  <rect x="370" y="575" width="140" height="80" class="gate"/>
+  <text x="440" y="608" text-anchor="middle" class="sym">HA</text>
+  <text x="440" y="635" text-anchor="middle" class="label">
+  半加器</text>
+  <line x1="510" y1="595" x2="545" y2="595" class="wire"/>
+  <line x1="545" y1="555" x2="545" y2="595" class="wire"/>
+  <line x1="545" y1="555" x2="580" y2="555" class="wire"/>
+  <text x="553" y="585" class="note">c₂</text>
+  <line x1="510" y1="635" x2="650" y2="635" class="wire"/>
+  <text x="660" y="640" class="pin">S（和）</text>
+
+  <!-- OR (upper right) -->
+  <rect x="580" y="450" width="60" height="130" class="gate"/>
+  <text x="610" y="520" text-anchor="middle" class="sym">≥1</text>
+  <line x1="640" y1="515" x2="650" y2="515" class="wire"/>
+  <text x="660" y="520" class="pin">Cout</text>
+
+  <text x="380" y="696" text-anchor="middle" class="note">
+  HA1 算 A + B 得 s、c；HA2 算 s + Cin 得 S、c₂；c 与 c₂ 经或门合成
+  Cout</text>
+  <line x1="40" y1="720" x2="720" y2="720" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- ============ Section 3: functional block symbol ============
+  -->
+  <text x="40" y="750" class="sub">③ 功能块符号</text>
+
+  <line x1="120" y1="790" x2="230" y2="790" class="wire"/>
+  <line x1="120" y1="840" x2="230" y2="840" class="wire"/>
+  <line x1="120" y1="890" x2="230" y2="890" class="wire"/>
+  <rect x="230" y="762" width="180" height="156" class="gate"/>
+  <text x="320" y="828" text-anchor="middle" class="sym">FA</text>
+  <text x="320" y="862" text-anchor="middle" class="label">
+  全加器</text>
+  <line x1="410" y1="800" x2="510" y2="800" class="wire"/>
+  <line x1="410" y1="880" x2="510" y2="880" class="wire"/>
+  <text x="104" y="795" text-anchor="end" class="pin">A</text>
+  <text x="104" y="845" text-anchor="end" class="pin">B</text>
+  <text x="104" y="895" text-anchor="end" class="pin">Cin</text>
+  <text x="520" y="805" class="pin">S（和）</text>
+  <text x="520" y="885" class="pin">Cout（进位）</text>
+
+  <text x="380" y="980" text-anchor="middle" class="note">
+  S = A ⊕ B ⊕ Cin</text>
+  <text x="380" y="1010" text-anchor="middle" class="note">
+  Cout = (A · B) + ((A ⊕ B) · Cin)</text>
+  <text x="380" y="1050" text-anchor="middle" class="note">
+  交叉处无圆点表示不相连，与国标惯例一致</text>
+</svg>
+\end{verbatim}
+}
+
+举个例子：低位已经产生进位（$C_{in}=1$），本位再算 $A=1,\ B=1$。先得 $s=1\oplus 1=0$、$c=1$；再得 $S=0\oplus 1=1$；而 $C_{out}=1+(0\cdot 1)=1$。结果 $C_{out}S=\text{\texttt{11}}$，也就是十进制 3，正好是 $1+1+1=3$。
+
 \section{加法器}
 
-多个全加器可以级联组成多位加法器：
+把 $n$ 个全加器首尾相接——低位的 $C_{out}$ 接到高位的 $C_{in}$——就能做 $n$ 位二进制加法，这种方式称为行波进位（串行进位）加法器；最高位的 $C_{out}$ 就是溢出标志，为 1 表示结果超出了 $n$ 位的表示范围。以 4 位为例，最低位记为第 0 位，其进位输入 $C_0$ 通常为 0，逐级产生的 $C_1$、$C_2$、$C_3$ 依次传给高位，最高位输出 $C_4$：
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{multi_bit_adder.png}
+    \caption{4 位行波进位加法器：4 个全加器首尾相接}
+    \label{fig:multi_bit_adder}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{multi\_bit\_adder.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 540"
+        width="1100" height="540">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 24px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .arrow { fill: #374151; }
+    </style>
+  </defs>
+  <rect width="1100" height="540" fill="#ffffff"/>
+  <text x="550" y="42" text-anchor="middle" class="title">
+  多位行波进位加法器（以 4 位为例）</text>
+  <text x="550" y="70" text-anchor="middle" class="note">
+  4 个全加器首尾相接：低位的 Cout 接高位的 Cin，
+  进位由低位逐级传向高位</text>
+
+  <!-- FA3 (most significant bit) -->
+  <line x1="135" y1="150" x2="135" y2="200" class="wire"/>
+  <line x1="185" y1="150" x2="185" y2="200" class="wire"/>
+  <text x="135" y="140" text-anchor="middle" class="pin">A₃</text>
+  <text x="185" y="140" text-anchor="middle" class="pin">B₃</text>
+  <rect x="90" y="200" width="140" height="120" class="gate"/>
+  <text x="160" y="258" text-anchor="middle" class="sym">FA</text>
+  <text x="160" y="288" text-anchor="middle" class="label">
+  第 3 位</text>
+  <text x="160" y="118" text-anchor="middle" class="note">
+  最高位</text>
+  <line x1="160" y1="320" x2="160" y2="380" class="wire"/>
+  <text x="160" y="402" text-anchor="middle" class="pin">S₃</text>
+
+  <!-- FA2 -->
+  <line x1="355" y1="150" x2="355" y2="200" class="wire"/>
+  <line x1="405" y1="150" x2="405" y2="200" class="wire"/>
+  <text x="355" y="140" text-anchor="middle" class="pin">A₂</text>
+  <text x="405" y="140" text-anchor="middle" class="pin">B₂</text>
+  <rect x="310" y="200" width="140" height="120" class="gate"/>
+  <text x="380" y="258" text-anchor="middle" class="sym">FA</text>
+  <text x="380" y="288" text-anchor="middle" class="label">
+  第 2 位</text>
+  <line x1="380" y1="320" x2="380" y2="380" class="wire"/>
+  <text x="380" y="402" text-anchor="middle" class="pin">S₂</text>
+
+  <!-- FA1 -->
+  <line x1="575" y1="150" x2="575" y2="200" class="wire"/>
+  <line x1="625" y1="150" x2="625" y2="200" class="wire"/>
+  <text x="575" y="140" text-anchor="middle" class="pin">A₁</text>
+  <text x="625" y="140" text-anchor="middle" class="pin">B₁</text>
+  <rect x="530" y="200" width="140" height="120" class="gate"/>
+  <text x="600" y="258" text-anchor="middle" class="sym">FA</text>
+  <text x="600" y="288" text-anchor="middle" class="label">
+  第 1 位</text>
+  <line x1="600" y1="320" x2="600" y2="380" class="wire"/>
+  <text x="600" y="402" text-anchor="middle" class="pin">S₁</text>
+
+  <!-- FA0 (least significant bit) -->
+  <line x1="795" y1="150" x2="795" y2="200" class="wire"/>
+  <line x1="845" y1="150" x2="845" y2="200" class="wire"/>
+  <text x="795" y="140" text-anchor="middle" class="pin">A₀</text>
+  <text x="845" y="140" text-anchor="middle" class="pin">B₀</text>
+  <rect x="750" y="200" width="140" height="120" class="gate"/>
+  <text x="820" y="258" text-anchor="middle" class="sym">FA</text>
+  <text x="820" y="288" text-anchor="middle" class="label">
+  第 0 位</text>
+  <text x="820" y="118" text-anchor="middle" class="note">
+  最低位</text>
+  <line x1="820" y1="320" x2="820" y2="380" class="wire"/>
+  <text x="820" y="402" text-anchor="middle" class="pin">S₀</text>
+
+  <!-- Carry chain: right to left -->
+  <line x1="890" y1="260" x2="980" y2="260" class="wire"/>
+  <text x="935" y="245" text-anchor="middle" class="pin">C₀</text>
+  <text x="935" y="288" text-anchor="middle" class="note">
+  低位进位</text>
+
+  <line x1="670" y1="260" x2="750" y2="260" class="wire"/>
+  <polygon points="698,260 710,254 710,266" class="arrow"/>
+  <text x="710" y="245" text-anchor="middle" class="pin">C₁</text>
+
+  <line x1="450" y1="260" x2="530" y2="260" class="wire"/>
+  <polygon points="478,260 490,254 490,266" class="arrow"/>
+  <text x="490" y="245" text-anchor="middle" class="pin">C₂</text>
+
+  <line x1="230" y1="260" x2="310" y2="260" class="wire"/>
+  <polygon points="258,260 270,254 270,266" class="arrow"/>
+  <text x="270" y="245" text-anchor="middle" class="pin">C₃</text>
+
+  <line x1="30" y1="260" x2="90" y2="260" class="wire"/>
+  <text x="55" y="245" text-anchor="middle" class="pin">C₄</text>
+  <text x="55" y="288" text-anchor="middle" class="note">
+  溢出标志</text>
+
+  <text x="550" y="458" text-anchor="middle" class="label">
+  A₃A₂A₁A₀ + B₃B₂B₁B₀ + C₀ = C₄S₃S₂S₁S₀</text>
+  <text x="550" y="496" text-anchor="middle" class="note">
+  进位像波浪一样从最低位逐级传向最高位，故称行波进位（串行进位）加法器；最高位的 C₄ 为 1
+  表示溢出</text>
+</svg>
+\end{verbatim}
+}
 
 \begin{itemize}[leftmargin=2cm]
-    \item \textbf{串行加法器}：逐位相加，速度较慢
-    \item \textbf{并行加法器}：所有位同时相加，速度较快
-    \item \textbf{超前进位加法器}：提前计算进位，进一步提高速度
+    \item \textbf{串行加法器}：进位逐位传递，速度较慢
+    \item \textbf{并行加法器}：各位同时相加，速度较快
+    \item \textbf{超前进位加法器}：提前计算各级进位，避免逐级等待，进一步提高速度
 \end{itemize}
+
+\section{触发器与寄存器}
+
+\subsection*{先问一个问题：门电路为什么``记不住''？}
+
+前面学的与门、或门、异或门都属于\textbf{组合逻辑}：输出只看此刻的输入，输入一变输出就跟着变，输入撤掉输出也跟着回去。它像一块用完即擦的白板，算完 $1+1=10$，结果并没有留在电路里。可计算机必须能记住东西——算到一半的中间结果、刚取出的指令、下一条指令的地址，都得先存住。让电路有记忆的办法只有一招：\textbf{把输出绕回去接到自己的输入}，这叫\textbf{反馈}。
+
+\subsection*{第一步：SR 锁存器——两个或非门互相``扶着''}
+
+图~\ref{fig:d_flip_flop_register}① 是最简单的记忆单元：\textbf{SR 锁存器}。它用两个或非门（框内 $\geq 1$、输出端带小圆圈，意思是``输入全为 0 才输出 1，只要有一个 1 输出就是 0''），把两个门的输出交叉送到对方的输入——你扶着我、我扶着你。
+
+它有三个对外的口：$R$（Reset，复位，把 $Q$ 清成 0）、$S$（Set，置位，把 $Q$ 设成 1）、输出 $Q$（存下来的那个比特），另一个输出 $\overline{Q}$ 永远是 $Q$ 的反面。注意 $R$ 接在输出 $Q$ 的那个门上、$S$ 接在输出 $\overline{Q}$ 的那个门上，这是因为或非门会把输入反过来。
+
+初学者最容易卡在``为什么松手以后 $Q$ 还记得''。对着图①右边的真值表，按四步走一遍（假设一开始 $Q=0$、$\overline{Q}=1$）：
+
+\begin{enumerate}[leftmargin=2cm]
+    \item \textbf{按 $S=1$、$R=0$}：下门输入有 1，于是 $\overline{Q}=0$；这个 0 送到上门，上门两个输入都是 0，输出 $Q$ 就变成 1。
+    \item \textbf{松开 $S$，回到 $S=0$、$R=0$}：上门因为 $\overline{Q}=0$，两个输入仍是 0，$Q$ 继续输出 1；这个 1 又反馈到下门，把 $\overline{Q}$ 继续按在 0。两个门互相撑住，$Q$ 就稳稳停在 1——\textbf{不用一直按着 $S$，它也记得}。
+    \item \textbf{按 $R=1$、$S=0$}：上门输入有 1，$Q$ 被拉成 0；这个 0 反馈到下门，下门两个输入都是 0，$\overline{Q}$ 变回 1，状态翻到另一边。
+    \item \textbf{松开 $R$，回到 $S=0$、$R=0$}：同理，$Q$ 稳稳停在 0。
+\end{enumerate}
+
+所以 $S=R=0$ 叫\textbf{保持}（记住原样），$S=1, R=0$ 叫置位（存 1），$S=0, R=1$ 叫复位（存 0）。$S=R=1$ 时两个门都被强制输出 0，$Q$ 和 $\overline{Q}$ 不再互补，属于禁用状态。它有两个稳定状态，正好对应一个比特的 0 和 1。
+
+\subsection*{第二步：D 触发器——给记忆加个``快门''}
+
+锁存器有个毛病：它是``电平敏感''的——只要 $S$ 或 $R$ 有效，电平一上来就立刻翻转。如果电路里几十个部件各自随时改状态，就会互相打架，谁也说不清某一瞬间大家存的是新值还是旧值。
+
+解决办法是给时钟 CLK 当``口令''：大家平时都不许动，只在口令响起的那一瞬间一起动作。加上时钟控制后就是图~\ref{fig:d_flip_flop_register}② 的\textbf{D 触发器}（DFF，D Flip-Flop）：
+
+\begin{itemize}[leftmargin=2cm]
+    \item \textbf{D} 是``要存什么''（数据输入，0 或 1）；
+    \item \textbf{CLK} 是``什么时候存''（时钟输入，框边的小三角 $\triangleright$ 表示只在上升沿动作）；
+    \item \textbf{Q} 是``存下来的值''（数据输出）。
+\end{itemize}
+
+打个比方：D 是镜头前的画面，CLK 的上升沿是\textbf{按下快门的那一瞬间}，Q 是照片。快门没按下时，画面怎么晃，照片都不会变；快门一按，那一刹那的画面就被定格。除了上升沿，其余时间无论 D 怎么变，Q 都纹丝不动，所以叫\textbf{边沿触发}。
+
+图②右边的波形可以这样读：灰色虚线标出五个上升沿，沿着每条虚线往上看此刻 D 是 1 还是 0，Q 就在同一时刻被定格成这个值——第 1、4 条虚线处 D=1，Q 跳到 1；第 2 条虚线处 D=0，Q 跳回 0；第 3、5 条虚线处 D 的采样值恰与 Q 原来相同，所以 Q 看不出变化。这叫``在时钟上升沿对 D 采样''。
+
+\subsection*{第三步：寄存器——把多个比特排成一队}
+
+一个触发器只能记 1 位。把 $n$ 个 D 触发器并排摆好，\textbf{共用同一根 CLK 线}，就构成了 $n$ 位\textbf{寄存器}（图~\ref{fig:d_flip_flop_register}③）：一个上升沿到来，$n$ 个比特同时被``拍''进去，整整齐齐。
+
+例如图③中若输入端 $D_3D_2D_1D_0 = 1011$，下一个时钟上升沿之后，输出端 $Q_3Q_2Q_1Q_0$ 就变成 1011，并一直保持到下一个上升沿。这 4 个触发器合起来就是 4 位；8 个并排是 1 字节，64 个并排就是 CPU 里常见的 64 位寄存器。CPU 里的程序计数器 PC、指令寄存器 IR、累加器，本质都是这样的寄存器，只是各位还多了清零、移位等控制功能。
+
+一句话记住：\textbf{反馈造出记忆（锁存器），时钟规定何时记（触发器），多个记忆位共用一个时钟排队站好（寄存器）}。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{d_flip_flop_register.png}
+    \caption{SR 锁存器、D 触发器与 4 位寄存器：从反馈到记忆}
+    \label{fig:d_flip_flop_register}
+\end{figure}
+
+{\scriptsize
+\textbf{生成代码（\texttt{d\_flip\_flop\_register.svg}）}
+
+\begin{verbatim}
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 820"
+        width="1100" height="820">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif;
+  fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 20px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .dot { fill: #111827; }
+      .wave { stroke: #1d4ed8; stroke-width: 2.2; fill: none; }
+      .guide { stroke: #cbd5e1; stroke-width: 1.2;
+  stroke-dasharray: 4,4; fill: none; }
+    </style>
+  </defs>
+  <rect width="1100" height="820" fill="#ffffff"/>
+  <text x="550" y="38" text-anchor="middle" class="title">
+  触发器与寄存器：电路怎么记住一个比特</text>
+  <text x="550" y="64" text-anchor="middle" class="note">
+  从交叉耦合的反馈，到时钟上升沿采样，再到多位寄存器</text>
+
+  <!-- ============ 1. SR latch ============ -->
+  <text x="40" y="102" class="sub">
+  ① SR 锁存器：两个或非门交叉耦合，靠反馈锁住状态</text>
+
+  <line x1="140" y1="150" x2="350" y2="150" class="wire"/>
+  <text x="130" y="155" text-anchor="end" class="pin">
+  R（复位）</text>
+  <line x1="140" y1="310" x2="350" y2="310" class="wire"/>
+  <text x="130" y="315" text-anchor="end" class="pin">
+  S（置位）</text>
+
+  <rect x="350" y="130" width="110" height="80" class="gate"/>
+  <text x="405" y="178" text-anchor="middle" class="sym">≥1</text>
+  <circle cx="460" cy="170" r="5" class="gate"/>
+  <line x1="465" y1="170" x2="540" y2="170" class="wire"/>
+  <text x="550" y="175" class="pin">Q</text>
+
+  <rect x="350" y="250" width="110" height="80" class="gate"/>
+  <text x="405" y="298" text-anchor="middle" class="sym">≥1</text>
+  <circle cx="460" cy="290" r="5" class="gate"/>
+  <line x1="465" y1="290" x2="540" y2="290" class="wire"/>
+  <text x="550" y="295" class="pin">Q（反）</text>
+
+  <!-- Q feeds back to lower NOR upper input -->
+  <circle cx="485" cy="170" r="4.5" class="dot"/>
+  <line x1="485" y1="170" x2="485" y2="230" class="wire"/>
+  <line x1="310" y1="230" x2="485" y2="230" class="wire"/>
+  <line x1="310" y1="230" x2="310" y2="270" class="wire"/>
+  <line x1="310" y1="270" x2="350" y2="270" class="wire"/>
+
+  <!-- Q-bar feeds back to upper NOR lower input -->
+  <circle cx="520" cy="290" r="4.5" class="dot"/>
+  <line x1="520" y1="290" x2="520" y2="370" class="wire"/>
+  <line x1="280" y1="370" x2="520" y2="370" class="wire"/>
+  <line x1="280" y1="190" x2="280" y2="370" class="wire"/>
+  <line x1="280" y1="190" x2="350" y2="190" class="wire"/>
+
+  <!-- SR truth table -->
+  <rect x="620" y="130" width="420" height="210" class="gate"/>
+  <line x1="620" y1="172" x2="1040" y2="172" class="wire"/>
+  <line x1="620" y1="214" x2="1040" y2="214" class="wire"/>
+  <line x1="620" y1="256" x2="1040" y2="256" class="wire"/>
+  <line x1="620" y1="298" x2="1040" y2="298" class="wire"/>
+  <line x1="690" y1="130" x2="690" y2="340" class="wire"/>
+  <line x1="760" y1="130" x2="760" y2="340" class="wire"/>
+  <line x1="850" y1="130" x2="850" y2="340" class="wire"/>
+  <text x="655" y="157" text-anchor="middle" class="label">S</text>
+  <text x="725" y="157" text-anchor="middle" class="label">R</text>
+  <text x="805" y="157" text-anchor="middle" class="label">Q</text>
+  <text x="945" y="157" text-anchor="middle" class="label">
+  说明</text>
+  <text x="655" y="199" text-anchor="middle" class="label">0</text>
+  <text x="725" y="199" text-anchor="middle" class="label">0</text>
+  <text x="805" y="199" text-anchor="middle" class="label">
+  保持</text>
+  <text x="945" y="199" text-anchor="middle" class="note">
+  记住原状态</text>
+  <text x="655" y="241" text-anchor="middle" class="label">1</text>
+  <text x="725" y="241" text-anchor="middle" class="label">0</text>
+  <text x="805" y="241" text-anchor="middle" class="label">1</text>
+  <text x="945" y="241" text-anchor="middle" class="note">
+  置位（Q=1）</text>
+  <text x="655" y="283" text-anchor="middle" class="label">0</text>
+  <text x="725" y="283" text-anchor="middle" class="label">1</text>
+  <text x="805" y="283" text-anchor="middle" class="label">0</text>
+  <text x="945" y="283" text-anchor="middle" class="note">
+  复位（Q=0）</text>
+  <text x="655" y="325" text-anchor="middle" class="label">1</text>
+  <text x="725" y="325" text-anchor="middle" class="label">1</text>
+  <text x="805" y="325" text-anchor="middle" class="label">
+  禁用</text>
+  <text x="945" y="325" text-anchor="middle" class="note">
+  不允许</text>
+
+  <text x="620" y="366" class="note">
+  实心圆点表示导线相连，交叉处无圆点表示不相连</text>
+  <line x1="40" y1="388" x2="1060" y2="388" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- ============ 2. D flip-flop ============ -->
+  <text x="40" y="415" class="sub">
+  ② D 触发器：只在时钟上升沿把 D 采进去，平时 Q 保持不变</text>
+
+  <line x1="140" y1="470" x2="220" y2="470" class="wire"/>
+  <text x="130" y="475" text-anchor="end" class="pin">D</text>
+  <line x1="140" y1="520" x2="220" y2="520" class="wire"/>
+  <text x="130" y="525" text-anchor="end" class="pin">CLK</text>
+  <rect x="220" y="445" width="180" height="100" class="gate"/>
+  <polygon points="222,511 234,520 222,529" fill="#f8fafc"
+        stroke="#111827" stroke-width="1.6"/>
+  <text x="316" y="492" text-anchor="middle" class="sym">DFF</text>
+  <text x="316" y="520" text-anchor="middle" class="label">
+  上升沿触发</text>
+  <line x1="400" y1="470" x2="480" y2="470" class="wire"/>
+  <text x="490" y="475" class="pin">Q</text>
+
+  <!-- Timing diagram -->
+  <line x1="560" y1="450" x2="560" y2="580" class="guide"/>
+  <text x="550" y="475" text-anchor="end" class="pin">CLK</text>
+  <text x="550" y="515" text-anchor="end" class="pin">D</text>
+  <text x="550" y="560" text-anchor="end" class="pin">Q</text>
+  <line x1="620" y1="448" x2="620" y2="580" class="guide"/>
+  <line x1="700" y1="448" x2="700" y2="580" class="guide"/>
+  <line x1="780" y1="448" x2="780" y2="580" class="guide"/>
+  <line x1="860" y1="448" x2="860" y2="580" class="guide"/>
+  <line x1="940" y1="448" x2="940" y2="580" class="guide"/>
+  <path d="M580,482 L620,482 L620,458 L660,458 L660,482 L700,482
+           L700,458 L740,458 L740,482 L780,482 L780,458 L820,458
+           L820,482 L860,482 L860,458 L900,458 L900,482 L940,482
+           L940,458 L980,458 L980,482 L1030,482" class="wave"/>
+  <path d="M580,503 L660,503 L660,527 L840,527 L840,503 L1030,503"
+        class="wave"/>
+  <path d="M580,572 L620,572 L620,548 L700,548 L700,572 L860,572 L860,548 L1030,548"
+        class="wave"/>
+  <text x="800" y="594" text-anchor="middle" class="note">
+  虚线为时钟上升沿：Q 只在这些时刻取当时 D 的值</text>
+  <line x1="40" y1="612" x2="1060" y2="612" stroke="#e5e7eb"
+        stroke-width="1.5"/>
+
+  <!-- ============ 3. 4-bit register ============ -->
+  <text x="40" y="628" class="sub">
+  ③ 寄存器：n 个 D 触发器共用同一个时钟</text>
+
+  <line x1="200" y1="660" x2="200" y2="668" class="wire"/>
+  <text x="200" y="656" text-anchor="middle" class="pin">D₃</text>
+  <rect x="130" y="668" width="140" height="76" class="gate"/>
+  <text x="200" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="200" y="728" text-anchor="middle" class="note">
+  1 bit</text>
+  <line x1="270" y1="706" x2="300" y2="706" class="wire"/>
+  <text x="306" y="711" class="pin">Q₃</text>
+  <line x1="200" y1="744" x2="200" y2="776" class="wire"/>
+  <circle cx="200" cy="776" r="4.5" class="dot"/>
+
+  <line x1="430" y1="660" x2="430" y2="668" class="wire"/>
+  <text x="430" y="656" text-anchor="middle" class="pin">D₂</text>
+  <rect x="360" y="668" width="140" height="76" class="gate"/>
+  <text x="430" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="430" y="728" text-anchor="middle" class="note">
+  1 bit</text>
+  <line x1="500" y1="706" x2="530" y2="706" class="wire"/>
+  <text x="536" y="711" class="pin">Q₂</text>
+  <line x1="430" y1="744" x2="430" y2="776" class="wire"/>
+  <circle cx="430" cy="776" r="4.5" class="dot"/>
+
+  <line x1="660" y1="660" x2="660" y2="668" class="wire"/>
+  <text x="660" y="656" text-anchor="middle" class="pin">D₁</text>
+  <rect x="590" y="668" width="140" height="76" class="gate"/>
+  <text x="660" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="660" y="728" text-anchor="middle" class="note">
+  1 bit</text>
+  <line x1="730" y1="706" x2="760" y2="706" class="wire"/>
+  <text x="766" y="711" class="pin">Q₁</text>
+  <line x1="660" y1="744" x2="660" y2="776" class="wire"/>
+  <circle cx="660" cy="776" r="4.5" class="dot"/>
+
+  <line x1="890" y1="660" x2="890" y2="668" class="wire"/>
+  <text x="890" y="656" text-anchor="middle" class="pin">D₀</text>
+  <rect x="820" y="668" width="140" height="76" class="gate"/>
+  <text x="890" y="704" text-anchor="middle" class="sym">DFF</text>
+  <text x="890" y="728" text-anchor="middle" class="note">
+  1 bit</text>
+  <line x1="960" y1="706" x2="990" y2="706" class="wire"/>
+  <text x="996" y="711" class="pin">Q₀</text>
+  <line x1="890" y1="744" x2="890" y2="776" class="wire"/>
+  <circle cx="890" cy="776" r="4.5" class="dot"/>
+
+  <line x1="100" y1="776" x2="890" y2="776" class="wire"/>
+  <text x="90" y="781" text-anchor="end" class="pin">
+  CLK（共用）</text>
+  <text x="550" y="806" text-anchor="middle" class="note">
+  若 D₃D₂D₁D₀ = 1011，下一个时钟上升沿后 Q₃Q₂Q₁Q₀ 就变成 1011</text>
+</svg>
+\end{verbatim}
+}
 
 \chapter{中央处理器}
 \label{chap:cpu}
@@ -861,5 +1934,67 @@ HDMI（High Definition Multimedia Interface）用于视频输出：
 \end{itemize}
 
 \backmatter
+
+\chapter*{附记：插图源文件与重新生成方法}
+\addcontentsline{toc}{chapter}{附记：插图源文件与重新生成方法}
+\chaptermark{附记：插图源文件与重新生成方法}
+
+本章插图均先绘制 SVG 矢量源文件，再用 Chrome 无头模式导出 2 倍分辨率 PNG，最后插入 \texttt{.tex}。源文件位于 \texttt{计算机原理与接口技术/Images/}：
+
+\begin{table}[htbp]
+    \centering
+    \caption{插图源文件与画布尺寸}
+    \begin{tabular}{|p{5cm}|p{3cm}|p{5cm}|}
+        \hline
+        \textbf{SVG 源文件} & \textbf{viewBox 宽高} & \textbf{对应 PNG} \\
+        \hline
+        \texttt{logic\_gate\_symbols.svg} & $1000\times 480$ & \texttt{logic\_gate\_symbols.png} \\
+        \hline
+        \texttt{half\_adder.svg} & $720\times 580$ & \texttt{half\_adder.png} \\
+        \hline
+        \texttt{full\_adder.svg} & $760\times 1080$ & \texttt{full\_adder.png} \\
+        \hline
+        \texttt{multi\_bit\_adder.svg} & $1100\times 540$ & \texttt{multi\_bit\_adder.png} \\
+        \hline
+        \texttt{relay\_half\_adder.svg} & $1100\times 800$ & \texttt{relay\_half\_adder.png} \\
+        \hline
+        \texttt{d\_flip\_flop\_register.svg} & $1100\times 820$ & \texttt{d\_flip\_flop\_register.png} \\
+        \hline
+    \end{tabular}
+\end{table}
+
+在 Git Bash 中进入图片目录后，执行以下命令即可把六张 SVG 批量重新导出为 PNG：
+
+{\small
+\begin{verbatim}
+cd "D:/Git/wfbook/计算机原理与接口技术/Images"
+CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"
+for spec in "logic_gate_symbols 1000 480" \
+            "half_adder 720 580" \
+            "full_adder 760 1080" \
+            "multi_bit_adder 1100 540" \
+            "relay_half_adder 1100 800" \
+            "d_flip_flop_register 1100 820"; do
+  set -- $spec
+  URI=$(python -c \
+    "import pathlib; print(pathlib.Path('$1.svg').resolve().as_uri())")
+  OUT=$(python -c \
+    "import pathlib; print(pathlib.Path('$1.png').resolve())")
+  "$CHROME" --headless --disable-gpu --no-sandbox --hide-scrollbars \
+    --force-device-scale-factor=2 --window-size=$2,$3 \
+    --screenshot="$OUT" "$URI" 2>/dev/null
+done
+\end{verbatim}
+}
+
+要点说明：
+
+\begin{itemize}[leftmargin=2cm]
+    \item \texttt{--window-size} 必须与 SVG 的 \texttt{viewBox} 宽高一致，否则右侧或底部会出现空白；\texttt{--force-device-scale-factor=2} 表示导出 2 倍分辨率。
+    \item 中文路径不能直接拼进 \texttt{file://} URL，用 Python 的 \texttt{pathlib.Path(...).resolve().as\_uri()} 生成 URI；\texttt{--screenshot} 则接受 Windows 原生路径。
+    \item 新增或改动 SVG 后，重新导出 PNG，再在 \texttt{计算机原理与接口技术/} 目录下连续运行两遍 \texttt{xelatex -interaction=nonstopmode 计算机原理与接口技术.tex}，以更新目录与交叉引用。
+\end{itemize}
+
+每张插图后均附对应的 SVG 生成代码；为适应版面，长行在代码中折行显示（SVG 中等同空白，与 \texttt{Images/} 下源文件等价），修改后按上述命令重新导出 PNG 即可。
 
 \end{document}

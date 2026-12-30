@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" width="1100" height="800">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif; fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+    </style>
+  </defs>
+  <rect width="1100" height="800" fill="#ffffff"/>
+  <text x="550" y="40" text-anchor="middle" class="title">继电器实现的半加器</text>
+  <text x="550" y="66" text-anchor="middle" class="note">线圈吸合时：常开触点闭合、常闭触点断开——触点就是受控开关</text>
+
+  <!-- ============ Left: control circuits ============ -->
+  <text x="40" y="105" class="sub">① 控制回路：A、B 各驱动一个线圈</text>
+
+  <line x1="60" y1="150" x2="280" y2="150" class="wire"/>
+  <text x="60" y="142" class="pin">V+</text>
+  <line x1="60" y1="300" x2="280" y2="300" class="wire"/>
+  <text x="60" y="318" class="pin">0V</text>
+
+  <!-- Branch A: switch + coil K1 -->
+  <line x1="120" y1="150" x2="120" y2="180" class="wire"/>
+  <circle cx="120" cy="180" r="3" class="wire"/>
+  <circle cx="120" cy="230" r="3" class="wire"/>
+  <line x1="120" y1="230" x2="138" y2="188" class="wire"/>
+  <text x="146" y="212" class="pin">A</text>
+  <line x1="120" y1="230" x2="120" y2="255" class="wire"/>
+  <rect x="100" y="255" width="40" height="26" class="gate"/>
+  <text x="120" y="273" text-anchor="middle" class="label">K1</text>
+  <line x1="120" y1="281" x2="120" y2="300" class="wire"/>
+
+  <!-- Branch B: switch + coil K2 -->
+  <line x1="230" y1="150" x2="230" y2="180" class="wire"/>
+  <circle cx="230" cy="180" r="3" class="wire"/>
+  <circle cx="230" cy="230" r="3" class="wire"/>
+  <line x1="230" y1="230" x2="248" y2="188" class="wire"/>
+  <text x="256" y="212" class="pin">B</text>
+  <line x1="230" y1="230" x2="230" y2="255" class="wire"/>
+  <rect x="210" y="255" width="40" height="26" class="gate"/>
+  <text x="230" y="273" text-anchor="middle" class="label">K2</text>
+  <line x1="230" y1="281" x2="230" y2="300" class="wire"/>
+
+  <text x="40" y="340" class="note">A=1 时开关 A 接通，K1 吸合；吸合后 K1 的</text>
+  <text x="40" y="362" class="note">常开触点闭合、常闭触点断开。B 控制 K2 同理。</text>
+
+  <line x1="340" y1="90" x2="340" y2="660" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- ============ Right: contact logic ============ -->
+  <text x="360" y="105" class="sub">② 触点逻辑：左两条支路为异或（S），右一条为与（C）</text>
+
+  <line x1="380" y1="150" x2="1040" y2="150" class="wire"/>
+  <text x="380" y="142" class="pin">V+</text>
+  <line x1="380" y1="640" x2="1040" y2="640" class="wire"/>
+  <text x="380" y="662" class="pin">0V</text>
+
+  <!-- Branch 1: A NO + B NC -->
+  <line x1="480" y1="150" x2="480" y2="190" class="wire"/>
+  <circle cx="480" cy="190" r="3" class="wire"/>
+  <circle cx="480" cy="240" r="3" class="wire"/>
+  <line x1="480" y1="240" x2="500" y2="198" class="wire"/>
+  <text x="510" y="222" class="pin">A 常开</text>
+  <line x1="480" y1="240" x2="480" y2="310" class="wire"/>
+  <circle cx="480" cy="310" r="3" class="wire"/>
+  <circle cx="480" cy="360" r="3" class="wire"/>
+  <line x1="480" y1="310" x2="500" y2="368" class="wire"/>
+  <text x="510" y="342" class="pin">B 常闭</text>
+  <line x1="480" y1="360" x2="480" y2="450" class="wire"/>
+
+  <!-- Branch 2: B NO + A NC -->
+  <line x1="650" y1="150" x2="650" y2="190" class="wire"/>
+  <circle cx="650" cy="190" r="3" class="wire"/>
+  <circle cx="650" cy="240" r="3" class="wire"/>
+  <line x1="650" y1="240" x2="670" y2="198" class="wire"/>
+  <text x="680" y="222" class="pin">B 常开</text>
+  <line x1="650" y1="240" x2="650" y2="310" class="wire"/>
+  <circle cx="650" cy="310" r="3" class="wire"/>
+  <circle cx="650" cy="360" r="3" class="wire"/>
+  <line x1="650" y1="310" x2="670" y2="368" class="wire"/>
+  <text x="680" y="342" class="pin">A 常闭</text>
+  <line x1="650" y1="360" x2="650" y2="450" class="wire"/>
+
+  <!-- Merge and lamp S -->
+  <line x1="480" y1="450" x2="650" y2="450" class="wire"/>
+  <line x1="565" y1="450" x2="565" y2="500" class="wire"/>
+  <circle cx="565" cy="522" r="20" class="wire"/>
+  <line x1="551" y1="508" x2="579" y2="536" class="wire"/>
+  <line x1="579" y1="508" x2="551" y2="536" class="wire"/>
+  <text x="598" y="528" class="pin">S（和）</text>
+  <line x1="565" y1="542" x2="565" y2="640" class="wire"/>
+
+  <!-- AND branch: A NO + B NO, lamp C -->
+  <line x1="920" y1="150" x2="920" y2="190" class="wire"/>
+  <circle cx="920" cy="190" r="3" class="wire"/>
+  <circle cx="920" cy="240" r="3" class="wire"/>
+  <line x1="920" y1="240" x2="940" y2="198" class="wire"/>
+  <text x="950" y="222" class="pin">A 常开</text>
+  <line x1="920" y1="240" x2="920" y2="310" class="wire"/>
+  <circle cx="920" cy="310" r="3" class="wire"/>
+  <circle cx="920" cy="360" r="3" class="wire"/>
+  <line x1="920" y1="360" x2="940" y2="318" class="wire"/>
+  <text x="950" y="342" class="pin">B 常开</text>
+  <line x1="920" y1="360" x2="920" y2="500" class="wire"/>
+  <circle cx="920" cy="522" r="20" class="wire"/>
+  <line x1="906" y1="508" x2="934" y2="536" class="wire"/>
+  <line x1="934" y1="508" x2="906" y2="536" class="wire"/>
+  <text x="952" y="528" class="pin">C（进位）</text>
+  <line x1="920" y1="542" x2="920" y2="640" class="wire"/>
+
+  <!-- ============ Legend and walk-through ============ -->
+  <line x1="40" y1="682" x2="1060" y2="682" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <circle cx="60" cy="700" r="3" class="wire"/>
+  <circle cx="60" cy="722" r="3" class="wire"/>
+  <line x1="60" y1="722" x2="78" y2="706" class="wire"/>
+  <text x="95" y="715" class="note">常开触点：未吸合时断开，吸合后闭合</text>
+
+  <circle cx="440" cy="700" r="3" class="wire"/>
+  <circle cx="440" cy="722" r="3" class="wire"/>
+  <line x1="440" y1="700" x2="458" y2="730" class="wire"/>
+  <text x="475" y="715" class="note">常闭触点：未吸合时搭合导通，吸合后被拉开</text>
+
+  <text x="40" y="756" class="note">A=1、B=0：支路 1（A 常开 + B 常闭）导通，S 亮；A=0、B=1：支路 2 导通，S 亮</text>
+  <text x="40" y="780" class="note">A=1、B=1：两条支路的常闭触点都被拉开，S 灭，右侧与门支路导通，C 亮；A=0、B=0：S、C 均灭</text>
+</svg>

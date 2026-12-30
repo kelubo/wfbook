@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1080" width="760" height="1080">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif; fill: #1f2937; }
+      .title { font-size: 22px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 15px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 22px; font-weight: bold; fill: #111827; }
+      .note { font-size: 14px; fill: #4b5563; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+      .dot { fill: #111827; }
+    </style>
+  </defs>
+  <rect width="760" height="1080" fill="#ffffff"/>
+  <text x="380" y="38" text-anchor="middle" class="title">全加器（Full Adder，FA）</text>
+  <text x="380" y="66" text-anchor="middle" class="note">完整门级电路、半加器级联结构与功能块符号（门符号采用 IEC / GB 矩形表示）</text>
+
+  <!-- ============ Section 1: gate-level circuit ============ -->
+  <text x="40" y="100" class="sub">① 完整门级电路：2 个异或门 + 2 个与门 + 1 个或门</text>
+
+  <!-- A, B inputs and branches -->
+  <line x1="110" y1="140" x2="190" y2="140" class="wire"/>
+  <line x1="110" y1="180" x2="190" y2="180" class="wire"/>
+  <line x1="150" y1="140" x2="150" y2="285" class="wire"/>
+  <line x1="150" y1="285" x2="190" y2="285" class="wire"/>
+  <line x1="135" y1="180" x2="135" y2="325" class="wire"/>
+  <line x1="135" y1="325" x2="190" y2="325" class="wire"/>
+  <circle cx="150" cy="140" r="4.5" class="dot"/>
+  <circle cx="135" cy="180" r="4.5" class="dot"/>
+  <text x="94" y="145" text-anchor="end" class="pin">A</text>
+  <text x="94" y="185" text-anchor="end" class="pin">B</text>
+
+  <!-- XOR1 and AND1 -->
+  <rect x="190" y="118" width="86" height="84" class="gate"/>
+  <text x="233" y="167" text-anchor="middle" class="sym">=1</text>
+  <rect x="190" y="263" width="86" height="84" class="gate"/>
+  <text x="233" y="312" text-anchor="middle" class="sym">&amp;</text>
+
+  <!-- s = A xor B, branches to XOR2 and AND2 -->
+  <line x1="276" y1="160" x2="400" y2="160" class="wire"/>
+  <line x1="320" y1="160" x2="320" y2="250" class="wire"/>
+  <line x1="320" y1="250" x2="400" y2="250" class="wire"/>
+  <circle cx="320" cy="160" r="4.5" class="dot"/>
+
+  <!-- Cin input, branches to XOR2 and AND2 -->
+  <line x1="110" y1="220" x2="365" y2="220" class="wire"/>
+  <line x1="365" y1="200" x2="365" y2="220" class="wire"/>
+  <line x1="365" y1="200" x2="400" y2="200" class="wire"/>
+  <line x1="365" y1="220" x2="365" y2="290" class="wire"/>
+  <line x1="365" y1="290" x2="400" y2="290" class="wire"/>
+  <circle cx="365" cy="220" r="4.5" class="dot"/>
+  <text x="94" y="225" text-anchor="end" class="pin">Cin</text>
+
+  <!-- XOR2 and AND2 -->
+  <rect x="400" y="128" width="86" height="84" class="gate"/>
+  <text x="443" y="177" text-anchor="middle" class="sym">=1</text>
+  <rect x="400" y="228" width="86" height="84" class="gate"/>
+  <text x="443" y="277" text-anchor="middle" class="sym">&amp;</text>
+
+  <!-- S output -->
+  <line x1="486" y1="170" x2="650" y2="170" class="wire"/>
+  <text x="660" y="175" class="pin">S（和）</text>
+
+  <!-- c = A·B routed below AND2 into OR lower input -->
+  <line x1="276" y1="305" x2="295" y2="305" class="wire"/>
+  <line x1="295" y1="305" x2="295" y2="355" class="wire"/>
+  <line x1="295" y1="355" x2="530" y2="355" class="wire"/>
+  <line x1="530" y1="355" x2="530" y2="325" class="wire"/>
+  <line x1="530" y1="325" x2="550" y2="325" class="wire"/>
+
+  <!-- s·Cin into OR upper input -->
+  <line x1="486" y1="270" x2="550" y2="270" class="wire"/>
+
+  <!-- OR gate and Cout -->
+  <rect x="550" y="240" width="70" height="110" class="gate"/>
+  <text x="585" y="302" text-anchor="middle" class="sym">≥1</text>
+  <line x1="620" y1="295" x2="650" y2="295" class="wire"/>
+  <text x="660" y="300" class="pin">Cout</text>
+
+  <text x="380" y="382" text-anchor="middle" class="note">实心圆点表示导线相连，交叉处无圆点表示不相连；s = A ⊕ B</text>
+  <line x1="40" y1="404" x2="720" y2="404" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- ============ Section 2: two half adders + OR ============ -->
+  <text x="40" y="434" class="sub">② 用半加器方块表示：两个 HA + 一个或门</text>
+
+  <line x1="110" y1="475" x2="170" y2="475" class="wire"/>
+  <line x1="110" y1="515" x2="170" y2="515" class="wire"/>
+  <text x="94" y="480" text-anchor="end" class="pin">A</text>
+  <text x="94" y="520" text-anchor="end" class="pin">B</text>
+
+  <!-- HA1 (upper left): c goes straight to OR, s goes down to HA2 -->
+  <rect x="170" y="455" width="140" height="80" class="gate"/>
+  <text x="240" y="488" text-anchor="middle" class="sym">HA</text>
+  <text x="240" y="515" text-anchor="middle" class="label">半加器</text>
+  <line x1="310" y1="475" x2="580" y2="475" class="wire"/>
+  <text x="400" y="465" text-anchor="middle" class="note">c</text>
+  <line x1="310" y1="515" x2="340" y2="515" class="wire"/>
+  <line x1="340" y1="515" x2="340" y2="595" class="wire"/>
+  <line x1="340" y1="595" x2="370" y2="595" class="wire"/>
+  <text x="350" y="560" class="note">s</text>
+
+  <!-- Cin into HA2 lower input -->
+  <line x1="110" y1="635" x2="370" y2="635" class="wire"/>
+  <text x="94" y="640" text-anchor="end" class="pin">Cin</text>
+
+  <!-- HA2 (lower middle): c2 goes up to OR, s is final sum -->
+  <rect x="370" y="575" width="140" height="80" class="gate"/>
+  <text x="440" y="608" text-anchor="middle" class="sym">HA</text>
+  <text x="440" y="635" text-anchor="middle" class="label">半加器</text>
+  <line x1="510" y1="595" x2="545" y2="595" class="wire"/>
+  <line x1="545" y1="555" x2="545" y2="595" class="wire"/>
+  <line x1="545" y1="555" x2="580" y2="555" class="wire"/>
+  <text x="553" y="585" class="note">c₂</text>
+  <line x1="510" y1="635" x2="650" y2="635" class="wire"/>
+  <text x="660" y="640" class="pin">S（和）</text>
+
+  <!-- OR (upper right) -->
+  <rect x="580" y="450" width="60" height="130" class="gate"/>
+  <text x="610" y="520" text-anchor="middle" class="sym">≥1</text>
+  <line x1="640" y1="515" x2="650" y2="515" class="wire"/>
+  <text x="660" y="520" class="pin">Cout</text>
+
+  <text x="380" y="696" text-anchor="middle" class="note">HA1 算 A + B 得 s、c；HA2 算 s + Cin 得 S、c₂；c 与 c₂ 经或门合成 Cout</text>
+  <line x1="40" y1="720" x2="720" y2="720" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- ============ Section 3: functional block symbol ============ -->
+  <text x="40" y="750" class="sub">③ 功能块符号</text>
+
+  <line x1="120" y1="790" x2="230" y2="790" class="wire"/>
+  <line x1="120" y1="840" x2="230" y2="840" class="wire"/>
+  <line x1="120" y1="890" x2="230" y2="890" class="wire"/>
+  <rect x="230" y="762" width="180" height="156" class="gate"/>
+  <text x="320" y="828" text-anchor="middle" class="sym">FA</text>
+  <text x="320" y="862" text-anchor="middle" class="label">全加器</text>
+  <line x1="410" y1="800" x2="510" y2="800" class="wire"/>
+  <line x1="410" y1="880" x2="510" y2="880" class="wire"/>
+  <text x="104" y="795" text-anchor="end" class="pin">A</text>
+  <text x="104" y="845" text-anchor="end" class="pin">B</text>
+  <text x="104" y="895" text-anchor="end" class="pin">Cin</text>
+  <text x="520" y="805" class="pin">S（和）</text>
+  <text x="520" y="885" class="pin">Cout（进位）</text>
+
+  <text x="380" y="980" text-anchor="middle" class="note">S = A ⊕ B ⊕ Cin</text>
+  <text x="380" y="1010" text-anchor="middle" class="note">Cout = (A · B) + ((A ⊕ B) · Cin)</text>
+  <text x="380" y="1050" text-anchor="middle" class="note">交叉处无圆点表示不相连，与国标惯例一致</text>
+</svg>

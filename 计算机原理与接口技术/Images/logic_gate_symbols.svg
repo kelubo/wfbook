@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 480" width="1000" height="480">
+  <defs>
+    <style>
+      text { font-family: "Microsoft YaHei", "SimHei", sans-serif; fill: #1f2937; }
+      .title { font-size: 24px; font-weight: bold; fill: #111827; }
+      .sub { font-size: 15px; font-weight: bold; fill: #374151; }
+      .label { font-size: 15px; }
+      .pin { font-size: 14px; fill: #1d4ed8; font-weight: bold; }
+      .sym { font-size: 20px; font-weight: bold; fill: #111827; }
+      .note { font-size: 13px; fill: #6b7280; }
+      .wire { stroke: #374151; stroke-width: 2; fill: none; }
+      .gate { stroke: #111827; stroke-width: 2.2; fill: #f8fafc; }
+    </style>
+  </defs>
+  <rect width="1000" height="480" fill="#ffffff"/>
+  <text x="500" y="38" text-anchor="middle" class="title">基本逻辑门的电路符号</text>
+  <text x="270" y="72" text-anchor="middle" class="sub">ANSI / IEEE Std 91（异形，欧美教材常见）</text>
+  <text x="740" y="72" text-anchor="middle" class="sub">IEC 60617 / GB/T 4728（矩形，国内教材常用）</text>
+  <line x1="500" y1="52" x2="500" y2="440" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- Row 1: AND -->
+  <text x="30" y="128" class="label">与门 AND</text>
+  <line x1="150" y1="108" x2="193" y2="108" class="wire"/>
+  <line x1="150" y1="148" x2="193" y2="148" class="wire"/>
+  <path d="M195,90 L225,90 A38,38 0 0 1 225,166 L195,166 Z" class="gate"/>
+  <line x1="265" y1="128" x2="295" y2="128" class="wire"/>
+  <text x="132" y="113" text-anchor="end" class="pin">A</text>
+  <text x="132" y="153" text-anchor="end" class="pin">B</text>
+  <text x="305" y="133" class="pin">Y</text>
+  <text x="340" y="133" class="note">D 形</text>
+
+  <line x1="600" y1="108" x2="650" y2="108" class="wire"/>
+  <line x1="600" y1="148" x2="650" y2="148" class="wire"/>
+  <rect x="650" y="90" width="80" height="76" class="gate"/>
+  <text x="690" y="135" text-anchor="middle" class="sym">&amp;</text>
+  <line x1="730" y1="128" x2="775" y2="128" class="wire"/>
+  <text x="582" y="113" text-anchor="end" class="pin">A</text>
+  <text x="582" y="153" text-anchor="end" class="pin">B</text>
+  <text x="785" y="133" class="pin">Y</text>
+  <text x="820" y="133" class="note">框内 &amp;</text>
+
+  <!-- Row 2: OR -->
+  <text x="30" y="218" class="label">或门 OR</text>
+  <line x1="150" y1="198" x2="200" y2="198" class="wire"/>
+  <line x1="150" y1="238" x2="200" y2="238" class="wire"/>
+  <path d="M195,180 Q218,180 258,218 Q218,256 195,256 Q210,218 195,180 Z" class="gate"/>
+  <line x1="259" y1="218" x2="295" y2="218" class="wire"/>
+  <text x="132" y="203" text-anchor="end" class="pin">A</text>
+  <text x="132" y="243" text-anchor="end" class="pin">B</text>
+  <text x="305" y="223" class="pin">Y</text>
+  <text x="340" y="223" class="note">月牙 / 盾形</text>
+
+  <line x1="600" y1="198" x2="650" y2="198" class="wire"/>
+  <line x1="600" y1="238" x2="650" y2="238" class="wire"/>
+  <rect x="650" y="180" width="80" height="76" class="gate"/>
+  <text x="690" y="225" text-anchor="middle" class="sym">≥1</text>
+  <line x1="730" y1="218" x2="775" y2="218" class="wire"/>
+  <text x="582" y="203" text-anchor="end" class="pin">A</text>
+  <text x="582" y="243" text-anchor="end" class="pin">B</text>
+  <text x="785" y="223" class="pin">Y</text>
+  <text x="820" y="223" class="note">框内 ≥1</text>
+
+  <!-- Row 3: NOT -->
+  <text x="30" y="308" class="label">非门 NOT</text>
+  <line x1="150" y1="288" x2="195" y2="288" class="wire"/>
+  <path d="M195,262 L250,288 L195,314 Z" class="gate"/>
+  <circle cx="258" cy="288" r="7" fill="#ffffff" stroke="#111827" stroke-width="2.2"/>
+  <line x1="265" y1="288" x2="295" y2="288" class="wire"/>
+  <text x="132" y="293" text-anchor="end" class="pin">A</text>
+  <text x="305" y="293" class="pin">Y</text>
+  <text x="340" y="293" class="note">三角 + 输出小圆圈</text>
+
+  <line x1="600" y1="288" x2="650" y2="288" class="wire"/>
+  <rect x="650" y="262" width="80" height="52" class="gate"/>
+  <text x="690" y="295" text-anchor="middle" class="sym">1</text>
+  <circle cx="738" cy="288" r="7" fill="#ffffff" stroke="#111827" stroke-width="2.2"/>
+  <line x1="745" y1="288" x2="775" y2="288" class="wire"/>
+  <text x="582" y="293" text-anchor="end" class="pin">A</text>
+  <text x="785" y="293" class="pin">Y</text>
+  <text x="820" y="293" class="note">框内 1 + 输出小圆圈</text>
+
+  <!-- Row 4: XOR -->
+  <text x="30" y="398" class="label">异或门 XOR</text>
+  <line x1="150" y1="378" x2="197" y2="378" class="wire"/>
+  <line x1="150" y1="418" x2="197" y2="418" class="wire"/>
+  <path d="M195,360 Q200,398 195,436" class="gate"/>
+  <path d="M195,360 Q218,360 258,398 Q218,436 195,436 Q215,398 195,360 Z" class="gate"/>
+  <line x1="259" y1="398" x2="295" y2="398" class="wire"/>
+  <text x="132" y="383" text-anchor="end" class="pin">A</text>
+  <text x="132" y="423" text-anchor="end" class="pin">B</text>
+  <text x="305" y="403" class="pin">Y</text>
+  <text x="340" y="403" class="note">或门 + 输入侧多一条弧线</text>
+
+  <line x1="600" y1="378" x2="650" y2="378" class="wire"/>
+  <line x1="600" y1="418" x2="650" y2="418" class="wire"/>
+  <rect x="650" y="360" width="80" height="76" class="gate"/>
+  <text x="690" y="405" text-anchor="middle" class="sym">=1</text>
+  <line x1="730" y1="398" x2="775" y2="398" class="wire"/>
+  <text x="582" y="383" text-anchor="end" class="pin">A</text>
+  <text x="582" y="423" text-anchor="end" class="pin">B</text>
+  <text x="785" y="403" class="pin">Y</text>
+  <text x="820" y="403" class="note">框内 =1</text>
+
+  <line x1="30" y1="448" x2="970" y2="448" stroke="#e5e7eb" stroke-width="1.5"/>
+  <text x="500" y="470" text-anchor="middle" class="note">输出（或输入）端的小圆圈表示取反 / 低电平有效，如 &amp; 加圆圈即与非门（NAND）</text>
+</svg>
