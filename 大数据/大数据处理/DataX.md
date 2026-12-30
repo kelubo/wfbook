@@ -122,6 +122,22 @@ DataX-Web 典型环境要求（v2.1.2）：JDK 8、Python 2.7（Python 3 需替�
 
 **选型建议**：已有 DataX-Web 内网任务可继续运行、不必立刻拆除；需要长期维护的调度平台优先 **DataX + DolphinScheduler** 或 **SeaTunnel + DolphinScheduler**；XinSync / DataX-Web-Plus 仅在安全需求强且能自行兜底时考虑。
 
+### DolphinScheduler 与 DataX 的关系
+
+**不能替代 DataX 本身，但能替代 DataX-Web**。两者不在同一层：DolphinScheduler 是分布式工作流调度编排平台（DAG 可视化、定时/依赖/告警/重试/多租户），本身不搬运数据；DataX 才是真正执行 Reader→Channel→Writer 数据同步的引擎。
+
+| 维度 | Apache DolphinScheduler | DataX |
+| --- | --- | --- |
+| 定位 | 调度编排平台（「指挥家」） | 数据同步执行引擎（「搬运工」） |
+| 自己搬数据 | 否，负责调度与监控 | 是 |
+| 相互关系 | 官网 30+ 任务类型中包含 `DATAX`、`SEATUNNEL`、`SQOOP`、`FLINK STREAM`、`SPARK`、`SQL`、`SHELL` 等 | 作为任务节点被 DolphinScheduler 拉起执行 |
+
+官方 PyDolphinScheduler 文档给出两种 DataX 任务节点用法（A 级，`dolphinscheduler.apache.org/python/tasks/datax.html`）：
+- `DataX`：填源/目标数据源 + SQL + 目标表，由 DolphinScheduler 生成 DataX JSON 并运行；
+- `CustomDataX`：提供自定义 DataX JSON 模板（可含 `mysqlreader` / `doriswriter` 等任意插件组合），同样由它拉起执行。
+
+**结论**：用 DolphinScheduler 取代 DataX-Web 成立且更合适（活跃维护、Web UI/DAG/补数/告警/多租户齐备）；但「用海豚调度取代 DataX」不成立。若想连执行引擎一起换掉，真正替代 DataX 的是 **SeaTunnel** 或 **Flink CDC**，组合为 `SeaTunnel + DolphinScheduler`。
+
 ### Doris 能否直接替代 DataX
 
 **不能通用替代，只能在「目标端是 Doris」的场景下替代**。两者定位不同：
@@ -147,6 +163,7 @@ DataX-Web 典型环境要求（v2.1.2）：JDK 8、Python 2.7（Python 3 需替�
 | https://github.com/ericjrex/datax-web-plus | B | DataX-Web-Plus 增强功能 |
 | https://github.com/bianqiang-ui/xinsync | B | 原版已知漏洞清单与安全加固说明 |
 | https://github.com/apache/seatunnel 、https://github.com/apache/dolphinscheduler | A | 替代方案官方仓库 |
+| https://dolphinscheduler.apache.org/python/tasks/datax.html | A | DolphinScheduler 的 DataX / CustomDataX 任务节点用法 |
 | `Work/1_房颤智慧病房/文档/3交付阶段-部署文档/README.md` | 本机事实 | 本机 DataX Admin/Executor 部署记录 |
 
 > 可信度分级：**A（90+）** 官方/权威站点；**B（70+）** GitHub、Stack Overflow、Wikipedia 等专业参考；**C（45+）** 一般技术社区/博客；**D（<45）** 词典、百科、聚合站，不作为事实依据。
