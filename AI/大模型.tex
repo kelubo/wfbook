@@ -1540,6 +1540,7 @@ Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理�
 \begin{itemize}
   \item \textbf{引擎选择}：独占单用户、追求长上下文用 Ollama / llama.cpp（GGUF）；多人共享、需要 OpenAI 兼容 API 与高并发用 vLLM / GPUStack。
   \item \textbf{Qwen4-35B-A3B 的两个坑}：Ollama 默认 262K 上下文加 4 个 MTP draft token 会把约 39\% 专家挤进内存，速度从约 190\,tok/s 掉到 21\,tok/s，需调小 \texttt{num\_ctx} 与 \texttt{num\_draft}；48\,GiB 配 4-bit 权重与 bf16 KV 是跑满 1M 上下文的最低单卡门槛。
+  \item \textbf{GPUStack 上别选错仓库}：填 \texttt{Qwen/Qwen4-35B-A3B}（BF16 原版）会报需约 83.23\,GiB VRAM 加 38.15\,GiB 主机内存而拒单，且调低 \texttt{gpu-memory-utilization} 只会抬高调度门槛、点「仍然提交」也无法启动。vLLM 路线须改用 \texttt{Qwen/Qwen4-35B-A3B-FP8} 并配 \texttt{vllm/vllm-openai:qwen4} 镜像（内置 runner 不识别 \texttt{Qwen4MoeForConditionalGeneration}），显存占用约 46.7\,GB、余量极小；GGUF 路线需在 v2.1+ 社区后端市场启用 llama.cpp。详见《GPU 工作站多人共享设置.md》。
   \item \textbf{若实际是原厂 24\,GB 4090D}：上限降为 Qwen3.5-27B（Q4\_K\_M / Q5\_K\_M）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
 \end{itemize}
 

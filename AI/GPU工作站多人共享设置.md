@@ -409,6 +409,11 @@ docker run -d --name gpustack --restart unless-stopped \
 
 - **常见拒单（2026-12-29 gpu-dev3 实测）**：部署 `qwen3.8-27b` 选 **BF16** 时，页面报 `Unable to find a schedulable worker for the model. - Matched 1 worker by cluster selector. - The model requires approximately 64.1 GiB of VRAM. - With --gpu-memory-utilization=0.9, all GPUs combined need to provide at least 71.22 GiB of total VRAM...`。这是显存物理上限：单卡 46068 MiB ≈ 44.99 GiB，BF16 27B 权重约 54 GiB + KV cache 共约 64.1 GiB，71.22 GiB = 64.1 ÷ 0.9。**调低 `gpu-memory-utilization` 救不了**（只会抬高所需总显存门槛），必须换**量化权重**。
 
+- **Qwen4-35B-A3B 拒单（2026-12-31 实测）**：在 GPUStack 填 `Qwen/Qwen4-35B-A3B`（BF16 原版，主干约 72.7 GiB、磁盘 113.7 GB）时，报 `Unable to find a schedulable worker for the model. - The model requires approximately 83.23 GiB of VRAM and 38.15 GiB of RAM. - 38.15 GiB of lookup tables excluded from VRAM and counted as host RAM.`，**不要点「仍然提交」**。原因同上：83.23 GiB 远超单卡 44.99 GiB，38.15 GiB 是 BF16 的 n-gram/PLE 查找表被排到主机内存。可用路径有三条：
+  1. **vLLM 路线（吞吐优先）**：仓库 ID 改 `Qwen/Qwen4-35B-A3B-FP8`（磁盘 60.2 GB，主干约 39.7 GB，PLE 表 20.5 GB 放主机内存，需主机内存 ≥24 GiB）；后端版本必须选自定义镜像 `vllm/vllm-openai:qwen4`（内置 runner 不识别 `Qwen4MoeForConditionalGeneration`），参数 `--max-model-len=32768 --kv-cache-dtype=nvfp4 --gpu-memory-utilization=0.92 --enable-auto-tool-choice --tool-call-parser=qwen4 --reasoning-parser=qwen4`。48GB 实测占用约 46.7 GB、单流 123--128 tok/s；本机可用 46068 MiB 比实测卡的 49140 MiB 少约 3 GiB，若启动 OOM 需把 `max-model-len` 降到 16384 或更低。
+  2. **llama.cpp 路线（省显存 / 长上下文优先）**：用 GGUF `Q4_K_M` / `UD-Q4_K_M`（约 22--24 GB），GPUStack v2.1+ 先在「推理后端 → 添加后端 → 社区」启用 `llama.cpp`（v2.0 已移除内置 llama-box），再选 GGUF 仓库部署，配合 `-ctk q8_0 -ctv q8_0`；ModelScope 官方仓库只有 README，GGUF 需从 Hugging Face 的 `unsloth/Qwen4-35B-A3B-GGUF` 或 `ggml-org/Qwen4-35B-A3B-GGUF` 获取。
+  3. **换本卡已验证的模型**：`Qwen/Qwen3.5-9B`（BF16，util 0.65）或 `Qwen/Qwen3.5-27B-FP8`（util 0.85），见下方场景化推荐。
+
 - **「精度」栏灰显是设计如此，不是可改参数**：GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 `quantization` 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。
 - 正确路径：`Deployments → Deploy Model → 下拉选 ModelScope`（不要从 Catalog 卡片进）→ 搜量化仓库 ID；或先 `Model Files → Add Model File → ModelScope` 预下载再点 `Deploy`。
 - `Qwen3.8-27B` 可用量化仓库（ModelScope）：`YanfeiSong/Qwen3.8-27B-AWQ`（AutoAWQ 4bit，20.371 GiB，模型卡验证环境 SGLang；vLLM 必要时加 `--quantization awq`）、`cyankiwi/Qwen3.8-27B-AWQ-INT4`（社区）。
