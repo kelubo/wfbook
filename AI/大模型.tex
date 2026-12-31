@@ -1513,6 +1513,36 @@ SmolVLM2 是一个轻量级视觉语言模型，专为边缘设备和资源受�
 
 Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理解与生成。
 
+\section{48\,GB 单卡模型选型（RTX 4090D 改装，2026 年 12 月）}
+
+本节回答一个具体问题：单张 48\,GB RTX 4090D 改装卡独占运行一个大模型时，该选哪个。前提见《硬件/GPU/GPU.tex》验机章节：NVIDIA 官方 4090D 只有 24\,GB，市面 48\,GB 均为第三方加装显存；本机为 4090D 核心（14592 CUDA 核，设备 ID \texttt{10de:2685}）、48\,GB GDDR6X、带宽约 1008\,GB/s、支持 FP8、驱动可用约 46068\,MiB。因为单流解码速度主要受显存带宽制约，4090D 与标准 4090 的 token 速度几乎相同，差距只在预填充与多并发（约慢一成）。
+
+选型原则仍是\textbf{先看显存门槛，再看算力}：Q4 量化后权重约占每十亿参数 0.5--0.6\,GB，另需为 KV Cache 预留空间。48\,GB 的瓶颈往往不是「装不装得下」，而是「量化档位与上下文长度如何取舍」。
+
+\begin{tabular}{|p{2.6cm}|p{3.4cm}|p{2.6cm}|p{5.8cm}|}
+\hline
+场景 & 推荐模型 & 显存（8--32K） & 说明 \\
+\hline
+综合首选（独占整卡） & Qwen4-35B-A3B（Q4\_K\_M / UD-Q4\_K\_XL） & 约 22--24\,GB & 56.8B MoE、仅 3B 激活；1M 原生上下文、原生多模态，4090 上约 150--190\,tok/s；11.5\,GB n-gram 表默认按需从盘读，不占显存 \\
+\hline
+精度与生态最稳 & Qwen3.5-27B（Q8\_0） & 约 29--31\,GB & 27B dense、262K、原生多模态；BF16 需 52.9\,GiB 装不下，Q8\_0 接近无损并留 14+ GiB 给 KV，vLLM/GPUStack 适配成熟 \\
+\hline
+共享或需留显存 & Qwen3.5-9B（BF16） & 权重约 18\,GiB & 262K、原生多模态；vLLM \texttt{--gpu-memory-utilization=0.65} 时预留约 15.7\,GiB 给常驻程序，详见《GPU 工作站多人共享设置.md》 \\
+\hline
+纯文本写作 & Qwen3-32B-AWQ & 约 18--20\,GB & 无视觉能力，写作质量高、显存占用低，适合纯文本场景 \\
+\hline
+极限参数量 & Qwen2.5-72B-Instruct-AWQ & 约 40\,GB & 70B Q4 可运行，但上下文必须压缩，单流约 18--22\,tok/s，日常不建议作为首选 \\
+\hline
+\end{tabular}
+
+部署与调参要点：
+
+\begin{itemize}
+  \item \textbf{引擎选择}：独占单用户、追求长上下文用 Ollama / llama.cpp（GGUF）；多人共享、需要 OpenAI 兼容 API 与高并发用 vLLM / GPUStack。
+  \item \textbf{Qwen4-35B-A3B 的两个坑}：Ollama 默认 262K 上下文加 4 个 MTP draft token 会把约 39\% 专家挤进内存，速度从约 190\,tok/s 掉到 21\,tok/s，需调小 \texttt{num\_ctx} 与 \texttt{num\_draft}；48\,GiB 配 4-bit 权重与 bf16 KV 是跑满 1M 上下文的最低单卡门槛。
+  \item \textbf{若实际是原厂 24\,GB 4090D}：上限降为 Qwen3.5-27B（Q4\_K\_M / Q5\_K\_M）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
+\end{itemize}
+
 \section{本地视觉模型选型（2026年12月）}
 
 本节面向 Ollama / GGUF 本地部署，按「图片识别、中文 OCR、文档图表」的实际需求给出选型与排障要点。
