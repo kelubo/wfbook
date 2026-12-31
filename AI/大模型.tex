@@ -1439,6 +1439,62 @@ GPUStack 操作：「Deploy Model」$\rightarrow$ 模型源选 \textbf{Hugging F
 
 跑通后可把 \cmd{-c} 上调到 131072。Qwen4 是 40 层中仅 10 层保留 KV 的稀疏结构，bf16 KV 约 20\,KiB/token（32K 约 0.6\,GiB、100K 约 1.95\,GiB），KV 量化到 \cmd{q8\_0} 后约减半。\textbf{显存口径}：\cmd{ggml-org} 的 \cmd{Q4\_K\_M} 磁盘约 32.9--36.0\,GB（含默认懒加载的 n-gram 表），常驻内存/显存约 \textbf{21.9\,GB}（32K 另加不到 1\,GB KV），48\,GB 卡余量 15+\,GB；\cmd{unsloth} 的 \cmd{UD-Q4\_K\_M} 主分片约 23.7--24.5\,GB + 11.5\,GB n-gram 表按需从盘读，口径一致。不要把约 36\,GB 的磁盘总大小误当成显存需求；1M 满上下文 + bf16 KV 需约 45.6\,GB，属极限档，建议先用 32K/128K 跑通再上调。
 
+\section{GPUStack 多节点分布式部署}
+
+GPUStack 原生支持多节点集群与跨 Worker 分布式推理（官方文档 v2.3.x，2026-12 核对），不是只能单机跑。核心是 \textbf{Server/Worker 分离}：Server 负责 API、认证、调度与控制器，\textbf{不需要 GPU}，可独立跑在纯 CPU 机器上；Worker 负责 GPU 探测、容器运行时交互、推理服务管理与指标导出；二者也可在同一台机器上混合部署。自 v2.0 起新安装默认\textbf{不含内置 Worker}，需要在 Server 启动参数显式加 \cmd{--enable-worker} 才会同时充当 Worker（\cmd{--disable-worker} 已弃用）。网关使用 Higress 做 API 路由与负载均衡。
+
+\subsection{多机集群注册与网络要求}
+
+Docker 集群：在 UI 创建集群后，按 Workers 页指引在各 GPU 节点执行加入命令，核心参数为 \cmd{--server-url http://<server>:80 --token <共享token>}；Kubernetes 集群通过官方 Operator 注册，Worker 以 DaemonSet 形式部署（v2.2 起提供 Helm Chart）。网络连通性分三个方向：\textbf{Server $\rightarrow$ Worker}（代理推理请求）、\textbf{Worker $\rightarrow$ Server}（注册与上报状态）、\textbf{Worker $\rightarrow$ Worker}（跨节点分布式推理）。v2.2 起支持 \textbf{Worker 单向访问 Server} 模式，适用于跨网络边界或跨地域纳管，此时 Server 不需反向连接 Worker。
+
+\textbf{端口要求}（单机部署时已放行的 8080、10150、10151、40000--40063、41000--41999 只是子集）：
+
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+组件 & 端口 & 用途 \\
+\hline
+Server & TCP 80 / 443、30080、30079、10161 & UI/API、TLS、API Server、代理 Server、指标 \\
+\hline
+Worker & TCP 10150、10151、40000--40063 & Worker 监听（所有 Worker 须同值）、指标、推理服务端口范围 \\
+\hline
+Ray（Server 侧） & TCP 8265、40096--40103、52365 & Ray dashboard、GCS、Client Server、node/object manager、metrics \\
+\hline
+Ray（Worker 侧） & TCP 40098、40099、40101、40103、52365、40200--40999 & Ray 节点/对象管理、dashboard agent、metrics、Ray worker 进程 \\
+\hline
+\end{tabularx}
+
+\cmd{--ray-port-range} 默认 \cmd{41000-41999}（CLI 参考口径），可自定义；所有节点必须安装 NTP 保证时钟同步，Worker 注册使用共享令牌 \cmd{--token}（\cmd{-t}），启用 TLS 时若 Server 证书由私有 CA 签发需配 \cmd{--ssl-ca-certfile} 供 Worker 校验。
+
+\subsection{跨 Worker 分布式推理（实验性）}
+
+单 Worker 显存或算力不足时，vLLM 可将一个模型实例拆分到多个 Worker 协同推理，GPUStack 将跨节点进程编排为\textbf{单个模型实例}，对外只暴露一个 OpenAI 兼容端点。部署时勾选 \cmd{Allow Distributed Inference Across Workers} 即可启用；官方支持矩阵中 \textbf{vLLM、SGLang、MindIE} 均覆盖单节点多 GPU 与多节点多 GPU。vLLM 有两条执行路径，由 \cmd{--distributed-executor-backend} 选择，通常 GPUStack 按镜像和版本自动选择：
+
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+路径 & 触发条件 & 工作方式 \\
+\hline
+Ray（默认） & 官方 runner 镜像始终内置 Ray；或显式设 \cmd{--distributed-executor-backend=ray} & GPUStack 在每个参与节点启动 Ray sidecar 组成集群；主节点运行 vLLM 主进程并暴露 API \\
+\hline
+MP（MultiProcessing） & 显式设 \cmd{--distributed-executor-backend=mp}；或 vLLM $\geq$0.18.0 的 \cmd{-custom} 自定义镜像（0.18.0 起默认不再依赖 Ray，自动回退到 mp） & 直接用 vLLM multiprocessing，无需 Ray sidecar；GPUStack 注入 \cmd{--nnodes}、\cmd{--node-rank}、\cmd{--master-addr}、\cmd{--master-port}，按 TP/PP/DP 自动选 \cmd{dp\_only} / \cmd{mp\_only} / \cmd{nested} 布局 \\
+\hline
+\end{tabularx}
+
+从节点实例自动获得 \cmd{--headless}，只参与分布式计算、不启动 OpenAI API 端点（日志出现 \cmd{--headless} 属正常）。官方教程示例：2 节点 $\times$8 卡、勾选分布式推理后填 \cmd{--distributed-executor-backend=mp}、\cmd{--tensor-parallel-size=8}、\cmd{--data-parallel-size=2}、\cmd{--enable-expert-parallel}，作为\textbf{单次部署}创建，GPUStack 自动推导 \cmd{--data-parallel-size-local} 并分配各节点 GPU；外部请求统一进入 leader 再分发给 follower。
+
+\paragraph{已知限制与自动调度条件。}
+\begin{enumerate}
+  \item 所有参与 Worker 必须能以\textbf{相同路径}访问模型文件：使用共享文件系统，或把模型预下载到所有节点相同绝对路径。
+  \item Ray 模式下，每个 Worker 同一时间只能分配给一个分布式 vLLM 模型实例。
+  \item 自动调度需同时满足：各参与 Worker 的 GPU 数量相同；所有 GPU 满足 \cmd{gpu\_memory\_utilization}（默认 0.9）；张量并行能被注意力头数整除；总 VRAM 申领量大于估算值。不满足时不会自动调度，可将 \cmd{Scheduling Mode} 切到 \cmd{Manual} / \cmd{Specify GPU} 手动指定 Worker 与 GPU。
+  \item 该功能目前标注为\textbf{实验性}，建议节点间用 NVLink、InfiniBand 或 RDMA 等高速互联。
+\end{enumerate}
+
+\subsection{外部数据库与对本工作站的适用性}
+
+Server 默认用内嵌 PostgreSQL；多节点生产部署建议外置数据库，启动参数 \cmd{--database-url} 或环境变量 \cmd{GPUSTACK\_DATABASE\_URL}，已验证版本为 PostgreSQL 13.0+、MySQL 8.0.36+、openGauss（\cmd{postgresql://} 协议）与 OceanBase（\cmd{mysql://} 协议）；Helm 用 \cmd{server.externalDatabaseURL}。另可用 \cmd{--redis-url} 配外部 Redis 供负载均衡插件共享状态。注意开源版 Server 暂无高可用方案，需高可用应选企业版或自行加固。
+
+对本站（单张 48\,GB 4090D）而言：跨 Worker 分布式推理解决的是「单卡装不下」的问题，要真正用上需新增第二台带 GPU 的节点并打通上述端口与共享模型路径；在此之前，单机多卡场景用 \cmd{--tensor-parallel-size} 即可，而多节点集群也可以先做成\textbf{多机共享资源池}（不同节点各跑各自模型实例，不做跨机拆分），这不受「同路径模型文件」等分布式推理限制约束。
+
 \section{API 连接、认证与 WorkBuddy 配置}
 
 \subsection{API Key 与 Base URL}
