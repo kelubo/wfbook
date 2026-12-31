@@ -415,7 +415,21 @@ docker run -d --name gpustack --restart unless-stopped \
      {{model_path}} --host {{worker_ip}} --port {{port}} --served-model-name {{model_name}} --dtype auto --max-model-len 32768 --gpu-memory-utilization 0.92 --kv-cache-dtype nvfp4 --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --trust-remote-code
      ```
      GPUStack 会自动替换 `{{model_path}}`、`{{worker_ip}}`、`{{port}}`、`{{model_name}}` 四个占位符，替换后按 POSIX 规则拆词，**不要写 shell 运算符或带引号的 JSON 参数**。自定义后端名称须以 `-custom` 结尾；若页面没有「执行入口」栏，把命令开头补上 `vllm serve`。48GB 实测占用约 46.7 GB、单流 123--128 tok/s；本机可用 46068 MiB 比实测卡的 49140 MiB 少约 3 GiB，若启动 OOM 依次把 `max-model-len` 降到 16384、`gpu-memory-utilization` 降到 0.88，仍失败再加 `--enforce-eager`。
-  2. **llama.cpp 路线（省显存 / 长上下文优先）**：用 GGUF `Q4_K_M` / `UD-Q4_K_M`（约 22--24 GB），GPUStack v2.1+ 先在「推理后端 → 添加后端 → 社区」启用 `llama.cpp`（v2.0 已移除内置 llama-box），再选 GGUF 仓库部署，配合 `-ctk q8_0 -ctv q8_0`；ModelScope 官方仓库只有 README，GGUF 需从 Hugging Face 的 `unsloth/Qwen4-35B-A3B-GGUF` 或 `ggml-org/Qwen4-35B-A3B-GGUF` 获取。
+  2. **llama.cpp 路线（省显存 / 长上下文优先，2026-12-31 选定）**：
+     - **启用后端**：GPUStack v2.1+ 左侧「推理后端」→「添加后端」→ 选「社区（Community）」→ 启用 `llama.cpp`（cuda 版，v2.0 起已移除内置 llama-box）。若社区市场不可见，改用 YAML 模式添加自定义后端：
+       ```yaml
+       backend_name: llama.cpp-custom
+       default_run_command: '-m {{model_path}} --host 0.0.0.0 --port {{port}} --alias {{model_name}} --jinja'
+       version_configs:
+         v1-cuda:
+           image_name: ghcr.io/ggml-org/llama.cpp:server-cuda
+           custom_framework: cuda
+       default_version: v1-cuda
+       ```
+       镜像 `ghcr.io/ggml-org/llama.cpp:server-cuda` 的 ENTRYPOINT 已是 `llama-server`，故 `run_command` 不含可执行程序（社区版已配好，无需改）。
+     - **选模型**：「Deploy Model」→ 模型源选 **Hugging Face** → 勾选 GGUF → 搜 `unsloth/Qwen4-35B-A3B-GGUF` 或 `ggml-org/Qwen4-35B-A3B-GGUF` → 选 `Q4_K_M` / `UD-Q4_K_M`。ModelScope 的 `Qwen/Qwen4-35B-A3B` 官方仓库只有 README，没有 GGUF。
+     - **后端参数**（高级 → 后端参数）：`-c 32768 -ctk q8_0 -ctv q8_0 -fa on -ngl 99 --jinja`；跑通后可把 `-c` 上调到 131072。Qwen4 是 40 层中仅 10 层保留 KV 的稀疏结构，bf16 KV 约 20 KiB/token（32K 约 0.6 GiB、100K 约 1.95 GiB），KV 量化到 q8_0 后约减半，100K 上下文可轻松容纳。
+     - **显存口径**：`UD-Q4_K_M` 磁盘主分片约 23.7--24.5 GB，另有 11.5 GB 的 n-gram（Engram）查找表默认按需从盘读、不占显存；GPU 实际占用约 22--25 GB（32K），48GB 卡余量 15+ GB。不要把约 36 GB 的磁盘总大小误当成显存需求。1M 满上下文 + bf16 KV 需约 45.6 GB，属极限档，建议先用 32K/128K 跑通再上调。
   3. **换本卡已验证的模型**：`Qwen/Qwen3.5-9B`（BF16，util 0.65）或 `Qwen/Qwen3.5-27B-FP8`（util 0.85），见下方场景化推荐。
 
 - **「精度」栏灰显是设计如此，不是可改参数**：GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 `quantization` 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。
