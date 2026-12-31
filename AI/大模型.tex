@@ -1439,6 +1439,12 @@ GPUStack 操作：「Deploy Model」$\rightarrow$ 模型源选 \textbf{Hugging F
 
 跑通后可把 \cmd{-c} 上调到 131072。Qwen4 是 40 层中仅 10 层保留 KV 的稀疏结构，bf16 KV 约 20\,KiB/token（32K 约 0.6\,GiB、100K 约 1.95\,GiB），KV 量化到 \cmd{q8\_0} 后约减半。\textbf{显存口径}：\cmd{ggml-org} 的 \cmd{Q4\_K\_M} 磁盘约 32.9--36.0\,GB（含默认懒加载的 n-gram 表），常驻内存/显存约 \textbf{21.9\,GB}（32K 另加不到 1\,GB KV），48\,GB 卡余量 15+\,GB；\cmd{unsloth} 的 \cmd{UD-Q4\_K\_M} 主分片约 23.7--24.5\,GB + 11.5\,GB n-gram 表按需从盘读，口径一致。不要把约 36\,GB 的磁盘总大小误当成显存需求；1M 满上下文 + bf16 KV 需约 45.6\,GB，属极限档，建议先用 32K/128K 跑通再上调。
 
+\subsection{排障：llama-server 反复被主机 OOM killer 杀掉（2026-12-31 实测）}
+
+宿主机 tty1 连续刷 \cmd{Out of memory: Killed process <pid> (llama-server) total-vm:61020960kB, anon-rss:24116168kB, file-rss:8kB, shmem-rss:4kB, UID:0 pgtables:85032kB oom\_score\_adj:0}，每几十秒到几分钟一次，GPUStack 不断重建实例。这是\textbf{主机内存（RAM）OOM}，不是 GPU 显存 OOM：\cmd{anon-rss} 约 24.1\,GB（约 23\,GiB）几乎正好等于 \cmd{Q4\_K\_M} 全量权重常驻量，说明权重被加载进了主机内存而不是显存。若 \cmd{-ngl 99} 与 CUDA 后端真正生效，模型权重应驻留 GPU，主机 \cmd{anon-rss} 只会是几百 MB 到数 GB。最常见原因是误选了 \cmd{llama.cpp} 的 \textbf{cpu} 框架镜像，或 \cmd{-ngl 99} 未传进后端参数、GPU 未挂载进容器。
+
+排查顺序：\cmd{free -h} 看物理内存与 swap；\cmd{dmesg -T | grep -i "killed process"} 看 OOM 历史；查实例启动日志是否出现 \cmd{ggml\_cuda\_init} 与 \cmd{offloaded X/Y layers to GPU}（应为接近 40/40），并核对 GPUStack 后端版本 \cmd{custom\_framework} 是否为 \cmd{cuda}、镜像是否为 \cmd{ghcr.io/ggml-org/llama.cpp:server-cuda}。修复按序：① 改用 cuda 版后端并确认 Worker 已装 NVIDIA Container Toolkit、容器可见 GPU；② 在「高级 $\rightarrow$ 后端参数」确认 \cmd{-ngl 99} 生效；③ 若确需部分层留 CPU，不要一次把 24\,GB 全塞进 RAM，用 \cmd{-ngl 30} 配 \cmd{--n-cpu-moe} 只把 MoE 专家留在主机，并加 \cmd{--load-mode mmap --lazy-mode on} 让 n-gram 查找表按需从盘读；④ 主机内存本就 $\leq$32\,GB 且无法扩容时，换更低量化档（\cmd{Q3\_K\_M} / \cmd{IQ3} 系列约 18--20\,GB）。加 swap 只能避免被杀、无法根治，MoE 权重换页会使速度骤降。
+
 \section{GPUStack 多节点分布式部署}
 
 GPUStack 原生支持多节点集群与跨 Worker 分布式推理（官方文档 v2.3.x，2026-12 核对），不是只能单机跑。核心是 \textbf{Server/Worker 分离}：Server 负责 API、认证、调度与控制器，\textbf{不需要 GPU}，可独立跑在纯 CPU 机器上；Worker 负责 GPU 探测、容器运行时交互、推理服务管理与指标导出；二者也可在同一台机器上混合部署。自 v2.0 起新安装默认\textbf{不含内置 Worker}，需要在 Server 启动参数显式加 \cmd{--enable-worker} 才会同时充当 Worker（\cmd{--disable-worker} 已弃用）。网关使用 Higress 做 API 路由与负载均衡。
