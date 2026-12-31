@@ -48,6 +48,10 @@
 % 列表格式支持，列表项向右偏移。
 \usepackage{enumitem}
 
+% 表格、公式、颜色与代码块支持（GPU 工作站实战篇）。
+\usepackage{tabularx,multirow,booktabs,amsmath,xcolor,fancyvrb}
+\newcommand{\cmd}[1]{\texttt{#1}}
+
 \title{\heiti\zihao{0} 模型}
 \author{WangFei}
 \date{2026年6月5日}
@@ -301,26 +305,26 @@ Transformer 是一种\textbf{让计算机"同时关注一句话里所有词"}的
 下面是截至 2026 年初主流大模型家族的"族谱"：
 
 \begin{verbatim}
-                    ┌─ GPT 系列 ───── GPT-4o / o1 / o3（闭源）
-                    │
-                    ├─ Claude 系列 ── Claude 3.5/3.7/4（闭源）
-                    │
-                    ├─ Gemini 系列 ── Gemini 1.5/2.0/2.5（闭源）
-  Transformer 架构 ─┤
-                    │
-                    ├─ LLaMA 系列 ─── Llama 3 / 3.1 / 3.2 / 3.3
-                    │   │
-                    │   └─ 衍生：Vicuna / Wizard / Dolphin / Hermes
-                    │
-                    ├─ Qwen 系列 ──── Qwen 1.5 / 2 / 2.5 / 3
-                    │   │
-                    │   └─ 衍生：QwQ / Qwen2-Math
-                    │
-                    ├─ DeepSeek ───── DeepSeek-V2 / V3 / R1
-                    │
-                    ├─ Mistral ────── Mistral / Mixtral / Codestral
-                    │
-                    └─ 其他 ───────── Phi / Gemma / Granite / Yi
+                    +- GPT 系列 ----- GPT-4o / o1 / o3（闭源）
+                    |
+                    +- Claude 系列 -- Claude 3.5/3.7/4（闭源）
+                    |
+                    +- Gemini 系列 -- Gemini 1.5/2.0/2.5（闭源）
+  Transformer 架构 -+
+                    |
+                    +- LLaMA 系列 --- Llama 3 / 3.1 / 3.2 / 3.3
+                    |   |
+                    |   +- 衍生：Vicuna / Wizard / Dolphin / Hermes
+                    |
+                    +- Qwen 系列 ---- Qwen 1.5 / 2 / 2.5 / 3
+                    |   |
+                    |   +- 衍生：QwQ / Qwen2-Math
+                    |
+                    +- DeepSeek ----- DeepSeek-V2 / V3 / R1
+                    |
+                    +- Mistral ------ Mistral / Mixtral / Codestral
+                    |
+                    +- 其他 --------- Phi / Gemma / Granite / Yi
 \end{verbatim}
 
 \textbf{如何看懂这张图}：
@@ -393,7 +397,7 @@ Transformer 是一种\textbf{让计算机"同时关注一句话里所有词"}的
 
 \subsection{方式 1：提示工程（Prompt Engineering）}
 
-\textbf{难度}：⭐☆☆☆☆
+\textbf{难度}：$\star$ $\circ$ $\circ$ $\circ$ $\circ$
 
 这是最简单的方式——\textbf{不改模型，只改输入}。
 
@@ -403,7 +407,7 @@ Transformer 是一种\textbf{让计算机"同时关注一句话里所有词"}的
 
 \subsection{方式 2：检索增强生成（RAG）}
 
-\textbf{难度}：⭐⭐☆☆☆
+\textbf{难度}：$\star$ $\star$ $\circ$ $\circ$ $\circ$
 
 给模型"外挂"一个知识库，回答问题时先去查资料。
 
@@ -415,7 +419,7 @@ Transformer 是一种\textbf{让计算机"同时关注一句话里所有词"}的
 
 \subsection{方式 3：微调（Fine-tuning）}
 
-\textbf{难度}：⭐⭐⭐⭐☆
+\textbf{难度}：$\star$ $\star$ $\star$ $\star$ $\circ$
 
 用专有数据继续训练已有模型。
 
@@ -427,7 +431,7 @@ Transformer 是一种\textbf{让计算机"同时关注一句话里所有词"}的
 
 \subsection{方式 4：从头预训练（Pre-training from scratch）}
 
-\textbf{难度}：⭐⭐⭐⭐⭐
+\textbf{难度}：$\star$ $\star$ $\star$ $\star$ $\star$
 
 从零开始训练一个新模型。
 
@@ -1043,6 +1047,600 @@ result = agent.run("上海明天会下雨吗？")
 这就是 AI Agent 的雏形：让大模型"使用工具"，完成更复杂的任务。
 
 
+%========== 实战篇：GPU 工作站多人共享 ==========
+\chapter{GPU 工作站多人共享设置（48\,GB RTX 4090D）}
+
+本章整合 2026 年 12 月 28--31 日在一台单卡 48\,GB RTX 4090D 改装工作站上的实测记录，涵盖硬件验机、服务化架构、Conda 多用户环境、vLLM/GPUStack 部署、模型选型、显存预算、API 与客户端配置，以及故障排查经验。
+
+\section{硬件确认与核心矛盾}
+
+配置软件之前，先按《硬件/GPU/GPU.tex》的验机章节核实显卡。NVIDIA 官方 4090D 只有 24\,GB，市面 48\,GB 均为第三方加装显存的改装卡；本机为 4090D 核心（14592 CUDA 核，设备 ID \cmd{10de:2685}）、48\,GB GDDR6X、带宽约 1008\,GB/s、支持 FP8、驱动可见约 49140\,MiB、可用约 46068\,MiB（$\approx 44.99$\,GiB）。因单流解码速度主要受显存带宽制约，4090D 与标准 4090 的 token 速度几乎相同，差距只在预填充与多并发（约慢一成）。
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+lspci -nn | grep -i nvidia                                  # 4090D 为 10de:2685，标准 4090 为 10de:2684
+python3 -c "import torch; print(torch.cuda.get_device_properties(0).multi_processor_count)"
+watch -n 2 nvidia-smi                                       # 满显存稳定性测试：申请约 45GiB 持续 30 分钟
+\end{Verbatim}
+
+关于 MIG：消费级 Ada 核心（包括 4090/4090D）\textbf{没有硬件切分功能}，\cmd{nvidia-smi} 里 MIG 状态显示 \cmd{N/A}，不要寻找配置入口。核心矛盾只有一条：\textbf{48\,GB 显存是一整块，谁占满，其他人就 OOM}。所有设置都围绕「让大模型服务主动让出显存 + 程序侧自律 + 团队约定」展开。改装卡无 ECC、显存温度难以读取、非原厂固件，7$\times$24 使用前建议做满显存测试，并把功耗墙略微调低（如 450\,W 降到 400\,W）换取长期稳定。
+
+\section{架构决策：服务化，而不是各自起模型}
+
+跑 Qwen 的同事\textbf{不要}每人 \cmd{ollama run} 或各自加载一份模型。48\,GB 装不下两份 32B，更别说 70B。正确做法是：
+
+\begin{tabularx}{\textwidth}{|l|X|l|}
+\hline
+角色 & 用法 & 显存占用 \\
+\hline
+用 Qwen 的同事 & 访问\textbf{一个常驻的 vLLM 服务}，通过 API / 网页使用 & 服务只加载一份权重，约 30\,GB \\
+\hline
+跑程序的同事 & SSH 登录，各用各的 Python 环境 & 按需申请，剩余约 17\,GB \\
+\hline
+\end{tabularx}
+
+两类负载天然分开，唯一冲突点是显存预算。这样既避免重复加载，也便于统一限流、鉴权和监控。整体分层：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+用户层    Qwen 同事 → 网页/API        程序同事 → SSH + 各自环境
+   ↓                    ↓                        ↓
+服务层    Open WebUI（鉴权）       vLLM 常驻服务（限额）    conda/venv
+   ↓                    ↓                        ↓
+系统层    Ubuntu 24.04 + NVIDIA 驱动 + 用户/目录隔离
+   ↓
+硬件层    单张 48GB RTX 4090D（无 MIG，显存是唯一硬约束）
+\end{Verbatim}
+
+\section{系统层一次性设置与 Conda 多用户环境}
+
+这几步由管理员做一次，之后不用再动。Ubuntu 24.04 LTS 装 NVIDIA 专有驱动（建议 550 以上）+ CUDA Toolkit；\textbf{驱动只装一份，不允许任何同事自行 \cmd{apt upgrade} 驱动}，否则 vLLM/CUDA 版本要重新对齐。用户与目录隔离：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+sudo adduser zhangsan
+sudo adduser lisi
+sudo mkdir -p /srv/models /data
+sudo chmod 755 /srv/models
+\end{Verbatim}
+
+Ubuntu 上 NVIDIA 驱动安装后 \cmd{/dev/nvidia*} 默认所有用户可访问，一般无需额外配组；若发行版限制访问，再把用户加入 \cmd{video} 组。公共模型和数据放只读共享目录，禁止把模型下载到各自家目录（避免几十 GB 的重复副本）。
+
+\subsection{Conda 多用户环境配置}
+
+在 Linux 上为\textbf{新用户（如 \cmd{liubin}）}创建环境后，该用户无法使用 \cmd{conda} 命令，常见报错是把用户名当成了 shell 参数：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+conda init <错误参数> bash
+# conda init: error: argument SHELLS: invalid choice: '<用户名>' (choose from 'bash', 'fish', ...)
+\end{Verbatim}
+
+\cmd{conda init} 的后缀参数是 shell 类型而非用户名。正确流程：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+su - liubin
+conda init bash                 # 按 echo $SHELL 结果选 bash/zsh/fish/tcsh
+source ~/.bashrc                # 或 source ~/.bash_profile
+conda --version && conda env list
+conda create -n myenv python=3.11 -y
+conda activate myenv
+pip install pillow
+conda deactivate
+\end{Verbatim}
+
+若报 \cmd{MINICONDA} 路径废弃，用 \cmd{which conda} 确认位置后手动修复：\cmd{export PATH="/path/to/your/miniconda3/bin:\$PATH"; hash -r; conda init bash; source ~/.bashrc}。
+
+\section{Qwen 常驻服务：vLLM + 显存限额}
+
+安装：\cmd{sudo apt install -y python3-venv}，\cmd{python3 -m venv /opt/vllm}，\cmd{source /opt/vllm/bin/activate}，\cmd{pip install -U vllm}。启动命令与关键参数：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+vllm serve Qwen/Qwen3-32B-AWQ \
+  --quantization awq \
+  --gpu-memory-utilization 0.62 \
+  --max-model-len 8192 \
+  --max-num-seqs 8 \
+  --api-key your-token \
+  --host 0.0.0.0 --port 8000
+\end{Verbatim}
+
+\begin{itemize}
+  \item \cmd{--gpu-memory-utilization 0.62}：\textbf{不要开满}。默认 0.90 会吃掉约 43\,GB，跑程序的同事立刻没显存；0.62 约 30\,GB，留 17\,GB 给程序。
+  \item \cmd{--max-model-len 8192}：上下文别开满，开 128K 会在启动时因 KV cache 需求过大直接失败；可按需调到 16384。
+  \item \cmd{--max-num-seqs 8}：限制并发数，保证每人速度稳定。
+  \item \cmd{--api-key}：只保护部分端点，不能当成完整鉴权方案。
+\end{itemize}
+
+用 systemd 托管，开机自启、崩溃自拉起（\cmd{/etc/systemd/system/vllm.service}）：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+[Unit]
+Description=vLLM Qwen Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+Environment="PATH=/opt/vllm/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/opt/vllm/bin/vllm serve Qwen/Qwen3-32B-AWQ \
+  --quantization awq --gpu-memory-utilization 0.62 \
+  --max-model-len 8192 --max-num-seqs 8 \
+  --api-key your-token --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+\end{Verbatim}
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+sudo systemctl daemon-reload && sudo systemctl enable --now vllm
+sudo systemctl status vllm
+\end{Verbatim}
+
+systemd 示例把 \cmd{--host} 绑到 \cmd{127.0.0.1}，由反代对外提供，比直接 \cmd{0.0.0.0} 安全。鉴权方面，vLLM \cmd{--api-key} 只保护部分端点，应挂一层带用户账户的服务：\textbf{Open WebUI}（推荐，提供网页界面和账号体系）或 \textbf{Nginx 反代 + Basic Auth}（轻量 API 场景）。服务只监听内网，不要暴露公网。
+
+显存预算表（48\,GB 总量，Qwen3-32B-AWQ 方案）：
+
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+用途 & 显存占用 & 说明 \\
+\hline
+Qwen3-32B AWQ 权重 & 约 20\,GB & 常驻 \\
+\hline
+8K 上下文 KV cache（8 并发） & 约 8--10\,GB & 随并发和长度增长 \\
+\hline
+vLLM 服务合计 & 约 30\,GB & 限额 0.62 \\
+\hline
+\textbf{留给 GPU 程序} & \textbf{约 17\,GB} & 够跑多数训练/推理实验 \\
+\hline
+\end{tabularx}
+
+\section{「同时用」的真相：显存能分，算力要排队}
+
+\textbf{显存：可以真正同时共存}。vLLM 用 \cmd{--gpu-memory-utilization 0.62} 把上限锁在约 30\,GB，程序侧用 \cmd{set\_per\_process\_memory\_fraction} 锁在 17\,GB 以内，两者合计 47\,GB 恰好装进 48\,GB。但这是\textbf{软隔离}——靠双方自律，不是硬件强制；有人不设限额一把吃满，仍会把整张卡挤爆，连累 vLLM 一起 OOM。
+
+\textbf{算力：名义同时，实际轮流}。GPU 的几千个 CUDA 核心不会被切成两半给两个进程各用一半——同一时刻一个核心组只执行一个 kernel，多个进程靠驱动做时间片轮转（context switch）。
+
+\begin{tabularx}{\textwidth}{|l|X|X|}
+\hline
+场景 & Qwen 速度 & 程序速度 \\
+\hline
+vLLM 独占 & 满速（基准 100\%） & --- \\
+\hline
+程序独占 & --- & 满速 \\
+\hline
+\textbf{两者同时} & 掉到约 50--70\% & 掉到约 50--70\% \\
+\hline
+\end{tabularx}
+
+同时用不是「1+1=2」，而是「1+1$\approx$1」：总算力被切成两半，两边都慢下来，但都不会崩。关键看程序侧是否持续满载：轻负载/间歇跑几乎无感；中等负载训练 Qwen 明显变慢但还能用；几小时满载训练则体验很差，应走分时或加卡。让「同时」更稳的技巧：给程序设低优先级 CUDA 流；把 \cmd{--max-num-seqs} 从 8 降到 4；部分场景下 \cmd{--enforce-eager} 能减少时间片切换开销（牺牲吞吐，需实测）；用 \cmd{watch -n 2 nvidia-smi} 观察利用率是否长期贴近 100\% 判断是否拥挤。一句话：\textbf{显存可以同时分，算力只能排队分。}
+
+跑程序的同事必须自律：在各自代码里加 \cmd{torch.cuda.set\_per\_process\_memory\_fraction(0.3)}（最多用 30\% 显存）；开跑前先看 \cmd{watch -n 2 nvidia-smi}；大任务先看显存再开，别和 vLLM 硬抢，可做个简单网页显示显存占用，谁要跑大任务先喊一声。
+
+\section{模型选型：共享场景与独占场景}
+
+\subsection{多人共享、需给常驻程序留显存（2026-12-29 核对）}
+
+需求场景是「写项目手册 + 偶尔看图 + 常驻 GPU 程序」。默认推荐 \textbf{\cmd{Qwen/Qwen3.5-9B}}（BF16 权重 18.00\,GiB，262K 原生上下文，原生统一视觉语言模型，官方称 reasoning/coding/agents/视觉理解超越 Qwen3-VL 系列，兼容 vLLM/SGLang），配 \cmd{--gpu-memory-utilization=0.65}、\cmd{--max-model-len=32768}、\cmd{--max-num-seqs=4}、\cmd{--reasoning-parser=qwen3}、\cmd{--enable-auto-tool-choice}、\cmd{--tool-call-parser=qwen3\_coder}，预算约 29.2\,GiB、预留约 15.7\,GiB 给常驻程序。
+
+\begin{tabularx}{\textwidth}{|l|l|l|X|}
+\hline
+模型 & 权重显存 & 推荐 util & 说明 \\
+\hline
+\textbf{Qwen3.5-9B（BF16）} & 18.00\,GiB & 0.65 & \textbf{默认首选}；262K、原生视觉，留约 15.7\,GiB \\
+\hline
+Qwen3-VL-8B-Instruct-FP8 & 9.88\,GiB & 0.50 & 官方 FP8；32 语言 OCR，OCRBench 89.6 / DocVQA 96.1；文本写作弱一档，留约 22\,GiB \\
+\hline
+Qwen3-32B-AWQ & 18.01\,GiB & 0.65 & 纯文本写作质量最高，无视觉；留约 15.7\,GiB \\
+\hline
+Qwen3-14B-AWQ & 9.31\,GiB & 0.50--0.55 & 纯文本上代；留 20--22.5\,GiB，但丢失看图与 262K 上下文 \\
+\hline
+Qwen3-8B-AWQ & 5.69\,GiB & 0.45 & 最省显存，留约 24.7\,GiB \\
+\hline
+Qwen3.8-27B-FP8 & 28.77\,GB & 0.85（极限 0.82） & 新代多模态、编程与 agent 更强；最多只能留 6.7--8\,GiB \\
+\hline
+\end{tabularx}
+
+关于「千问 14B」：Qwen3.5 全系\textbf{没有 14B}（尺寸为 0.8B/2B/4B/9B/27B/35B-A3B/122B-A10B/397B-A17B，全部原生多模态）；14B 只有上一代纯文本 \cmd{Qwen/Qwen3-14B-AWQ}。反直觉点是 14B-AWQ 比 9B-BF16 省一半显存（4bit vs BF16），但不推荐换：丢失看图能力（补一个 VL 模型反而更占显存），Qwen3.5-9B 视觉理解全面超越 Qwen3-VL、文本写作与 agent 强于上代 14B，上下文从 262K 缩到 32K，且 4bit 有精度损失。仅在「彻底不需要看图、只要纯文本、想多留 5--7\,GiB」时考虑，后端参数：\cmd{--gpu-memory-utilization=0.50}、\cmd{--max-model-len=32768}、\cmd{--max-num-seqs=4}、\cmd{--enable-auto-tool-choice}、\cmd{--tool-call-parser=hermes}（Qwen3 系列用 \cmd{hermes}，不是 \cmd{qwen3\_coder}）、\cmd{--reasoning-parser=qwen3}。若想升级一档，Qwen3.5 下一档直接是 27B（FP8 28.77\,GB，util 0.85 仅留 6.7--8\,GiB），故 9B 仍是 48\,GB 单卡兼顾看图、写作与留显存的最佳点。\cmd{OpenGVLab/InternVL3\_5-8B-Instruct}（15.89\,GiB）文档图表解析分高，但中文写作与 vLLM 生态弱。
+
+\subsection{独占整卡跑单个大模型（2026 年 12 月）}
+
+选型原则仍是\textbf{先看显存门槛，再看算力}：Q4 量化后权重约占每十亿参数 0.5--0.6\,GB，另需为 KV Cache 预留空间。48\,GB 的瓶颈往往不是「装不装得下」，而是「量化档位与上下文长度如何取舍」。
+
+\begin{tabularx}{\textwidth}{|l|l|l|X|}
+\hline
+场景 & 推荐模型 & 显存（8--32K） & 说明 \\
+\hline
+综合首选（独占整卡） & Qwen4-35B-A3B（\cmd{Q4\_K\_M} / \cmd{UD-Q4\_K\_XL}） & 约 22--24\,GB & 56.8B MoE、仅 3B 激活；1M 原生上下文、原生多模态，4090 上约 150--190\,tok/s；11.5\,GB n-gram 表默认按需从盘读，不占显存 \\
+\hline
+精度与生态最稳 & Qwen3.5-27B（\cmd{Q8\_0}） & 约 29--31\,GB & 27B dense、262K、原生多模态；BF16 需 52.9\,GiB 装不下，Q8\_0 接近无损并留 14+ GiB 给 KV，vLLM/GPUStack 适配成熟 \\
+\hline
+共享或需留显存 & Qwen3.5-9B（BF16） & 权重约 18\,GiB & 262K、原生多模态；util 0.65 时留约 15.7\,GiB，详见上节 \\
+\hline
+纯文本写作 & Qwen3-32B-AWQ & 约 18--20\,GB & 无视觉能力，写作质量高、显存占用低 \\
+\hline
+极限参数量 & Qwen2.5-72B-Instruct-AWQ & 约 40\,GB & 70B Q4 可运行，但上下文必须压缩，单流约 18--22\,tok/s，日常不建议首选 \\
+\hline
+\end{tabularx}
+
+引擎选择：独占单用户、追求长上下文用 Ollama / llama.cpp（GGUF）；多人共享、需要 OpenAI 兼容 API 与高并发用 vLLM / GPUStack。Qwen4-35B-A3B 有两个坑：Ollama 默认 262K 上下文加 4 个 MTP draft token 会把约 39\% 专家挤进内存，速度从约 190\,tok/s 掉到 21\,tok/s，需调小 \cmd{num\_ctx} 与 \cmd{num\_draft}；48\,GiB 配 4-bit 权重与 bf16 KV 是跑满 1M 上下文的最低单卡门槛。若实际是原厂 24\,GB 4090D：上限降为 Qwen3.5-27B（\cmd{Q4\_K\_M} / \cmd{Q5\_K\_M}）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
+
+\section{图形化管理工具：vLLM、Xinference 与 GPUStack 的分工}
+
+「图形化界面管理模型」要分清三类工具：\textbf{模型管理面板 / MaaS 平台}（网页里能起停本地模型，如 GPUStack、vLLMux、LocalAI、Xinference）、\textbf{API 网关管理台}（只管 Key/路由/预算/日志，如本场景已在用的 New API、LiteLLM）、\textbf{聊天前端}（只连已有端点，如 Open WebUI、LibreChat、Dify）。\cmd{Xinference} 的 WebUI 不是同事的聊天界面，它没有账号体系和聊天记录；给同事用仍要挂 Open WebUI。
+
+\begin{tabularx}{\textwidth}{|l|l|l|l|l|}
+\hline
+方案 & 模型起停管理 & 多人聊天前端 & 显存限额 & 复杂度 \\
+\hline
+vLLM + Open WebUI & 命令行/systemd & Open WebUI & 启动参数 & 低（两件套） \\
+\hline
+Xinference + Open WebUI & 图形化 WebUI & Open WebUI & WebUI/参数 & 中（多一层平台） \\
+\hline
+GPUStack + Open WebUI & Deploy Model 一键部署 & Open WebUI & 调度器预检 & 中（本场景首选） \\
+\hline
+\end{tabularx}
+
+只需固定跑一个 Qwen 给同事：\textbf{vLLM + Open WebUI} 两件套最精简；需要图形化管理、经常切换多个模型：上 \textbf{GPUStack}（或 Xinference），前面仍挂 Open WebUI 给同事用。模型切换 $\neq$ 多人同时用，48\,GB 是物理显存硬约束，同一时刻只常驻一份合适权重的模型。
+
+\subsection{Xinference 的实测坑与替代方案（2026-12-28）}
+
+2026-12-28 在本机（\cmd{gpu-dev3}，CUDA 13.2）实测到 Xinference v4 的两个运维坑：（1） \cmd{llama.cpp} 引擎自动安装 \cmd{xllamacpp} CUDA wheel（198.7\,MiB，来自 GitHub Release），单连接约 290\,KB/s 需 12--15\,min；（2） 判定是否跳过安装靠 \cmd{<venv>/.xinference\_setup\_done} 的 SHA256 指纹而非已安装包，且 CUDA 可用时 \cmd{force\_reinstall\_xllamacpp=True} 会卸载手动预装的 wheel 重装。若不需「图形化按需切换多模型」，可用下列替代服务避开逐模型 venv 自动安装：
+
+\begin{tabularx}{\textwidth}{|l|l|l|X|}
+\hline
+方案（2026-12 版本） & OpenAI \cmd{/v1} & AWQ / GGUF & 本机适配 \\
+\hline
+\textbf{vLLM}（v0.35.0） & 完整 & 原生 AWQ（Marlin）/ GGUF 仅树外插件实验性 & \textbf{首选}：PagedAttention、连续批处理，本机依赖已就绪 \\
+\hline
+SGLang（v1.0.1） & 含 \cmd{/v1/responses}、Anthropic Messages & \cmd{awq\_marlin} / \cmd{--load-format gguf} & RadixAttention 前缀缓存，适合长系统提示/多轮/Agent \\
+\hline
+llama-server（llama.cpp v1.2.0） & 完整 & 仅原生 GGUF & \cmd{-np N} 槽位共享总上下文 \cmd{-c}，单二进制，彻底绕开 \cmd{xllamacpp} wheel \\
+\hline
+Ollama（v0.40.26） & \cmd{/v1} & 仅原生 GGUF & 默认 \cmd{OLLAMA\_NUM\_PARALLEL=1}，调高易 OOM，\textbf{不适合多人共享} \\
+\hline
+LocalAI（v5.3.0） & 还兼容 Anthropic/Ollama API & 经 vLLM / llama.cpp 后端 & 最接近 Xinference「多后端统一 API」定位 \\
+\hline
+\end{tabularx}
+
+裸 vLLM 启动示例（对应本机 \cmd{qwen3.6} 27B AWQ，65535 上下文；若需给程序留显存，按上文把 \cmd{gpu-memory-utilization} 降到 0.62、上下文降到 8192--16384）：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+vllm serve <qwen3.6-27B-AWQ> \
+  --quantization awq --max-model-len 65535 \
+  --gpu-memory-utilization 0.78 --max-num-seqs 4 \
+  --served-model-name qwen3.6 --api-key <your-token> \
+  --host 0.0.0.0 --port 8000
+\end{Verbatim}
+
+\textbf{注意边界}：换框架只能摆脱 Xinference 平台层的依赖安装、JWT 和标称上下文误导，\textbf{不能突破 65535 上下文}——那是 20.4\,GiB 权重加 KV cache 在 44.44\,GiB 单卡上的物理上限，vLLM / SGLang / llama-server 都一样；真要 128K/256K 需换权重更小的模型或加卡。
+
+\subsection{GPUStack 与 vLLMux 二选一（本机 44.44\,GiB 单卡）}
+
+以「替代 Xinference 的 Web 管理系统」为目标\textbf{首选 GPUStack}：完整度最贴 Xinference（一键部署/起停/扩缩、自动匹配多引擎、内置 Grafana），内置 ModelScope 模型源与中文文档，正式项目持续维护；代价是 server/worker 依赖 Docker + NVIDIA Container Toolkit，首次需拉镜像。仅当重点是「零迁移托管已调好的 \cmd{vllm serve} 命令 + 多人抢卡时秒级释放显存」时才选 \textbf{vLLMux}：可直接粘贴现有命令、VRAM 预检防 OOM、vLLM L1 sleep 模式秒级释放/唤醒显存；代价是社区项目维护活跃度需自行评估，且无内置国内模型源。推荐组合：\cmd{GPUStack}（或 \cmd{vLLMux}）管模型起停与显存，下游接已有 \cmd{New API} 做统一 Key/计费，再接 \cmd{Open WebUI / WorkBuddy / Dify}。
+
+\section{GPUStack 2.3 单机部署与实测排障（gpu-dev3）}
+
+\subsection{版本选择与前置检查}
+
+推荐版本 \textbf{v2.3.2 及之前}：v2.4+ 存在已知的 \cmd{max-model-len} 配置失效问题；国内可用镜像 \cmd{swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2}（2026-12-29 核对最新稳定版，以 \url{https://docs.gpustack.ai/latest/zh/image-selector} 切「国内镜像源」后的清单为准，建议固定版本，若某版本标签未同步则改用 \cmd{:latest}）。同系列升级只需停删容器、备份 \cmd{/data/gpustack} 后用新标签重跑，数据不动。
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+nvidia-smi                                   # 驱动可见、显存余量
+docker --version
+docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+\end{Verbatim}
+
+驱动需支持 CUDA 12.8+；NVIDIA Container Toolkit 推荐 apt 安装（官方 1.20.3-1，见 \cmd{AI/Ollama/1\_安装.md} 的 apt 源配置）：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+export NVIDIA_CONTAINER_TOOLKIT_VERSION=1.20.3-1
+apt-get install -y \
+  nvidia-container-toolkit=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+  nvidia-container-toolkit-base=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+  libnvidia-container-tools=${NVIDIA_CONTAINER_TOOLKIT_VERSION} \
+  libnvidia-container1=${NVIDIA_CONTAINER_TOOLKIT_VERSION}
+nvidia-ctk runtime configure --runtime=docker && systemctl restart docker
+docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi
+\end{Verbatim}
+
+2026-12-29 本机实测：驱动 620.73.04 / CUDA UMD 13.5、Docker 29.1.3、80 端口空闲、NTP active，仅 NCT 未配置；80 空闲时可直接用官方默认 \cmd{-p 80:80}，无需改 8080。
+
+\paragraph{NCT 已 OK 但拉镜像失败（2026-12-29 实测）。} \cmd{nvidia-ctk runtime configure} 后 \cmd{docker info} 已显示 \cmd{NCT OK}，但 \cmd{docker run --rm --runtime=nvidia --gpus all ubuntu nvidia-smi} 报 \cmd{lookup registry-1.docker.io on 127.0.0.53:53: server misbehaving}。这是 systemd-resolved 上游 DNS / Docker Hub 不可达，与 NCT 无关。快速验证 GPU 容器链路（不改配置）：\cmd{docker pull docker.1ms.run/library/ubuntu:latest \&\& docker tag docker.1ms.run/library/ubuntu:latest ubuntu:latest}，再跑原 \cmd{docker run}，能看到 4090D 即通过。
+
+持久化镜像加速：\textbf{必须先 \cmd{cat /etc/docker/daemon.json} 确认 \cmd{runtimes.nvidia} 存在，再用脚本合并，勿用 \cmd{cat >} 覆盖}（否则 NCT 丢失）：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+python3 - <<'EOF'
+import json
+p = '/etc/docker/daemon.json'
+d = json.load(open(p))
+d['registry-mirrors'] = [
+  'https://docker.1ms.run',
+  'https://docker.xuanyuan.me',
+  'https://docker.m.daocloud.io'
+]
+json.dump(d, open(p, 'w'), indent=2)
+EOF
+systemctl daemon-reload && systemctl restart docker
+docker info | grep -A4 "Registry Mirrors"
+docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配置"
+\end{Verbatim}
+
+USTC / TUNA / 网易云 \cmd{hub-mirror.c.163.com} 等旧公共源 2026 年已停用，不要配置。若 mirror 域名也解析失败：用 \cmd{getent hosts registry-1.docker.io} 测通断，在 \cmd{/etc/systemd/resolved.conf.d/dns.conf} 写 \cmd{[Resolve]} + \cmd{DNS=223.5.5.5 114.114.114.114}，\cmd{systemctl restart systemd-resolved}。\cmd{registry-mirrors} 只作用于 \cmd{docker.io}，GPUStack 拉 vLLM 等后端还会用 \cmd{quay.io}，需配 \cmd{--system-default-container-registry quay.io} 或给 Docker daemon 配 \cmd{HTTPS\_PROXY}。
+
+其余前置：安装并启用 NTP 保证时钟同步（\cmd{timedatectl status} 确认，官方文档明确要求）；释放 80 端口（\cmd{ss -lntp | grep ':80 '}），冲突则改 8080；部署前停掉旧 Xinference 避免同卡抢显存直接 OOM；放行 TCP 8080、10150、10151、40000--40063、41000--41999（distributed vLLM/Ray），启用 TLS 另开 443，指标端口 10161。
+
+\subsection{启动 server 与数据目录}
+
+Docker Hub 公共 mirror 拉 \cmd{gpustack/gpustack:latest} 很慢（冷门镜像回源慢），优先用华为云 SWR 国内源，并通过 \cmd{--system-default-container-registry} 让后续所有后端镜像都走国内源：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+docker pull --platform linux/amd64 swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2
+docker run -d --name gpustack --restart unless-stopped \
+  -p 80:80 \
+  --volume /data/gpustack:/var/lib/gpustack \
+  swr.cn-south-1.myhuaweicloud.com/gpustack/gpustack:v2.3.2 \
+  --system-default-container-registry swr.cn-south-1.myhuaweicloud.com
+docker logs -f gpustack
+docker exec -it gpustack cat /var/lib/gpustack/initial_admin_password
+docker exec gpustack cat /var/lib/gpustack/token
+\end{Verbatim}
+
+\textbf{数据目录必须保留}：\cmd{/var/lib/gpustack} 存内嵌 PostgreSQL（集群/用户/API Key/部署记录）、\cmd{initial\_admin\_password}、\cmd{token}、模型与编译缓存（\cmd{/var/lib/gpustack/cache}）、日志；删容器不丢，删卷或清空目录等于重装。推荐 bind mount 到 \cmd{/data/gpustack}（先 \cmd{mkdir -p /data/gpustack} 并确保可写，\cmd{df -h /data} 留足 150--200\,GB），便于备份扩容；若已用命名卷 \cmd{gpustack-data} 起过并有数据，先 \cmd{docker stop gpustack}，再 \cmd{cp -a /var/lib/docker/volumes/gpustack-data/\_data/. /data/gpustack/} 迁移，不要直接换路径。若 80 被占用则改 \cmd{-p 8080:80}，UI 访问 \cmd{http://<IP>:8080}（\cmd{-p 80:80} 时 UI 仍在 8080；端口映射规则见下节）；浏览器用 \cmd{admin} + 初始密码登录并改密码，Workers/Clusters 页确认本机 4090D 被识别，未自动纳管则用 token 按页面注册命令添加 worker。
+
+\subsection{部署模型与常见拒单}
+
+Model Catalog 模型源切 \textbf{ModelScope}；选 \cmd{qwen3.6} 27B AWQ（或填仓库 ID）；后端选 \textbf{vLLM}（AMD64 Linux）；参数按实测稳态填 \cmd{max\_model\_len=65535}、\cmd{gpu-memory-utilization=0.78}（与训练共存 0.62）、\cmd{max\_num\_seqs=4}、服务名 \cmd{qwen3.6}。Deployments 页等 \cmd{pending} $\rightarrow$ \cmd{running}（首次从 ModelScope 拉约 20.4\,GiB 权重）。
+
+\paragraph{「精度」栏灰显是设计如此，不是可改参数。} GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 \cmd{quantization} 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。正确路径：\cmd{Deployments $\rightarrow$ Deploy Model $\rightarrow$ 下拉选 ModelScope}（不要从 Catalog 卡片进）→ 搜量化仓库 ID；或先 \cmd{Model Files $\rightarrow$ Add Model File $\rightarrow$ ModelScope} 预下载再点 \cmd{Deploy}。
+
+\paragraph{BF16 27B 拒单（2026-12-29 实测）。} 部署 \cmd{qwen3.8-27b} 选 \textbf{BF16} 时报 \cmd{Unable to find a schedulable worker for the model... The model requires approximately 64.1 GiB of VRAM. With --gpu-memory-utilization=0.9, all GPUs combined need to provide at least 71.22 GiB...}。这是显存物理上限：单卡 46068\,MiB $\approx$ 44.99\,GiB，BF16 27B 权重约 54\,GiB + KV cache 共约 64.1\,GiB，71.22 = 64.1 $\div$ 0.9。\textbf{调低 \cmd{gpu-memory-utilization} 救不了}（只会抬高所需总显存门槛），必须换量化权重。\cmd{Qwen3.8-27B} 可用量化仓库（ModelScope）：\cmd{YanfeiSong/Qwen3.8-27B-AWQ}（AutoAWQ 4bit，20.371\,GiB，模型卡验证环境 SGLang，vLLM 必要时加 \cmd{--quantization awq}）、\cmd{cyankiwi/Qwen3.8-27B-AWQ-INT4}（社区）。
+
+\paragraph{关键坑：\cmd{--gpu-memory-utilization} 是调度器的分母。} 调度判据为「模型估算需求 $\div$ \cmd{gpu-memory-utilization} $\leq$ 单卡总显存」，与 BF16 拒单同源。官方 FP8 27B 的模型估算需求为 \textbf{36.5\,GiB}：填 \cmd{0.7} 时报需 52.14\,GiB（36.5 $\div$ 0.7）被拒；\cmd{0.9} 时 40.49\,GiB 才通过。可用区间：\cmd{0.85}（门槛 42.94\,GiB、vLLM 预算 38.24\,GiB，留约 6.7\,GiB）推荐，\cmd{0.82}（门槛 44.51\,GiB，留约 8.1\,GiB）为极限，\textbf{低于 0.82 直接拒单}。因此官方 FP8 27B 在这张卡上最多留 7--8\,GiB；想留 13--15\,GiB 必须换更小模型（如 \cmd{Qwen/Qwen3-32B-AWQ} 配 \cmd{0.65}）。Qwen 官方在 ModelScope 只发布了 \cmd{Qwen/Qwen3.8-27B}（BF16 51.77\,GiB）和 \cmd{Qwen/Qwen3.8-27B-FP8}（FP8 28.77\,GB）两个 27B 权重，\textbf{没有官方 AWQ/Int4}；部署页显示「大约需要占用 40.49\,GiB 显存」是按默认 \cmd{0.9} 算的预算上限（44.99$\times$0.9），并非权重大小。要给其他项目留显存，在 \textbf{「高级」$\rightarrow$「后端参数」$\rightarrow$「+ 添加参数」}逐条填 \cmd{--gpu-memory-utilization=...}、\cmd{--max-model-len=16384}、\cmd{--max-num-seqs=4}（支持等号/空格/拆两行三种写法，改参数需重建实例生效）。注意「性能」页只有「启用扩展 KV 缓存」「启用推测解码」等开关，\textbf{不含} \cmd{gpu-memory-utilization}。27B AWQ 约 20.4\,GiB，配 \cmd{0.78} 余量约 14.6\,GiB 给 KV cache；要跑 BF16 27B 需 $\geq$2 张 48\,GB 卡做张量并行（TP=2，合计约 90\,GiB）。
+
+\subsection{Qwen4-35B-A3B 拒单与三条可行路径（2026-12-31 实测）}
+
+在 GPUStack 填 \cmd{Qwen/Qwen4-35B-A3B}（BF16 原版，主干约 72.7\,GiB、磁盘 113.68\,GB）时，报 \cmd{Unable to find a schedulable worker for the model. - The model requires approximately 83.23 GiB of VRAM and 38.15 GiB of RAM. - 38.15 GiB of lookup tables excluded from VRAM and counted as host RAM.}，\textbf{不要点「仍然提交」}。83.23\,GiB 远超单卡 44.99\,GiB，38.15\,GiB 是 BF16 的 n-gram/PLE 查找表被排到主机内存。三条可行路径：
+
+\begin{enumerate}
+  \item \textbf{vLLM 路线（吞吐优先）}：仓库 ID 改 \cmd{Qwen/Qwen4-35B-A3B-FP8}（磁盘 60.20\,GB，主干约 39.7\,GB，PLE 表 20.5\,GB 放主机内存，需主机内存 $\geq$24\,GiB）；后端版本必须选自定义镜像 \cmd{vllm/vllm-openai:qwen4}（内置 runner 不识别 \cmd{Qwen4MoeForConditionalGeneration}；国内拉不动时用 \cmd{docker.m.daocloud.io/vllm/vllm-openai:qwen4}，\cmd{docker.1ms.run} 曾出现镜像层损坏）。在「推理后端 $\rightarrow$ 添加自定义后端」里，镜像名称填上述地址，后端名称须以 \cmd{-custom} 结尾（如 \cmd{vllm-qwen4-custom}），\textbf{执行入口（如有该栏）填 \cmd{vllm serve}}，「执行命令」必填：
+  \begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+  {{model_path}} --host {{worker_ip}} --port {{port}} --served-model-name {{model_name}} --dtype auto --max-model-len 32768 --gpu-memory-utilization 0.92 --kv-cache-dtype nvfp4 --enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4 --trust-remote-code
+  \end{Verbatim}
+  GPUStack 自动替换 \cmd{\{\{model\_path\}\}}、\cmd{\{\{worker\_ip\}\}}、\cmd{\{\{port\}\}}、\cmd{\{\{model\_name\}\}} 四个占位符，替换后按 POSIX 规则拆词，\textbf{不要写 shell 运算符或带引号的 JSON 参数}；若页面没有「执行入口」栏，把命令开头补上 \cmd{vllm serve}。48\,GB 实测占用约 46.7\,GB、单流 123--128\,tok/s；本机可用 46068\,MiB 比实测卡的 49140\,MiB 少约 3\,GiB，若启动 OOM 依次把 \cmd{max-model-len} 降到 16384、\cmd{gpu-memory-utilization} 降到 0.88，仍失败再加 \cmd{--enforce-eager}。
+  \item \textbf{llama.cpp 路线（省显存 / 长上下文优先，2026-12-31 选定）}：见下小节。
+  \item \textbf{换本卡已验证的模型}：\cmd{Qwen/Qwen3.5-9B}（BF16，util 0.65）或 \cmd{Qwen/Qwen3.5-27B-FP8}（util 0.85），见「模型选型」一节。
+\end{enumerate}
+
+\subsection{启用 llama.cpp 社区后端部署 Qwen4 GGUF}
+
+GPUStack v2.1+ 左侧「推理后端」$\rightarrow$「添加后端」$\rightarrow$ 选「社区（Community）」$\rightarrow$ 启用 \cmd{llama.cpp}（cuda 版；v2.0 起已移除内置 llama-box），入口与执行命令已配好，不用手填。若社区市场不可见，改用 YAML 模式添加自定义后端：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+backend_name: llama.cpp-custom
+default_run_command: '-m {{model_path}} --host 0.0.0.0 --port {{port}} --alias {{model_name}} --jinja'
+version_configs:
+  v1-cuda:
+    image_name: ghcr.io/ggml-org/llama.cpp:server-cuda
+    custom_framework: cuda
+default_version: v1-cuda
+\end{Verbatim}
+
+镜像 \cmd{ghcr.io/ggml-org/llama.cpp:server-cuda} 的 ENTRYPOINT 已是 \cmd{llama-server}，故 \cmd{run\_command} 不含可执行程序（若用自定义表单且覆盖了「执行入口」栏才需在命令开头补 \cmd{llama-server}）。
+
+\textbf{官方权重清单（2026-12-31 核对）}：Qwen 官方组织名下（\cmd{Qwen/...}）只发布两个 safetensors 仓库，\textbf{没有官方 GGUF}——\cmd{Qwen/Qwen4-35B-A3B}（BF16，113.68\,GB）和 \cmd{Qwen/Qwen4-35B-A3B-FP8}（FP8，60.20\,GB，ModelScope 与 HF 同步）。随官方发布博文一同提供的 GGUF 是 llama.cpp 官方组织仓库 \textbf{\cmd{ggml-org/Qwen4-35B-A3B-GGUF}}（Qwen 官方 Day-0 支持，提供 \cmd{Q2\_K} / \cmd{Q4\_K} / \cmd{Q4\_K\_M} / \cmd{Q8\_0}，另有独立 \cmd{mmproj} 视觉投影器与 MTP 附属文件），这是最贴近「官方版本」的 GGUF 选择；\cmd{unsloth/Qwen4-35B-A3B-GGUF}（21 档 Dynamic 量化）、\cmd{lmstudio-community/Qwen4-35B-A3B-GGUF} 与 Ollama 官方库 \cmd{qwen4:35b-a3b-q4\_K\_M} 属生态量化版。
+
+GPUStack 操作：「Deploy Model」$\rightarrow$ 模型源选 \textbf{Hugging Face} $\rightarrow$ 勾选 \textbf{GGUF} $\rightarrow$ 搜 \cmd{ggml-org/Qwen4-35B-A3B-GGUF} $\rightarrow$ 选 \cmd{Q4\_K\_M}（拉不动时配 \cmd{HF\_ENDPOINT=https://hf-mirror.com}，或用 GitCode 镜像 \cmd{gitcode.com/hf\_mirrors/ggml-org/Qwen4-35B-A3B-GGUF} 下载后走本地路径部署）。ModelScope 上 \cmd{Qwen/Qwen4-35B-A3B} 官方仓库只有 safetensors，勾选 GGUF 搜不到。高级 $\rightarrow$ 后端参数填：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+-c 32768 -ctk q8_0 -ctv q8_0 -fa on -ngl 99 --jinja
+\end{Verbatim}
+
+跑通后可把 \cmd{-c} 上调到 131072。Qwen4 是 40 层中仅 10 层保留 KV 的稀疏结构，bf16 KV 约 20\,KiB/token（32K 约 0.6\,GiB、100K 约 1.95\,GiB），KV 量化到 \cmd{q8\_0} 后约减半。\textbf{显存口径}：\cmd{ggml-org} 的 \cmd{Q4\_K\_M} 磁盘约 32.9--36.0\,GB（含默认懒加载的 n-gram 表），常驻内存/显存约 \textbf{21.9\,GB}（32K 另加不到 1\,GB KV），48\,GB 卡余量 15+\,GB；\cmd{unsloth} 的 \cmd{UD-Q4\_K\_M} 主分片约 23.7--24.5\,GB + 11.5\,GB n-gram 表按需从盘读，口径一致。不要把约 36\,GB 的磁盘总大小误当成显存需求；1M 满上下文 + bf16 KV 需约 45.6\,GB，属极限档，建议先用 32K/128K 跑通再上调。
+
+\section{API 连接、认证与 WorkBuddy 配置}
+
+\subsection{API Key 与 Base URL}
+
+左侧「API Keys」$\rightarrow$「创建 API Key」→ 命名（如 \cmd{workbuddy}）→ 复制 \cmd{sk-...}（仅显示一次；\textbf{不是 admin 登录密码}）。端口 \cmd{-p 80:80} 时 Base URL 为 \cmd{http://<IP>:80/v1}（\cmd{-p 8080:80} 时为 \cmd{http://<IP>:8080/v1}），末尾只到 \cmd{/v1}，\textbf{不要带 \cmd{/chat/completions}}；模型名必须与部署时的\textbf{服务名}完全一致（用 \cmd{/v1/models} 列出核对）。本服务器实测地址：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+内网：http://192.168.3.193:80/v1    # 服务器本机或同内网调用
+公网：http://60.213.106.6:80/v1     # 2026-12-29 实测 502（upstream connect failed），暂不可用
+curl -s -i http://192.168.3.193:80/v1/models -H "Authorization: Bearer <你的 API Key>"
+\end{Verbatim}
+
+自测对话接口返回 200 带 \cmd{choices} 即服务端 OK；经 New API 中转则新增 OpenAI 类型渠道填同样 Base URL + Key + 模型名。
+
+\subsection{连接失败四段排查}
+
+问题现象：\cmd{Failed to connect endpoint http://...}。按容器 $\rightarrow$ 实例 $\rightarrow$ 鉴权 $\rightarrow$ 端口四段定位：
+
+\begin{enumerate}
+  \item \textbf{容器状态}：用 \cmd{docker ps --format} 查看容器名、端口与状态（完整命令见附录）。\cmd{Exited (137)} 为内存溢出或异常退出，\cmd{(unhealthy)} 为健康检查未通过，\cmd{(restarting (1/5))} 为重启循环。容器活着是前提。
+  \item \textbf{实例运行状态}：GPUStack UI 刷新，须为 \cmd{Running} / \cmd{Healthy} 且时长 $\geq$1 分钟；\cmd{BackGround / Inited} 不合格。只看到 \cmd{gpustack} 一个容器不等于模型在跑——\textbf{每个模型实例是独立容器}（\cmd{docker ps} 中名字带模型名+随机后缀）。
+  \item \textbf{鉴权配置}：\cmd{curl -s http://<IP>:80/v1/models -H "Authorization: Bearer <你的 API Key>"}。200 返回模型列表；401 检查 Key 是否正确（必须用 UI 生成的 \cmd{sk-...}）。
+  \item \textbf{端口映射}：\cmd{docker ps | grep gpustack}。\cmd{-p 80:80} 对应 \cmd{http://<IP>:80/v1}，\cmd{-p 8080:80} 对应 \cmd{http://<IP>:8080/v1}；浏览器打不开 \cmd{http://<IP>} 查端口映射/防火墙；\cmd{404/model not found} 是模型名与服务名不一致；\cmd{Connection refused} 是模型实例未 running。
+\end{enumerate}
+
+一条命令同时确认实例、端口映射与 Key 鉴权：\cmd{docker ps --format '...'} + \cmd{curl -s -i http://127.0.0.1/v1/models -H "Authorization: Bearer <你的Key>" | head -20}。
+
+\subsection{WorkBuddy 自定义模型配置}
+
+WorkBuddy 模型管理 $\rightarrow$ 新建：模型名称 \cmd{qwen3.5-9b}；Base URL 填 \cmd{http://192.168.3.193:80/v1}（内网优先，公网当天 502）；API Key 填 \cmd{sk-...}。高级参数示例：\cmd{context\_length: 32769}（或实际配置值）、\cmd{temperature: 0.7}、\cmd{top\_p: 0.8}（写手册场景）。若从后端统一关闭思考模式，再加 \cmd{chat\_template\_kwargs: \{"enable\_thinking": false\}}。测试时 System Message 填测试提示词，User Message 填测试内容，期待返回 \cmd{\{"output": "xxx"\}}。
+
+\section{后端参数调优与上下文超限处理}
+
+\subsection{常用参数与生效规则}
+
+显存管理：\cmd{--gpu-memory-utilization=0.65}（当前设置）或 \cmd{0.62}（给常驻程序留更多余量）。以 48\,GB RTX 4090D 改装卡（可用约 46068\,MiB $\approx$ 45.0\,GiB）计算：0.65 时 vLLM 圈约 29.25\,GiB、预留约 15.75\,GiB；0.62 时圈约 27.90\,GiB、预留约 17.10\,GiB。上下文长度：\cmd{--max-model-len=32768}（默认，省 KV cache）、\cmd{40960}、\cmd{65536}（需模型原生支持）。工具调用配置：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+--enable-auto-tool-choice           # 启用自动工具调用
+--tool-call-parser=qwen3_coder      # Qwen3.5 官方写法；Qwen3 系列用 hermes
+--reasoning-parser=qwen3            # 思考内容解析器
+--default-chat-template-kwargs '{"enable_thinking": false}'   # 统一关闭思考模式
+\end{Verbatim}
+
+\textbf{修改后端参数必须删除并重建实例}：UI 编辑提交后不会应用到已有实例，需到实例列表点 \cmd{$>$} $\rightarrow$ 实例省略号菜单 $\rightarrow$ 删除，GPUStack 按新配置自动重建，等待 \cmd{Ready / Running} 且运行满 1 分钟。参数保存字段中 \cmd{max-model-len} 为 integer、\cmd{gpu-memory-utilization} 为 float。GPUStack 支持 \cmd{--key '\{"a": b\}'}（shell 风格空格拆分）与 \cmd{--key=\{"a": b\}}（等号）两种形式；若后端 \cmd{Flag Format} 设为 Equal Sign，用等号形式。备选入口：「模型服务 $\rightarrow$ 推理后端 $\rightarrow$ vLLM $\rightarrow$ 编辑 $\rightarrow$ Default Backend Parameters」加同一行，可对后续新部署预填（已存在实例仍需重建）。
+
+\subsection{400 错误：\cmd{auto tool choice requires}}
+
+报错 \cmd{400 auto tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set correctly or tool\_choice set to null}（WorkBuddy 客户端触发；User Message 含 \cmd{<tool\_code>} 标记）。这是 vLLM 的硬校验：工具调用需要服务端显式开解析器，WorkBuddy 发请求带 \cmd{tool\_choice: "auto"} 时若服务端没配就 400。解法：GPUStack 编辑模型 $\rightarrow$「高级 $\rightarrow$ 后端参数」加 \cmd{--enable-auto-tool-choice} 与 \cmd{--tool-call-parser=qwen3\_coder}，并加 \cmd{--reasoning-parser=qwen3}，删除并重建实例生效。验证：带 \cmd{tools} 请求应返回 \cmd{tool\_calls} 而非 400。
+
+\subsection{400 错误：上下文长度超限}
+
+报错 \cmd{400 This model's maximum context length is 32768 tokens. However, your prompt contains at least 32769 input tokens, which exceeds this limit even without any output tokens.} 含义：输入 prompt（系统提示、工具定义、历史对话、附件）已 $\geq$32769 token，超过实例 \cmd{--max-model-len} 上限；即使输出留 0 token 都放不下，与 \cmd{max\_tokens} 无关。常见触发：WorkBuddy 带全套工具定义 + 长对话历史 + 项目上下文一次性发送；\cmd{65535} 配置的实例同样会出现 \cmd{65536 > 65535} 的同类超限。
+
+\begin{enumerate}
+  \item \textbf{先确认现网上限}：\cmd{curl -s http://127.0.0.1/v1/models -H "Authorization: Bearer <Key>"} 看返回的 \cmd{max\_model\_len}，或 GPUStack 实例详情；与报错数字对上即证实是参数设的，不是模型硬件上限（Qwen3.5-9B 原生 262K）。
+  \item \textbf{方案 A（推荐，不动服务）}：精简输入——新建会话、关闭/减少挂载的工具与知识库、少贴超大附件与整段日志、只贴关键片段。
+  \item \textbf{方案 B（调大参数）}：把 \cmd{--max-model-len} 从 32768 调到 40960（最省）或 65536（成倍留余量），删除并重建实例。代价是 KV cache 变大：9B BF16 下 65536 会多占约 2.5--3\,GiB KV cache，以 \cmd{nvidia-smi} 实测和启动日志 \cmd{KV cache size} 为准；若启动报 OOM 或 \cmd{The model's max seq len exceeds the maximum number of tokens that can be stored in KV cache}，回退到 40960 或同步调低 \cmd{gpu-memory-utilization}。与「留显存」目标冲突时优先方案 A。
+  \item \textbf{方案 C（WorkBuddy 侧兜底）}：换上下文更小的会话/模型，或把该自定义模型的「最大上下文」配置调成与 \cmd{max-model-len} 一致，避免客户端按更大值乐观截断。
+\end{enumerate}
+
+\section{回复内容重复输出排查与修复}
+
+现象：WorkBuddy 对话中同一段回复正文被逐字原样重复输出两遍。注意与「文档目录编号重复」区分，二者不是同一问题。
+
+\subsection{先定位重复发生在哪一层}
+
+\begin{tabularx}{\textwidth}{|l|X|X|}
+\hline
+层级 & 可能原因 & 判定方式 \\
+\hline
+后端层 & 模型 / vLLM 生成时复读（采样参数、思考循环、EOS 异常、推测解码退化） & 直接 curl GPUStack API，原始 \cmd{content} 也重复 \\
+\hline
+前端层 & 流式分片被追加两次、前端重绘或重复请求 & curl 返回正常，只有 WorkBuddy 界面重复 \\
+\hline
+\end{tabularx}
+
+绕过 WorkBuddy 直测 API（服务器本机或同内网执行）：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+curl -s http://192.168.3.193:80/v1/chat/completions \
+  -H "Authorization: Bearer sk-你的Key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "qwen3.5-9b",
+    "stream": false,
+    "messages": [{"role": "user", "content": "用一句话说明什么是 GPUStack"}]
+  }'
+\end{Verbatim}
+
+看 \cmd{choices[0].message.content}：也重复按后端层处理；不重复按前端层处理。
+
+\subsection{后端层修复}
+
+\textbf{方案 1：加重复惩罚（Qwen3.5 官方推荐，优先尝试）}。WorkBuddy 模型管理 $\rightarrow$ 编辑模型 $\rightarrow$ 高级参数：\cmd{temperature: 0.7}、\cmd{top\_p: 0.8}、\cmd{presence\_penalty: 1.5}（官方推荐 0--2，压制复读）、\cmd{frequency\_penalty: 0.2}（可选）。\cmd{repetition\_penalty} 不建议一上来拉高（$>$1.2 容易损伤文字质量），先用 \cmd{presence\_penalty=1.5}。
+
+\textbf{方案 2：关闭思考模式}。Qwen3.5 不支持 \cmd{/think}、\cmd{/nothink} 软切换，只能通过参数控制：请求体传 \cmd{chat\_template\_kwargs: \{"enable\_thinking": false\}}，或后端参数加 \cmd{--default-chat-template-kwargs '\{"enable\_thinking": false\}'}，保留 \cmd{--reasoning-parser qwen3}。思考循环（thinking loop）是重复输出的常见来源，写项目手册场景无需思考过程。
+
+\textbf{方案 3：新建会话}，历史不带 \cmd{<think>} 片段（多轮历史回传思考内容显著提高复读概率，也与 token 超限同源）。\textbf{方案 4：排查 MTP / 推测解码}，若实例配了 \cmd{--speculative-config}，先去掉测一轮，排除推测解码退化导致的输出重复。
+
+处置顺序：\cmd{curl} 直测 $\rightarrow$ 也重复则加 \cmd{presence\_penalty=1.5} + 关闭 \cmd{enable\_thinking} + 新建会话；不重复则首选关闭 \cmd{enable\_thinking} 缩短流式，仍偶发则刷新重发 / 关闭流式 / 换浏览器 / 换模型实例交叉验证。
+
+\subsection{实测结论（2026-12-29，192.168.3.193）}
+
+环境：GPUStack + \cmd{qwen3.5-9b}，\cmd{/v1/models} 返回模型 ID 为 \cmd{qwen3.5-9b}；公网当天 502，内网正常。
+
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+测试项 & 结果 & 说明 \\
+\hline
+非流式对话 $\times$2 & 正文均正常，无重复；40s / 62s & \cmd{reasoning\_tokens} 2021 / 3126，默认开启思考 \\
+\hline
+流式对话 & 3604 个 chunk，正文 65 字正常，无重复；74s & 思考占 3500+ chunk，字段为 \cmd{delta.reasoning} \\
+\hline
+关闭思考后 & 0.78s，34 tokens，\cmd{reasoning\_tokens=0} & 正文干净，响应大幅提速 \\
+\hline
+\end{tabularx}
+
+结论：重复输出发生在 WorkBuddy 客户端层（长流式过程的渲染/重发/拼接），GPUStack 后端原始返回未重复。\textbf{推荐配置（WorkBuddy 模型高级参数）}：\cmd{chat\_template\_kwargs: \{"enable\_thinking": false\}}、\cmd{temperature: 0.7}、\cmd{top\_p: 0.8}、\cmd{presence\_penalty: 1.5}；或从后端统一关闭思考模式，所有客户端生效。\textbf{注意}：GPUStack 流式思考字段名为 \cmd{delta.reasoning}，并非 OpenAI 标准 \cmd{delta.reasoning\_content}；客户端若按标准字段解析或把它与正文混拼，可能在长思考流中出现异常。若启动报 \cmd{unrecognized arguments: --default-chat-template-kwargs}，说明内置 vLLM 版本偏旧，需在「推理后端 $\rightarrow$ vLLM $\rightarrow$ 编辑 $\rightarrow$ 版本配置」添加较新的自定义版本（名称必须以 \cmd{-custom} 结尾），再重建实例。
+
+\section{调度、分时独占与团队约定}
+
+\subsection{冲突多了再上调度（可选）}
+
+同事多、抢得厉害时可上轻量调度：\textbf{单节点 Slurm} 把 GPU 作为资源排队，程序作业走 \cmd{sbatch}，vLLM 作为常驻服务不受调度——单卡场景最实用；\textbf{K8s + device plugin time-slicing} 在单卡场景收益不大，团队小于 10 人不建议。
+
+\subsection{分时独占：能跑，但团队里通常不现实}
+
+原理：停掉常驻 vLLM $\rightarrow$ 释放约 30\,GB 显存 $\rightarrow$ 独占跑大任务 $\rightarrow$ 结束后重启服务（\cmd{sudo systemctl stop vllm} / \cmd{python train.py} / \cmd{sudo systemctl start vllm}，思路示意，不建议日常使用）。为什么不现实：（1） 服务中断，所有 Qwen 用户同时失去服务；（2） 协调成本高，往往只能排到半夜或周末；（3） 权限问题，停起系统服务需要 sudo，给了就失去管控；（4） 状态丢失，vLLM 重启后 KV cache 清空；（5） 可靠性差，忘了重启、重启失败、两人同时抢都会出问题。仅在偶尔需要跑 70B FP16 / 长上下文 / 大模型微调且现有 48\,GB 无论如何塞不下时作为\textbf{应急手段}，必须提前公告、约定时间窗、指定负责人执行、结束后验证服务恢复。更现实的替代（按优先级）：把模型降到能常驻的规格（32B AWQ 代替 70B）；大训练任务排到非工作时间（cron + 锁文件自动夜间切换，但仍要接受服务中断）；申请第二张卡或另配一台机器——这台 48\,GB 卡的定位是「高吞吐推理 + 中小规模实验」，超大任务本就不该压在它身上。
+
+\subsection{硬提醒}
+
+\begin{itemize}
+  \item 48\,GB 改装卡 + 7$\times$24 多人用：无 ECC、显存温度难读，务必盯温度和 \cmd{nvidia-smi} 显存报错，长期满载建议降一点功耗墙。
+  \item 别让任何人升级驱动：驱动升级后 vLLM/CUDA 版本要重新对齐，整个服务可能起不来。
+  \item API 只监听内网：绑内网 IP 或走 Nginx 反代，不要暴露公网。
+  \item 模型统一放只读目录：避免每人一份权重，把 48\,GB 变成 20\,GB$\times$$N$ 的磁盘灾难。
+\end{itemize}
+
+\section{附录：实用命令、参考资料与故障经验}
+
+\subsection{实用命令仓库}
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+# 容器状态与端口
+docker ps --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'
+docker ps -a
+nvidia-smi
+# 日志
+docker logs -f gpustack | grep "INFO  Listening"
+docker logs <实例容器 ID> | grep "ERROR"
+# 数据备份（注意：数据目录为 /data/gpustack，bind mount 到 /var/lib/gpustack）
+docker cp gpustack:/data <本地备份路径>
+docker cp <本地备份路径> gpustack:/data
+\end{Verbatim}
+
+WorkBuddy 工具调用测试片段示例：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+/popup/tool_code:
+  name:
+    - 图片内容提取与图表处理
+  description:
+    - 提取图片内容并处理，生成结构化文本
+  parameters:
+    image:
+      type: string
+      required: true
+      description: 要处理的图片路径或 URL
+  name: extract_chart_images
+\end{Verbatim}
+
+\subsection{参考资料与卸载旧平台}
+
+Qwen3.5 官方文档：\url{https://www.modelscope.cn/page/Qwen3.5}；GPUStack 官方文档：\url{https://docs.gpustack.io/}；vLLM 官方文档：\url{https://vllm.readthedocs.io/}；ModelScope 权重下载：\url{https://modelscope.cn/models}。卸载旧 Xinference：用 \cmd{pip uninstall xinference}（以 pip 包安装，非 conda，误用 \cmd{conda uninstall} 会失败）。模型下载路径查询：\cmd{find /root/.xinference -name "*.safetensors"}、\cmd{find ~/.cache/huggingface -name "*.safetensors"}；默认存于 \cmd{$\sim$/.xinference} 或 \cmd{$\sim$/.cache/huggingface}。
+
+\subsection{故障历史时间线与关键教训}
+
+\begin{tabularx}{\textwidth}{|l|l|X|X|}
+\hline
+日期 & 故障现象 & 根本原因 & 解决方案 \\
+\hline
+2026-12-28 & 连接失败 & Base URL 缺少 \cmd{/v1}、API Key 格式错误 & UI 生成 \cmd{sk-} Key，Base URL 配 \cmd{http://<IP>:80/v1} \\
+\hline
+2026-12-28 & \cmd{auto tool choice requires} 400 & vLLM 未配置工具调用参数 & 加 \cmd{--enable-auto-tool-choice}、\cmd{--tool-call-parser=qwen3\_coder}，删除重建实例 \\
+\hline
+2026-12-28 & 超限 \cmd{32769>32768} / \cmd{65536>65535} & 系统提示词 + 工具 + 历史 $>$ 实例 \cmd{max-model-len} & 精简输入或调 \cmd{--max-model-len=40960/65536}，需重建实例 \\
+\hline
+2026-12-28 & Conda 新用户无法使用 & \cmd{conda init <用户名>} 错误 & 用 \cmd{conda init bash} 再 \cmd{source ~/.bashrc} \\
+\hline
+2026-12-28 & Xinference 卸载失败 & 误用 \cmd{conda uninstall} & 改用 \cmd{pip uninstall xinference} \\
+\hline
+2026-12-29 & BF16 27B / Qwen4 拒单 & 权重超出单卡显存物理上限 & 换量化权重或 GGUF；调低 util 只会抬高调度门槛 \\
+\hline
+2026-12-29 & 回复正文重复两遍 & WorkBuddy 长流式渲染/拼接问题 & 后端统一关闭思考模式，客户端加 \cmd{presence\_penalty=1.5} \\
+\hline
+\end{tabularx}
+
+关键教训六条：（1） Base URL 必须带 \cmd{/v1}；（2） 后端参数需删除并重建实例才生效；（3） 实例须 \cmd{Ready / Running} 且运行满 1 分钟；（4） token 超限是系统提示词 + 工具定义 + 历史对话 + 附件的积累量，不是单一因素；（5） \cmd{conda init} 参数是 shell 类型而非用户名；（6） Xinference 用 pip 安装，卸载也必须用 \cmd{pip uninstall}。
+
+相关文档：\cmd{硬件/GPU/GPU.tex}（4090D 验机步骤、显存与带宽选型框架）；\cmd{AI/vLLM/}（vLLM 安装与使用基础）；\cmd{AI/Ollama/}（Ollama 单机使用）；\cmd{HPC/集群部署方案/集群部署方案.tex}（从单卡过渡到多机集群）。
+
 %========== 模型手册：主流模型详解 ==========
 \part{模型手册：主流模型详解}
 
@@ -1255,8 +1853,8 @@ Dolphin 2.9 是 Eric Hartford 基于 Llama 8 开发的 70B 和 3B 大小的新�
 
 \subsection{dolphin3}
 
-Dolphin 3.0 Llama 3.1 8B 🐬 is the next generation of the Dolphin series of instruct-tuned models designed to be the ultimate general purpose local model, enabling coding, math, agentic, function calling, and general use cases.
-Dolphin 3.0 Llama 3.1 8B 🐬 是 Dolphin 系列指令调优模型的下一代产品，旨在成为终极通用本地模型，支持编码、数学、代理、函数调用和一般用例。
+Dolphin 3.0 Llama 3.1 8B is the next generation of the Dolphin series of instruct-tuned models designed to be the ultimate general purpose local model, enabling coding, math, agentic, function calling, and general use cases.
+Dolphin 3.0 Llama 3.1 8B 是 Dolphin 系列指令调优模型的下一代产品，旨在成为终极通用本地模型，支持编码、数学、代理、函数调用和一般用例。
 
 参数规模：8b
 
@@ -1513,36 +2111,9 @@ SmolVLM2 是一个轻量级视觉语言模型，专为边缘设备和资源受�
 
 Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理解与生成。
 
-\section{48\,GB 单卡模型选型（RTX 4090D 改装，2026 年 12 月）}
+\section{48\,GB 单卡模型选型（速查）}
 
-本节回答一个具体问题：单张 48\,GB RTX 4090D 改装卡独占运行一个大模型时，该选哪个。前提见《硬件/GPU/GPU.tex》验机章节：NVIDIA 官方 4090D 只有 24\,GB，市面 48\,GB 均为第三方加装显存；本机为 4090D 核心（14592 CUDA 核，设备 ID \texttt{10de:2685}）、48\,GB GDDR6X、带宽约 1008\,GB/s、支持 FP8、驱动可用约 46068\,MiB。因为单流解码速度主要受显存带宽制约，4090D 与标准 4090 的 token 速度几乎相同，差距只在预填充与多并发（约慢一成）。
-
-选型原则仍是\textbf{先看显存门槛，再看算力}：Q4 量化后权重约占每十亿参数 0.5--0.6\,GB，另需为 KV Cache 预留空间。48\,GB 的瓶颈往往不是「装不装得下」，而是「量化档位与上下文长度如何取舍」。
-
-\begin{tabular}{|p{2.6cm}|p{3.4cm}|p{2.6cm}|p{5.8cm}|}
-\hline
-场景 & 推荐模型 & 显存（8--32K） & 说明 \\
-\hline
-综合首选（独占整卡） & Qwen4-35B-A3B（Q4\_K\_M / UD-Q4\_K\_XL） & 约 22--24\,GB & 56.8B MoE、仅 3B 激活；1M 原生上下文、原生多模态，4090 上约 150--190\,tok/s；11.5\,GB n-gram 表默认按需从盘读，不占显存 \\
-\hline
-精度与生态最稳 & Qwen3.5-27B（Q8\_0） & 约 29--31\,GB & 27B dense、262K、原生多模态；BF16 需 52.9\,GiB 装不下，Q8\_0 接近无损并留 14+ GiB 给 KV，vLLM/GPUStack 适配成熟 \\
-\hline
-共享或需留显存 & Qwen3.5-9B（BF16） & 权重约 18\,GiB & 262K、原生多模态；vLLM \texttt{--gpu-memory-utilization=0.65} 时预留约 15.7\,GiB 给常驻程序，详见《GPU 工作站多人共享设置.md》 \\
-\hline
-纯文本写作 & Qwen3-32B-AWQ & 约 18--20\,GB & 无视觉能力，写作质量高、显存占用低，适合纯文本场景 \\
-\hline
-极限参数量 & Qwen2.5-72B-Instruct-AWQ & 约 40\,GB & 70B Q4 可运行，但上下文必须压缩，单流约 18--22\,tok/s，日常不建议作为首选 \\
-\hline
-\end{tabular}
-
-部署与调参要点：
-
-\begin{itemize}
-  \item \textbf{引擎选择}：独占单用户、追求长上下文用 Ollama / llama.cpp（GGUF）；多人共享、需要 OpenAI 兼容 API 与高并发用 vLLM / GPUStack。
-  \item \textbf{Qwen4-35B-A3B 的两个坑}：Ollama 默认 262K 上下文加 4 个 MTP draft token 会把约 39\% 专家挤进内存，速度从约 190\,tok/s 掉到 21\,tok/s，需调小 \texttt{num\_ctx} 与 \texttt{num\_draft}；48\,GiB 配 4-bit 权重与 bf16 KV 是跑满 1M 上下文的最低单卡门槛。
-  \item \textbf{GPUStack 上别选错仓库}：填 \texttt{Qwen/Qwen4-35B-A3B}（BF16 原版）会报需约 83.23\,GiB VRAM 加 38.15\,GiB 主机内存而拒单，且调低 \texttt{gpu-memory-utilization} 只会抬高调度门槛、点「仍然提交」也无法启动。vLLM 路线须改用 \texttt{Qwen/Qwen4-35B-A3B-FP8} 并配 \texttt{vllm/vllm-openai:qwen4} 镜像（内置 runner 不识别 \texttt{Qwen4MoeForConditionalGeneration}），显存占用约 46.7\,GB、余量极小；GGUF 路线需在 v2.1+ 社区后端市场启用 llama.cpp。详见《GPU 工作站多人共享设置.md》。
-  \item \textbf{若实际是原厂 24\,GB 4090D}：上限降为 Qwen3.5-27B（Q4\_K\_M / Q5\_K\_M）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
-\end{itemize}
+单张 48\,GB RTX 4090D 改装卡（设备 ID \cmd{10de:2685}、可用约 46068\,MiB）独占跑一个大模型时：综合首选 \textbf{Qwen4-35B-A3B（\cmd{Q4\_K\_M} / \cmd{UD-Q4\_K\_XL}，约 22--24\,GB）}；精度与生态最稳选 \textbf{Qwen3.5-27B（\cmd{Q8\_0}，约 29--31\,GB）}；多人共享需留显存选 \textbf{Qwen3.5-9B（BF16，权重约 18\,GiB，util 0.65 留约 15.7\,GiB）}；纯文本写作选 \cmd{Qwen3-32B-AWQ}；极限参数量选 \cmd{Qwen2.5-72B-Instruct-AWQ}（约 40\,GB，单流 18--22\,tok/s）。完整选型表、GPUStack 拒单原因、Qwen4 的 vLLM/llama.cpp 两条部署路径及显存口径见本书《GPU 工作站多人共享设置（48\,GB RTX 4090D）》一章；若实际是原厂 24\,GB 4090D，上限降为 Qwen3.5-27B（\cmd{Q4\_K\_M} / \cmd{Q5\_K\_M}）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
 
 \section{本地视觉模型选型（2026年12月）}
 

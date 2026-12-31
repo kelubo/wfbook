@@ -1197,7 +1197,7 @@ Python SDK 为 \texttt{client.terminate\_model(model\_uid="<MODEL\_UID>")}。执
 \end{table}
 
 \begin{sloppypar}
-结论：该模型\textbf{不能}在单张 4090 或 4090D 48G 上运行，8 张 4090D 48G 也不够；它面向多卡服务器（NVIDIA FP8/FP4 硬件，官方以 8 卡张量并行部署）。在 48GB 单卡上应选 30B--32B 级 4-bit 量化模型，如 Qwen3-32B-AWQ（约 20 GB）、Qwen3-30B-A3B-AWQ（约 18 GB）或 DeepSeek-R1-Distill-Qwen-32B 的 AWQ/GPTQ-4bit 版本；要用到 V4.1-Flash-1214 的能力，直接调用 DeepSeek API（\texttt{deepseek-flash} 别名）更现实。详见 \texttt{AI/GPU工作站多人共享设置.md} 的显存预算表。
+结论：该模型\textbf{不能}在单张 4090 或 4090D 48G 上运行，8 张 4090D 48G 也不够；它面向多卡服务器（NVIDIA FP8/FP4 硬件，官方以 8 卡张量并行部署）。在 48GB 单卡上应选 30B--32B 级 4-bit 量化模型，如 Qwen3-32B-AWQ（约 20 GB）、Qwen3-30B-A3B-AWQ（约 18 GB）或 DeepSeek-R1-Distill-Qwen-32B 的 AWQ/GPTQ-4bit 版本；要用到 V4.1-Flash-1214 的能力，直接调用 DeepSeek API（\texttt{deepseek-flash} 别名）更现实。详见 \texttt{AI/大模型.tex}「GPU 工作站多人共享设置（48\,GB RTX 4090D）」一章的显存预算表。
 \end{sloppypar}
 
 \begin{sloppypar}

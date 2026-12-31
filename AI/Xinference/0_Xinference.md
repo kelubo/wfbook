@@ -223,13 +223,13 @@ Xinference v4 虚拟环境靠 `<venv>/.xinference_setup_done` 中的 SHA256 指�
 
 **04 不想再受逐模型虚拟环境困扰：直接换掉 Xinference**
 固定跑一个 AWQ 模型可直接裸跑 vLLM + Open WebUI（本场景首选，见
-`../GPU工作站多人共享设置.md`「Xinference 的替代方案与选型」）；长前缀/Agent 且
+`../大模型.tex`「GPU 工作站多人共享设置」一章的「Xinference 的实测坑与替代方案」小节）；长前缀/Agent 且
 需兼容 GGUF+AWQ 用 SGLang；纯 GGUF 用官方 `llama-server` 单二进制绕开
 `xllamacpp`；要「多后端统一 API」编排层才考虑 LocalAI。Ollama 不支持 AWQ、
 默认并发 1，不适合本机多人共享。注意换框架不突破 65535 上下文的物理上限。
 若仍需要图形化起停模型的 Web 面板，首选 GPUStack（v2.3，自动选引擎+内置 Grafana），
 或 vLLMux（可直接粘贴 `vllm serve …` 托管、带 VRAM 预检与 sleep 释放显存）、
-LocalAI、vLLM Studio；详见 `../GPU工作站多人共享设置.md`。
+LocalAI、vLLM Studio；详见 `../大模型.tex`「GPU 工作站多人共享设置」一章。
 
 `llama-cpp-python` 不同硬件的安装方式：
 
