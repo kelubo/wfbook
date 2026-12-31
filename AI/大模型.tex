@@ -1443,6 +1443,8 @@ GPUStack 操作：「Deploy Model」$\rightarrow$ 模型源选 \textbf{Hugging F
 
 GPUStack 原生支持多节点集群与跨 Worker 分布式推理（官方文档 v2.3.x，2026-12 核对），不是只能单机跑。核心是 \textbf{Server/Worker 分离}：Server 负责 API、认证、调度与控制器，\textbf{不需要 GPU}，可独立跑在纯 CPU 机器上；Worker 负责 GPU 探测、容器运行时交互、推理服务管理与指标导出；二者也可在同一台机器上混合部署。自 v2.0 起新安装默认\textbf{不含内置 Worker}，需要在 Server 启动参数显式加 \cmd{--enable-worker} 才会同时充当 Worker（\cmd{--disable-worker} 已弃用）。网关使用 Higress 做 API 路由与负载均衡。
 
+\textbf{Server 与 Worker 的安装条件差异}：Server 只需 Docker（也支持 Windows/macOS 上的 Docker Desktop）与 NTP，不用装 NVIDIA 驱动、CUDA 或 NVIDIA Container Toolkit；其状态存于内嵌 PostgreSQL（也可外置）。Worker 必须是 Linux（Windows 需用 WSL2 且避免 Docker Desktop，macOS 不支持作为 GPU Worker），且需安装与 CUDA 12.8+ 兼容的 NVIDIA 驱动、Docker 与 NVIDIA Container Toolkit。因此典型拓扑是「一台纯 CPU 小机器跑 Server $+$ 一台或多台 Linux GPU 机器跑 Worker」；若只有一台 GPU 机器，把 Server 装在同一台机器上即可，但 v2.0 起要记得加 \cmd{--enable-worker}，否则装完只有控制台、没有可用 GPU 算力。
+
 \subsection{多机集群注册与网络要求}
 
 Docker 集群：在 UI 创建集群后，按 Workers 页指引在各 GPU 节点执行加入命令，核心参数为 \cmd{--server-url http://<server>:80 --token <共享token>}；Kubernetes 集群通过官方 Operator 注册，Worker 以 DaemonSet 形式部署（v2.2 起提供 Helm Chart）。网络连通性分三个方向：\textbf{Server $\rightarrow$ Worker}（代理推理请求）、\textbf{Worker $\rightarrow$ Server}（注册与上报状态）、\textbf{Worker $\rightarrow$ Worker}（跨节点分布式推理）。v2.2 起支持 \textbf{Worker 单向访问 Server} 模式，适用于跨网络边界或跨地域纳管，此时 Server 不需反向连接 Worker。
