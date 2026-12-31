@@ -2188,6 +2188,8 @@ Janus Pro 是一个多模态模型，支持图像、视频和文本的综合理�
 
 单张 48\,GB RTX 4090D 改装卡（设备 ID \cmd{10de:2685}、可用约 46068\,MiB）独占跑一个大模型时：综合首选 \textbf{Qwen4-35B-A3B（\cmd{Q4\_K\_M} / \cmd{UD-Q4\_K\_XL}，约 22--24\,GB）}；精度与生态最稳选 \textbf{Qwen3.5-27B（\cmd{Q8\_0}，约 29--31\,GB）}；多人共享需留显存选 \textbf{Qwen3.5-9B（BF16，权重约 18\,GiB，util 0.65 留约 15.7\,GiB）}；纯文本写作选 \cmd{Qwen3-32B-AWQ}；极限参数量选 \cmd{Qwen2.5-72B-Instruct-AWQ}（约 40\,GB，单流 18--22\,tok/s）。完整选型表、GPUStack 拒单原因、Qwen4 的 vLLM/llama.cpp 两条部署路径及显存口径见本书《GPU 工作站多人共享设置（48\,GB RTX 4090D）》一章；若实际是原厂 24\,GB 4090D，上限降为 Qwen3.5-27B（\cmd{Q4\_K\_M} / \cmd{Q5\_K\_M}）或 Qwen4-35B-A3B（Q4，需压上下文），70B Q4 无法运行。
 
+\textbf{RTX A6000（48\,GB）能否跑 Qwen4-35B-A3B（2026-12-31 核对）}：\textbf{能，但只走 GGUF + llama.cpp 一条路}。A6000（Ampere，GA102，48\,GB GDDR6 ECC、768\,GB/s、10752 CUDA 核、算力 8.6、\textbf{不支持 FP8}，规格见《硬件/GPU/GPU.tex》）显存与 4090D 同为 48\,GB，\cmd{Q4\_K\_M} 常驻约 21.9\,GB，余量 20+\,GB，32K--131072 上下文均可，还可在显存允许时上调 \cmd{Q5\_K\_M} / \cmd{Q6\_K}；单流解码受 768/1008$\approx$76\% 的带宽限制，估算约 110--150\,tok/s（4090D 为 150--190），prefill 受 CUDA 核数（约为 4090D 的 74\%）影响更慢些。两条走不通的路：BF16 原版 113.68\,GB 单卡装不下（双卡 96\,GB 也不够），FP8 版 60.20\,GB 单卡装不下且 Ampere 无 FP8 Tensor Core（vLLM FP8 W8A8 要求 Ada/Hopper，算力 $\geq$8.9）。若机器上是 \textbf{A6000 Ada}（960\,GB/s、18176 CUDA 核、支持 FP8，见 GPU.tex 对照表），GGUF 路线同样可跑且约 140--180\,tok/s，但 FP8 版 60.20\,GB 仍需两张卡按张量并行部署。A6000 的 ECC 与 NVLink 对长跑稳定性有加分；本机 A6000 驱动 580.196.07 满足 CUDA 12.8+ 要求，\cmd{server-cuda} 后端可直接用。
+
 \section{本地视觉模型选型（2026年12月）}
 
 本节面向 Ollama / GGUF 本地部署，按「图片识别、中文 OCR、文档图表」的实际需求给出选型与排障要点。
