@@ -427,9 +427,10 @@ docker run -d --name gpustack --restart unless-stopped \
        default_version: v1-cuda
        ```
        镜像 `ghcr.io/ggml-org/llama.cpp:server-cuda` 的 ENTRYPOINT 已是 `llama-server`，故 `run_command` 不含可执行程序（社区版已配好，无需改）。
-     - **选模型**：「Deploy Model」→ 模型源选 **Hugging Face** → 勾选 GGUF → 搜 `unsloth/Qwen4-35B-A3B-GGUF` 或 `ggml-org/Qwen4-35B-A3B-GGUF` → 选 `Q4_K_M` / `UD-Q4_K_M`。ModelScope 的 `Qwen/Qwen4-35B-A3B` 官方仓库只有 README，没有 GGUF。
+     - **选模型（官方权重清单，2026-12-31 核对）**：Qwen 官方组织名下（`Qwen/...`）只发布两个 safetensors 仓库，**没有官方 GGUF**：`Qwen/Qwen4-35B-A3B`（BF16，113.68 GB）和 `Qwen/Qwen4-35B-A3B-FP8`（FP8，60.20 GB，ModelScope 与 HF 同步）。随官方发布博文一同提供的 GGUF 是 llama.cpp 官方组织仓库 **`ggml-org/Qwen4-35B-A3B-GGUF`**（官方 Day-0 支持，提供 `Q2_K` / `Q4_K` / `Q4_K_M` / `Q8_0`，另有独立 `mmproj` 视觉投影器与 MTP 附属文件），这是最贴近「官方版本」的 GGUF 选择；`unsloth/Qwen4-35B-A3B-GGUF`（21 档 Dynamic 量化）、`lmstudio-community/Qwen4-35B-A3B-GGUF` 与 Ollama 官方库 `qwen4:35b-a3b-q4_K_M` 属生态量化版。
+     - **GPUStack 操作**：「Deploy Model」→ 模型源选 **Hugging Face** → 勾选 GGUF → 搜 `ggml-org/Qwen4-35B-A3B-GGUF` → 选 **`Q4_K_M`**（如拉不动，配 `HF_ENDPOINT=https://hf-mirror.com` 或用 GitCode 镜像 `gitcode.com/hf_mirrors/ggml-org/Qwen4-35B-A3B-GGUF` 走本地路径部署）。ModelScope 上 `Qwen/Qwen4-35B-A3B` 官方仓库只有 safetensors，勾选 GGUF 搜不到。
      - **后端参数**（高级 → 后端参数）：`-c 32768 -ctk q8_0 -ctv q8_0 -fa on -ngl 99 --jinja`；跑通后可把 `-c` 上调到 131072。Qwen4 是 40 层中仅 10 层保留 KV 的稀疏结构，bf16 KV 约 20 KiB/token（32K 约 0.6 GiB、100K 约 1.95 GiB），KV 量化到 q8_0 后约减半，100K 上下文可轻松容纳。
-     - **显存口径**：`UD-Q4_K_M` 磁盘主分片约 23.7--24.5 GB，另有 11.5 GB 的 n-gram（Engram）查找表默认按需从盘读、不占显存；GPU 实际占用约 22--25 GB（32K），48GB 卡余量 15+ GB。不要把约 36 GB 的磁盘总大小误当成显存需求。1M 满上下文 + bf16 KV 需约 45.6 GB，属极限档，建议先用 32K/128K 跑通再上调。
+     - **显存口径**：`ggml-org` 的 `Q4_K_M` 磁盘约 32.9--36.0 GB（含默认懒加载的 n-gram 表），常驻内存/显存约 **21.9 GB**（32K 另加不到 1 GB KV），48GB 卡余量 15+ GB；`unsloth` 的 `UD-Q4_K_M` 主分片约 23.7--24.5 GB + 11.5 GB n-gram 表按需从盘读，口径一致。不要把约 36 GB 的磁盘总大小误当成显存需求。1M 满上下文 + bf16 KV 需约 45.6 GB，属极限档，建议先用 32K/128K 跑通再上调。
   3. **换本卡已验证的模型**：`Qwen/Qwen3.5-9B`（BF16，util 0.65）或 `Qwen/Qwen3.5-27B-FP8`（util 0.85），见下方场景化推荐。
 
 - **「精度」栏灰显是设计如此，不是可改参数**：GPUStack 的精度由权重文件本身决定，Catalog 每条 spec 写死了 `quantization` 与权重仓库；从 Catalog 的 BF16 卡片进，表单只会灰显 BF16。
