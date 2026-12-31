@@ -4334,6 +4334,18 @@ BIND 是最历史悠久的 DNS 服务器，功能齐全但配置复杂。PowerDN
 
 NTP 通过层级（Stratum）模型传递精确时间——Stratum 0 是原子钟/GPS，Stratum 1 直连参考源，Stratum 2+ 逐级同步。Chrony 是 RHEL 默认 NTP 实现，启动同步比传统 ntpd 快数倍，对间歇性网络环境更友好。\verb|chronyc sources -v| 查看时间源状态和偏移量。
 
+\paragraph{时间服务协议家族（NTP 之外）}
+NTP 并非唯一的时间协议。除 UDP 123 上的 NTP/SNTP 外，常见还有 NTS（RFC 8915）、NTP 广播/组播、RFC 868 Time（TCP/UDP 37）、RFC 867 Daytime（13）、HTTP 时间接口、PTP（IEEE 1588）、SyncE 与 Roughtime。按落地成本可归三档：改配置即可用（NTS、NTP 广播、chrony \verb|hwtimestamp|）、装一个服务（RFC 868 用 xinetd 的 INTERNAL 服务）、硬件级升级（PTP Grandmaster、SyncE）。每多开一个协议就多一份攻击面，只开客户端真需要的。
+
+\paragraph{NTS 与 NTP 广播}
+NTS（Network Time Security）先用 TLS 在 TCP 4460 做 NTS-KE 协商密钥，再用带认证的 NTP 报文在 UDP 123 授时，防伪造与重放；chrony 4.x 原生支持服务端（\verb|ntsservercert|、\verb|ntsserverkey|、\verb|ntsdumpdir|），且协商失败时不会静默降级为未认证 NTP。跨不可信网络时 NTS 应优先于对称密钥与广播。NTP 广播（RFC 5905 模式 5）精度差、无认证，chrony 客户端还不支持接收广播（仅 ntpd 与 Windows 时间客户端支持），只在海量客户端无法单播时考虑。
+
+\paragraph{RFC 868 / 867 与 HTTP 时间接口}
+RFC 868 Time Protocol 返回自 1900-01-01 起的 32 位秒数，精度仅 1 秒、明文无认证，\verb|rdate -s| 是阶跃校时；chrony/ntpd 都不提供，Linux 用 xinetd 的 \verb|time-stream|/\verb|time-dgram| 开启，只适合内网老设备或嵌入式系统。RFC 867 Daytime（13）返回一行 ASCII 时间串，今天几乎无人使用，不建议启用。HTTP 时间接口（如 \verb|/api/time| 返回 epoch 与 ISO8601 UTC，或直接读响应头 \verb|Date|）成本最低，适合脚本、IoT 与前端粗同步，但精度受请求路径与应用延迟影响，通常在秒到百毫秒量级，不能替代 NTP。
+
+\paragraph{PTP 对外输出与硬件时间戳}
+PTP 对外输出与作为输入方向相反：时间服务器要做 Grandmaster，需先用 \verb|phc2sys -s CLOCK_REALTIME -c eth0 -w| 把已驯服的系统时间写入网卡 PHC，再用 \verb|ptp4l -i eth0 -f ptp4l.conf| 作为 master 发 Sync/Follow\_Up；前提是网卡支持硬件时间戳（\verb|ethtool -T eth0| 可见 hardware-transmit/receive）且交换机支持 PTP（透明时钟 TC / 边界时钟 BC）或客户端直连，经过普通交换机只能到微秒级，与 NTP 无差别。更轻量的做法是 chrony \verb|hwtimestamp eth0|：网卡支持时对收发报文打硬件时间戳，服务端与客户端均有效，局域网可达亚微秒级（对端也需支持）。SyncE 在以太网物理层传频率而非时刻，依赖支持 SyncE 的网卡与交换机；Roughtime（UDP 2002）用签名响应提供防时移的时间证明，属小众协议。gpsd 的 TCP 2947 不是标准时间协议且泄露原始 GPS 数据，不应对外暴露；RFC 868/867 等明文协议同样只应对必要的内网网段放行。
+
   \section{代理服务（Squid / Varnish / Nginx 反向代理）}
 
 Squid 是经典的前向代理 + 反向代理 + 缓存服务器，支持 ACL 访问控制和内容过滤。Varnish 是极高性能的 HTTP 反向缓存代理（VCL 语言可编程缓存策略）。Nginx 反向代理功能全面——\verb|proxy_pass| 实现反向代理 + \verb|proxy_cache| 启用缓存。
@@ -7246,7 +7258,7 @@ Linux 通用块层是内核 I/O 栈的核心枢纽，它负责管理块设备请
 	
 	\textbf{多副本（Replication）} 是最直观的分布式冗余策略，典型如三副本。其读操作只需访问主副本或就近副本，写操作则需同步至所有副本（强一致性）或异步复制（最终一致性）。副本虽实现简单、读取性能高，但空间开销极大。
 	
-	\textbf{纠删码（Erasure Coding, EC）} 则以计算换空间，典型如（k,m）EC，将数据分为 k 个数据块，并计算 m 个校验块（Reed-Solomon 算法基于有限域伽罗瓦域 GF(2^8) 上的多项式运算），只需任意 k 块存在即可恢复原始数据，空间利用率可达 k/(k+m)。然而 EC 在数据重建时需要读取 k 个块并进行解码计算，CPU 和网络带宽开销显著，且小文件的随机读写因涉及大量碎块而效率低下，因此 EC 通常适用于大文件、冷数据存储场景。
+	\textbf{纠删码（Erasure Coding, EC）} 则以计算换空间，典型如（k,m）EC，将数据分为 k 个数据块，并计算 m 个校验块（Reed-Solomon 算法基于有限域伽罗瓦域 $GF(2^8)$ 上的多项式运算），只需任意 k 块存在即可恢复原始数据，空间利用率可达 k/(k+m)。然而 EC 在数据重建时需要读取 k 个块并进行解码计算，CPU 和网络带宽开销显著，且小文件的随机读写因涉及大量碎块而效率低下，因此 EC 通常适用于大文件、冷数据存储场景。
 	
 	\section{一致性协议}
 	
@@ -9180,6 +9192,8 @@ FPGA 运维与传统服务器运维有显著差异：(1) \textbf{固件与比特
 \paragraph{NPU（Neural Processing Unit）}
 针对 AI 推理优化的 ASIC 芯片，常见于边缘服务器，能以极低功耗（< 50W）实现高效的 INT8 推理计算。代表产品包括华为昇腾（Ascend）310/910 系列、寒武纪思元系列、Google TPU Edge、AWS Inferentia 等。NPU 的架构通常包含大规模脉动阵列（Systolic Array）用于矩阵乘法加速，与 GPU 相比功耗降低 5–10 倍但灵活性较低。
 
+本节介绍器件原理与能力边界；面向具体项目的 GPU/NPU/FPGA 采购选型、家庭与机房两套集群方案及成本判断，另见专题文档 \texttt{HPC/集群部署方案/集群部署方案.pdf}（含"NPU 加速方案""FPGA 加速方案"两卷）。
+
 \section{服务器选型（计算型/存储型/GPU 型/边缘节点）}
 
 服务器硬件选型需严格匹配业务负载特征：
@@ -10228,6 +10242,22 @@ PTP 的运维复杂度远高于 NTP——网络内所有交换机需支持 PTP �
 White Rabbit 是 CERN 开发的亚纳秒级时间同步扩展，基于 Synchronous Ethernet + PTP，用于粒子加速器中的超精密时钟分布。
 
 GPS/GNSS 驯服铷钟是常见的高精度时间源组合：GPS 提供长期稳定性（不漂移），铷钟在 GPS 信号丢失时提供短期保持精度。原子钟（铯钟是最原始的秒定义基准，铷钟性价比更高）用于国家授时中心和超大规模数据中心的时钟源。
+
+\subsection{时间服务协议家族（NTS / NTP 广播 / RFC 868 / HTTP 时间 / PTP 输出）}
+
+NTP 并不是唯一的时间协议。除 UDP 123 上的 NTP/SNTP 外，常见还有 NTS（RFC 8915）、NTP 广播、RFC 868 Time（37）、RFC 867 Daytime（13）、HTTP 时间接口、PTP（IEEE 1588）、SyncE 与 Roughtime。选型取决于客户端能力、精度需求与网络条件，每多开一个协议就多一份攻击面。
+
+NTS（Network Time Security）用 TLS（TCP 4460，NTS-KE）协商密钥，再用认证的 NTP 数据报文（UDP 123）授时，防伪造与重放。chrony 4.x 原生支持服务端（\verb|ntsservercert|、\verb|ntsserverkey|、\verb|ntsdumpdir|），协商失败时不会静默降级为未认证 NTP。跨不可信网络时，NTS 应优先于对称密钥或广播等旧方案。
+
+NTP 广播/组播（RFC 5905 模式 5）由服务器周期广播时间，但精度差、无认证，且 chrony 客户端不支持接收广播（仅 ntpd 与 Windows 时间客户端支持），海量客户端无法单播时才考虑。chrony 可用 \verb|broadcast| 指令发送，但一般推荐用 pool 搭配多个单播服务器。
+
+RFC 868 Time Protocol（TCP/UDP 37，rdate 使用）返回自 1900-01-01 起的 32 位秒数，精度只有 1 秒、明文无认证、\verb|rdate -s| 为阶跃校时。chrony/ntpd 均不提供，Linux 用 xinetd 的 INTERNAL 服务（\verb|/etc/xinetd.d/time-stream|、\verb|time-dgram|）开启；仅适合内网老设备或嵌入式系统。RFC 867 Daytime（TCP/UDP 13）返回一行 ASCII 时间字符串，今天几乎无人使用，不建议启用。
+
+HTTP 时间接口：在 Web 服务上暴露只读接口（如 \verb|/api/time| 返回 epoch 与 ISO8601 UTC，或直接读取 HTTP 响应头 \verb|Date|），几行代码即可，适合脚本、IoT 与前端粗同步。其精度受请求路径与应用处理延迟影响，通常在秒到百毫秒量级，不能替代 NTP。
+
+PTP 的对外输出与输入方向相反。时间服务器若要做 PTP Grandmaster：先用 \verb|phc2sys -s CLOCK_REALTIME -c eth0 -w| 把系统时间（已被 GPS/NTP 驯服）写入网卡 PHC，再用 \verb|ptp4l -i eth0 -f ptp4l.conf| 作为 master 发 Sync/Follow\_Up。前提是网卡支持硬件时间戳（\verb|ethtool -T eth0| 可见 hardware-transmit/receive）、交换机支持 PTP（透明时钟 TC / 边界时钟 BC）或客户端直连；经过普通交换机只能到微秒级，与 NTP 无差别。
+
+NTP 的硬件时间戳（chrony \verb|hwtimestamp eth0|）在网卡支持时对收发报文打硬件时间戳，服务端与客户端均有效，局域网可做到亚微秒级（对端也需支持）。SyncE 在以太网物理层传频率而非时刻，依赖支持 SyncE 的网卡、交换机和时钟芯片；Roughtime（UDP 2002）用签名响应提供防时移的时间证明，属小众协议。gpsd 的 TCP 2947 不是标准时间协议且泄露原始 GPS 数据，不应对外暴露；RFC 868/867 等明文协议同样只应对必要的内网网段放行。
 
 \section{时间同步运维}
 
