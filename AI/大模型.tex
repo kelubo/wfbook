@@ -1369,6 +1369,15 @@ docker info 2>/dev/null | grep -qi nvidia && echo "NCT OK" || echo "NCT 未配�
 
 USTC / TUNA / 网易云 \cmd{hub-mirror.c.163.com} 等旧公共源 2026 年已停用，不要配置。若 mirror 域名也解析失败：用 \cmd{getent hosts registry-1.docker.io} 测通断，在 \cmd{/etc/systemd/resolved.conf.d/dns.conf} 写 \cmd{[Resolve]} + \cmd{DNS=223.5.5.5 114.114.114.114}，\cmd{systemctl restart systemd-resolved}。\cmd{registry-mirrors} 只作用于 \cmd{docker.io}，GPUStack 拉 vLLM 等后端还会用 \cmd{quay.io}，需配 \cmd{--system-default-container-registry quay.io} 或给 Docker daemon 配 \cmd{HTTPS\_PROXY}。
 
+\paragraph{ghcr.io 镜像拉取卡住（2026-12-31 实测）。} \cmd{registry-mirrors} 对 \cmd{ghcr.io} 同样无效，直连 \cmd{ghcr.io/ggml-org/llama.cpp:server-cuda} 常卡在 40\%--50\% 数小时不动（GPUStack 日志持续打印 \cmd{Pulling image ...: 43\%}）。国内可用 GHCR 专属加速源：\cmd{ghcr.1ms.run}、\cmd{ghcr.nju.edu.cn}、\cmd{ghcr.m.daocloud.io}（通用前缀 \cmd{m.daocloud.io/ghcr.io/...}）。最稳妥且不动全局配置的办法是在 GPU 节点手动拉取并打回原标签，之后 GPUStack 命中本地镜像不再下载：
+
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=6pt]
+docker pull ghcr.1ms.run/ggml-org/llama.cpp:server-cuda
+docker tag ghcr.1ms.run/ggml-org/llama.cpp:server-cuda ghcr.io/ggml-org/llama.cpp:server-cuda
+\end{Verbatim}
+
+若该源不通改换 \cmd{ghcr.nju.edu.cn} 或 \cmd{ghcr.m.daocloud.io} 重复上述两步；也可直接把自定义后端 YAML 的 \cmd{image\_name} 写成加速地址。操作前先在 GPUStack 停掉卡住的模型实例，避免后台反复重试。
+
 其余前置：安装并启用 NTP 保证时钟同步（\cmd{timedatectl status} 确认，官方文档明确要求）；释放 80 端口（\cmd{ss -lntp | grep ':80 '}），冲突则改 8080；部署前停掉旧 Xinference 避免同卡抢显存直接 OOM；放行 TCP 8080、10150、10151、40000--40063、41000--41999（distributed vLLM/Ray），启用 TLS 另开 443，指标端口 10161。
 
 \subsection{启动 server 与数据目录}
