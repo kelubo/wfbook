@@ -4346,6 +4346,11 @@ RFC 868 Time Protocol 返回自 1900-01-01 起的 32 位秒数，精度仅 1 秒
 \paragraph{PTP 对外输出与硬件时间戳}
 PTP 对外输出与作为输入方向相反：时间服务器要做 Grandmaster，需先用 \verb|phc2sys -s CLOCK_REALTIME -c eth0 -w| 把已驯服的系统时间写入网卡 PHC，再用 \verb|ptp4l -i eth0 -f ptp4l.conf| 作为 master 发 Sync/Follow\_Up；前提是网卡支持硬件时间戳（\verb|ethtool -T eth0| 可见 hardware-transmit/receive）且交换机支持 PTP（透明时钟 TC / 边界时钟 BC）或客户端直连，经过普通交换机只能到微秒级，与 NTP 无差别。更轻量的做法是 chrony \verb|hwtimestamp eth0|：网卡支持时对收发报文打硬件时间戳，服务端与客户端均有效，局域网可达亚微秒级（对端也需支持）。SyncE 在以太网物理层传频率而非时刻，依赖支持 SyncE 的网卡与交换机；Roughtime（UDP 2002）用签名响应提供防时移的时间证明，属小众协议。gpsd 的 TCP 2947 不是标准时间协议且泄露原始 GPS 数据，不应对外暴露；RFC 868/867 等明文协议同样只应对必要的内网网段放行。
 
+\paragraph{商用时间服务器是怎么实现的}
+商用设备（如 Meinberg LANTIME M1000、Microchip TimeProvider/SyncServer、国产电力/通信主时钟）本质是"驯服时钟 + 多协议接口卡"的专用机箱：时钟模块内置多系统 GNSS 接收机（GPS/GLONASS/Galileo/北斗，可双接收机热备）与本地振荡器（标准 OCXO，可选更高级别或加铷钟），用 TDC 测 GNSS 1PPS 与本地 1PPS 的相位差，经数字锁相环滤波后用 DAC/EFC 微调晶振频率完成驯服；失锁后靠 holdover 保持，公开规格给出 OCXO-HQ 6 小时 $\pm$1.5\,$\mu$s、16 小时 $\pm$10\,$\mu$s、45 天频率漂移 16 ppb，OCXO-DHQ 可到 36 小时 $\pm$10\,$\mu$s。时钟模块把 1PPS+10MHz 内部时标送到背板，各 I/O 模块只是分频编码：1PPS/可编程脉冲、10MHz 低相噪正弦、IRIG-B/AFNOR（DCLS 电平与 1kHz 调幅 AM）、频率合成、E1/T1 BITS（G.703）、SyncE。
+
+网络协议不放在管理 CPU 上，而是独立模块、自带处理器与硬件时间戳（公开规格：8 ns 时间戳分辨率，1 GHz 双核 CPU，同时跑 PTP 多 profile、SyncE、运营商级 NTP 服务，单机可支撑 2048 个单播客户端满速）；管理面（Web/CLI/SNMP v1--v3 + Trap、Syslog、RADIUS/TACACS+）跑在另一颗低功耗 CPU 上，整机 1U 插卡、模块与电源热插拔，可双电源（AC/DC 混插）与双时钟模块。达标口径常对齐 ITU-T G.8272（PRTC-A 相对 UTC 100 ns、PRTC-B 40 ns）、ePRTC（G.8272.1，失锁 14 天 100 ns）、电力 C37.238、广电 ST 2059-2/AES67、金融 MiFID II（100\,$\mu$s）。可见商用设备与 Linux+chrony 纯软件方案的软件功能面差距不大（NTP/NTS/PTP/SNMP/RADIUS 都有开源实现），真正的差距在硬件：驯服的 OCXO/铷钟与 holdover、硬件时间戳网卡/PHC、IRIG-B/1PPS/10MHz/频率合成等非 IP 输出，以及双 GNSS/双电源/热插拔冗余；软件方案精度上限受主机晶振与打戳位置限制，NTP 服务通常 1--10 ms，要进 PRTC（100 ns）必须补 GPSDO 与硬件时间戳。
+
   \section{代理服务（Squid / Varnish / Nginx 反向代理）}
 
 Squid 是经典的前向代理 + 反向代理 + 缓存服务器，支持 ACL 访问控制和内容过滤。Varnish 是极高性能的 HTTP 反向缓存代理（VCL 语言可编程缓存策略）。Nginx 反向代理功能全面——\verb|proxy_pass| 实现反向代理 + \verb|proxy_cache| 启用缓存。
