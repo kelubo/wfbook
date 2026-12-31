@@ -4351,6 +4351,9 @@ PTP 对外输出与作为输入方向相反：时间服务器要做 Grandmaster�
 
 网络协议不放在管理 CPU 上，而是独立模块、自带处理器与硬件时间戳（公开规格：8 ns 时间戳分辨率，1 GHz 双核 CPU，同时跑 PTP 多 profile、SyncE、运营商级 NTP 服务，单机可支撑 2048 个单播客户端满速）；管理面（Web/CLI/SNMP v1--v3 + Trap、Syslog、RADIUS/TACACS+）跑在另一颗低功耗 CPU 上，整机 1U 插卡、模块与电源热插拔，可双电源（AC/DC 混插）与双时钟模块。达标口径常对齐 ITU-T G.8272（PRTC-A 相对 UTC 100 ns、PRTC-B 40 ns）、ePRTC（G.8272.1，失锁 14 天 100 ns）、电力 C37.238、广电 ST 2059-2/AES67、金融 MiFID II（100\,$\mu$s）。可见商用设备与 Linux+chrony 纯软件方案的软件功能面差距不大（NTP/NTS/PTP/SNMP/RADIUS 都有开源实现），真正的差距在硬件：驯服的 OCXO/铷钟与 holdover、硬件时间戳网卡/PHC、IRIG-B/1PPS/10MHz/频率合成等非 IP 输出，以及双 GNSS/双电源/热插拔冗余；软件方案精度上限受主机晶振与打戳位置限制，NTP 服务通常 1--10 ms，要进 PRTC（100 ns）必须补 GPSDO 与硬件时间戳。
 
+\paragraph{低价位时间服务器（几百到两三千元）是怎么做的}
+这一档设备基本就是软件方案，硬件只保留 GNSS 模块 + 1PPS + 电源机箱，没有硬件 TDC/数字 PLL、没有硬件打戳、没有多协议模块。几百元档常用 u-blox NEO-M8N/M8T 或国产中科微 ATGM336H/AT6558 模块（几十元）配 ESP32 或树莓派：NMEA 给出"是哪一秒"，PPS 上升沿进 GPIO 中断，每个脉冲用 \verb|adjtime()| 校正系统钟并做频偏预测，NTP 应答由 lwIP 的 UDP 直接收发并填 Stratum 1，以太网直连实测约 10\,$\mu$s 最坏误差、抖动 0.07\,ms（开源项目 esphome-gps-pps-ntp-server 等）；普通晶振没有 holdover，失锁几分钟即漂到毫秒级，且 WiFi 抖动会把精度拉回毫秒。两三千元档是嵌入式 Linux 的入门 1U 机架机：工业 ARM 板 + 北斗/GPS 双模授时接收机（1PPS 约 30 ns RMS 相对 UTC）+ TCXO 或小 OCXO + OLED + 2$\sim$4 路网口 + 双电源选配，软件为 chrony/ntpd 加用户态 PPS 驯服与 Web/SNMP 管理；规格书的"授时精度 30 ns"指 GNSS 相对 UTC，真正给客户端的"网络授时精度 0.2--10 ms（局域网）/ 城域网 <50 ms"才是 NTP 水平，NTP 吞吐 2 万$\sim$9 万次/秒是这类板子的正常量级。它们的卖点不是精度而是机架式、单北斗国产化、网口隔离、网管/日志/干接点、MTBF 与售后。误区：把授时精度当 NTP 精度、"恒温晶振"实为 TCXO、WiFi-only 设备谈精度。纯软件方案（如同仓库的 NTPS）补上授时型 GNSS 模块（几十到几百元，带 PPS 引脚）与 GPSDO/OCXO 驯服板，即等价于两三千元档设备，软件功能还更强（NTS、认证、Prometheus 监控、自检）；要到几万元档才必须上硬件 TDC/数字 PLL、硬件打戳与多协议接口卡。
+
   \section{代理服务（Squid / Varnish / Nginx 反向代理）}
 
 Squid 是经典的前向代理 + 反向代理 + 缓存服务器，支持 ACL 访问控制和内容过滤。Varnish 是极高性能的 HTTP 反向缓存代理（VCL 语言可编程缓存策略）。Nginx 反向代理功能全面——\verb|proxy_pass| 实现反向代理 + \verb|proxy_cache| 启用缓存。
