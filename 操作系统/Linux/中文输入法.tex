@@ -1,0 +1,325 @@
+% Linux 中文输入法
+% 2027年1月1日 创建
+\documentclass[11pt,UTF8,openany]{ctexbook}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage[colorlinks,linkcolor=blue,urlcolor=blue,citecolor=blue]{hyperref}
+\setlist[itemize]{leftmargin=1.6em,itemsep=2pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\cmd}[1]{\texttt{#1}}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  backgroundcolor=\color{gray!6},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  language=bash,
+  morekeywords={sudo,apt,dnf,pacman,zypper,git,cp,mkdir,cd,rm,export,gsettings,fcitx5-remote}
+}
+\title{\Huge Linux 中文输入法\\[6pt]\Large 框架、引擎、安装、Wayland 与排错}
+\author{}
+\date{2027年1月1日}
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\chapter{三层结构}
+
+Linux 桌面要打中文，链条上共有三层，分清这三层是排错的前提。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\ttfamily}lL}
+\toprule
+\normalfont 层 & 职责与典型组件 \\
+\midrule
+应用层 & GTK / Qt / Electron / X11 / 终端等程序，把按键事件交给框架，并接收预编辑串与候选窗位置 \\
+通信层 & IM module（\file{fcitx5-gtk}、\file{fcitx5-qt}）、Wayland 的 \file{text-input} 协议、XIM、D-Bus 协议 \\
+框架层 & \textbf{fcitx5} 或 \textbf{IBus}：管理输入上下文、切换引擎、绘制候选窗、读配置 \\
+引擎层 & 智能拼音（libime / libpinyin）、Rime 中州韵、五笔码表、注音、日韩引擎等 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+两个容易混淆的概念：
+
+\begin{itemize}
+  \item \textbf{框架与引擎是两回事。}拼音换 Rime、换五笔只换引擎；换框架（IBus $\leftrightarrow$ fcitx5）才需要改环境变量与自启动。
+  \item \textbf{两套框架互斥。}同一时刻只应运行一个：IBus 与 fcitx5 同时抢键盘会出现"切不出来"或候选窗乱跳。
+\end{itemize}
+
+\chapter{两大框架：IBus 与 Fcitx 5}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.2cm}LL}
+\toprule
+维度 & IBus（Intelligent Input Bus） & Fcitx 5 \\
+\midrule
+主导方 & Red Hat；GNOME 官方输入框架 & 社区（主要面向 CJK 用户），fcitx 4 的彻底重写 \\
+实现 & C（GObject）+ Python，依赖 glib & 纯现代 C++（C++17），不依赖 GObject \\
+进程模型 & 总线式 C/S：\cmd{ibus-daemon} 经 D-Bus 调度，每个引擎是独立进程，单个引擎崩溃不影响框架 & 微内核 + addon：单进程加载所有引擎、前端、UI、配置工具；插件崩溃会带倒进程，但 IPC 开销低 \\
+支持协议 & D-Bus、XIM、GTK/Qt IM module & 自有 D-Bus 协议，\textbf{同时兼容 fcitx 4 与 IBus 的 D-Bus 协议}、XIM、GTK/Qt IM module、Wayland text-input \\
+扩展机制 & 引擎注册为 D-Bus 服务 & addon 分四类：Frontend（与应用对话）、IM Engine（按键转文本）、Module（桌面集成、Unicode、显示服务器连接）、UI（候选窗）；主题、Lua、剪贴板、快速短语都是插件 \\
+配置位置 & GNOME"设置 $\rightarrow$ 键盘 $\rightarrow$ 输入源"、gsettings & \file{fcitx5-configtool}；\file{\textasciitilde/.config/fcitx5}、\file{\textasciitilde/.local/share/fcitx5} \\
+桌面集成 & GNOME Shell 内置支持，最稳 & 独立；KDE 有原生 Qt 前端；在 GNOME 下借 IBus 协议工作，启动后会顶替 \cmd{ibus-daemon} \\
+优势 & 随系统更新、稳定、GNOME 体验最顺 & 低延迟、可定制性极强、第三方生态丰富（Rime、Lua、双拼、五笔、云拼音） \\
+劣势 & 可定制性弱，第三方商业输入法不基于它 & 非 GNOME 合成器上配置项多，需按桌面分别设置环境变量 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+一句话：\textbf{只用 GNOME、只要智能拼音，选 IBus；要 Rime/雾凇、双拼五笔深度定制、或者用 KDE 与非 GNOME 合成器，选 fcitx5。}
+
+\chapter{常见引擎}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.1cm}lL}
+\toprule
+引擎 & 软件包 & 说明 \\
+\midrule
+智能拼音 & \file{fcitx5-chinese-addons}（基于 libime） & 全拼、双拼、纠错、词频；云拼音可由插件或 \file{fcitx5-lua} 补充 \\
+ & \file{ibus-libpinyin}（libpinyin） & RHEL 8 起简体中文默认输入法，见本库 \file{操作系统/Linux/RHEL/RHEL.md} 第 21 章"国际化" \\
+注音 & \file{fcitx5-zhuyin} / \file{ibus-libzhuyin} & 繁体中文 \\
+五笔等码表 & \file{fcitx5-table-extra} & 五笔、郑码等形码方案 \\
+\textbf{Rime}（中州韵） & \file{fcitx5-rime} 或 \file{ibus-rime}，引擎本体 librime & 跨平台、配置即代码；方案有朙月拼音 \file{luna\_pinyin}、雾凇拼音 \file{rime\_ice}、自然码双拼 \file{double\_pinyin} 等；同一方案可被 Linux/macOS/Windows 前端共用 \\
+商业输入法 & 搜狗、百度 Linux 版 & 闭源，依赖 fcitx 生态，与 GNOME 默认 IBus 冲突；一般推荐 Rime + 雾凇替代 \\
+日韩 & \file{ibus-kkc}、\file{ibus-hangul}、\file{fcitx5-mozc}、\file{fcitx5-hangul} & 日文、韩文 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{Fcitx 5 安装与配置}
+
+\section{软件包}
+
+一个完整的 fcitx5 安装包括四部分：主程序、IM module、引擎、配置工具。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lL}
+\toprule
+包名 & 用途 \\
+\midrule
+\file{fcitx5} & 主程序 \\
+\file{fcitx5-gtk} & GTK2/3/4 的 IM module \\
+\file{fcitx5-qt} & Qt4/5/6 的 IM module，以及 fcitx5 自身界面的 Qt 支持 \\
+\file{fcitx5-configtool} & 图形配置器（Debian 系包名为 \file{fcitx5-config-qt}） \\
+\file{fcitx5-chinese-addons} & 基于 libime 的中文输入法（拼音、双拼、码表） \\
+\file{fcitx5-rime} & Rime 引擎（注：不是 librime 本体，需连同 librime 数据一起装） \\
+\file{fcitx5-lua} & Lua 脚本支持（可选） \\
+\file{fcitx5-migrator} & 从 fcitx 4 迁移用户数据（可选） \\
+\file{fcitx5-material-color} & 一套流行主题（可选） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{各发行版安装}
+
+\begin{lstlisting}
+# Debian / Ubuntu / Kali
+sudo apt update
+sudo apt install fcitx5 fcitx5-chinese-addons fcitx5-rime fcitx5-gtk fcitx5-qt fcitx5-config-qt librime-data
+
+# Fedora（fcitx5-autostart 提供环境变量脚本与自启动项）
+sudo dnf install fcitx5 fcitx5-chinese-addons fcitx5-rime fcitx5-gtk fcitx5-qt fcitx5-configtool fcitx5-autostart
+
+# Arch Linux / Manjaro
+sudo pacman -S fcitx5 fcitx5-chinese-addons fcitx5-rime fcitx5-gtk fcitx5-qt fcitx5-configtool librime
+
+# openSUSE
+sudo zypper install fcitx5 fcitx5-chinese-addons fcitx5-rime fcitx5-gtk fcitx5-qt fcitx5-configtool
+\end{lstlisting}
+
+Flatpak 版只有主程序和少数引擎，且发布较慢；装发行版包优先。发行版仓库中若只有 \file{0.0\~{}git} 这种版本号的包，属于很老的快照，不建议使用。
+
+\section{启用框架}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.4cm}L}
+\toprule
+发行版 & 做法 \\
+\midrule
+Debian / Ubuntu & 进入图形界面后执行 \cmd{im-config}，向导里选 \textbf{fcitx5}，注销重登；环境变量由 im-config 统一管理 \\
+Fedora & 系统默认装有 imsettings，执行 \cmd{im-chooser} 选 fcitx5 并注销重登；或使用 \file{fcitx5-autostart} 包（内部放 \file{/etc/profile.d} 脚本和 XDG autostart） \\
+Arch / openSUSE 等 & 自行写环境变量（见下节）并加自启动项 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+环境变量写法（X11 会话通用；也可放在 \file{\textasciitilde/.xprofile} 或 \file{\textasciitilde/.profile}）：
+
+\begin{lstlisting}
+# ~/.config/environment.d/fcitx.conf
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+\end{lstlisting}
+
+\textbf{注意模块名是 \cmd{fcitx}，不是 \cmd{fcitx5}}——GTK 与 Qt 的模块名、XMODIFIERS 的 \cmd{@im=} 值都沿用 \cmd{fcitx}。网上一些博客写 \cmd{fcitx5} 多数场合能勉强工作，但属于非标准写法。Wayland 下这三个变量不再"全都设"，见第 \ref{chap:wayland} 章。
+
+通用自启动（发行版未提供时手工复制）：
+
+\begin{lstlisting}
+mkdir -p ~/.config/autostart
+cp /usr/share/applications/org.fcitx.Fcitx5.desktop ~/.config/autostart/
+\end{lstlisting}
+
+\section{配置日常使用}
+
+\begin{enumerate}
+  \item 启动 \cmd{fcitx5-configtool}，在"可用输入法"里把"拼音"或"Rime"加入当前输入法列表；
+  \item 若刚装完新引擎，配置器会提示重新加载/重启 fcitx5，点一下让新引擎生效；
+  \item 全局配置 $\rightarrow$ 快捷键：默认 \cmd{Ctrl+Space} 切换，可与输入法引擎自身的按键冲突协调；
+  \item 附加组件 $\rightarrow$ 经典用户界面：设主题（\file{Material-Color-Pink} 等）、字号、垂直候选列表；
+  \item 配置文件在 \file{\textasciitilde/.config/fcitx5}（如 \file{conf/classicui.conf}），改完可在托盘菜单里重载配置或重启。
+\end{enumerate}
+
+\chapter{Rime（中州韵）配置}
+
+\section{概念}
+
+Rime 是\emph{引擎}（librime），\file{fcitx5-rime} 与 \file{ibus-rime} 只是前端。一个方案由 \file{方案名.schema.yaml}（输入法行为）和 \file{字典名.dict.yaml}（词库）组成。用户修改用 \file{*.custom.yaml} 写 \cmd{patch}，不直接改原方案文件，便于升级。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lL}
+\toprule
+前端 & 用户数据目录 \\
+\midrule
+fcitx5-rime & \file{\textasciitilde/.local/share/fcitx5/rime}（注意与 fcitx 4 的 \file{\textasciitilde/.config/fcitx/rime} 不同） \\
+ibus-rime & \file{\textasciitilde/.config/ibus/rime} \\
+共享方案目录 & 如 \file{/usr/share/rime-data}，由 \file{librime-data} 类包提供，不要修改 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{不要让多个前端指向同一个用户目录}（例如同时在本机与虚拟机共享文件夹里用）：用户词库是 LevelDB，多进程写会损坏。
+
+\section{选择方案}
+
+\begin{lstlisting}
+# ~/.local/share/fcitx5/rime/default.custom.yaml
+patch:
+  schema_list:
+    - schema: rime_ice          # 雾凇拼音（全拼）
+    - schema: double_pinyin     # 自然码双拼（按需）
+    # - schema: luna_pinyin     # 朙月拼音
+\end{lstlisting}
+
+改完在托盘 Fcitx5 图标右键 $\rightarrow$ \textbf{重新部署}。Rime 处于激活状态时按 \cmd{F4} 可临时切换方案。双拼方案数据另装 \file{librime-data-double-pinyin}（Arch 为 \file{rime-double-pinyin}）。
+
+\section{安装雾凇拼音}
+
+雾凇拼音（rime-ice）词库质量接近商业输入法，含纠错、Emoji、搜狗/微软等双拼方案。
+
+\begin{lstlisting}
+mkdir -p ~/.local/share/fcitx5/rime
+cd ~/.local/share/fcitx5/rime
+git clone --depth 1 https://github.com/iDvel/rime-ice.git temp_rime
+cp -r temp_rime/* . && rm -rf temp_rime
+\end{lstlisting}
+
+然后重新部署（托盘右键"重新部署"，或重启 fcitx5）。Arch 仓库中也有打包好的 \file{rime-ice}。
+
+\section{与 fcitx5 的按键协调}
+
+\begin{itemize}
+  \item 全局配置 $\rightarrow$ 快捷键里"临时在当前和第一个输入法之间切换"默认绑定 Shift\_L，会与 Rime 内部的中英切换抢键；若想交给 Rime 处理，把这一项删掉。
+  \item Rime 默认 \cmd{Shift\_R} 切内部 ASCII 模式，误入 A 模式后再按一次恢复。
+  \item 预编辑（未上屏拼音）的显示方式在 Rime 附加组件设置中可选：不显示 / 编辑中文本 / 提交预览。
+  \item 使用东风破（plum）管理方案时，指定 \file{rime\_frontend=fcitx5-rime}、\file{rime\_dir=\textasciitilde/.local/share/fcitx5/rime}。
+\end{itemize}
+
+\chapter{IBus 路线（GNOME 首选）}
+
+\begin{lstlisting}
+sudo apt install ibus ibus-libpinyin        # Debian / Ubuntu
+sudo dnf install ibus ibus-libpinyin        # Fedora
+\end{lstlisting}
+
+图形配置："设置 $\rightarrow$ 键盘 $\rightarrow$ 输入源 $\rightarrow$ + $\rightarrow$ 中文（智能拼音）"，\cmd{Super+Space} 切换。命令行：\cmd{ibus engine libpinyin} 切引擎，\cmd{ibus restart} 重启，\cmd{ibus-setup} 打开设置。
+
+环境变量的取舍：
+\begin{itemize}
+  \item GNOME Wayland 下 IBus 原生可用，\textbf{不需要}任何 IM 变量；\cmd{gsettings get org.gnome.desktop.interface gtk-im-module} 应为空。历史上手工写过的 \file{GTK\_IM\_MODULE=ibus} 反而可能造成候选框位置偏移，排查时建议清掉 \file{\textasciitilde/.config/environment.d/} 里的旧设置，并试 \cmd{env GTK\_IM\_MODULE=wayland} 对照。
+  \item 从 IBus 切换到 fcitx5 前，先把 \file{\textasciitilde/.config/fcitx}、\file{\textasciitilde/.config/fcitx5} 等旧配置改名备份，避免两套框架残留配置互相干扰。
+\end{itemize}
+
+\chapter{Wayland 下的特别之处}\label{chap:wayland}
+
+Wayland 去掉了 X11 时代无处不在的 XIM，输入法改走两条路：合成器提供的 \file{text-input} 协议，或工具包自带的 IM module。因此\textbf{不同合成器要设的变量不同}，这是 Wayland 下输入法问题的主要来源。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.6cm}LL}
+\toprule
+环境 & GTK\_IM\_MODULE & QT\_IM\_MODULE 与备注 \\
+\midrule
+X11 通用 & \cmd{fcitx} & \cmd{fcitx}；三件套全设 \\
+KDE Plasma Wayland & \textbf{不设}（GTK3/4 用 text-input-v3） & \textbf{不设}（Qt 的 text-input-v2/v4 只有 KWin 支持）；在"系统设置 $\rightarrow$ 虚拟键盘"选 Fcitx 5，由 KWin 以特殊客户端方式启动它；\cmd{XMODIFIERS} 仍要设 \\
+GNOME Wayland + fcitx5 & \textbf{不设} & \cmd{fcitx}（Qt 无 text-input-v2）；自启动 fcitx5 后会顶替 ibus-daemon；GNOME Shell 界面与原生 Wayland 程序的候选窗定位需 Kimpanel 扩展 \\
+GNOME Wayland + IBus & \textbf{不设} & \textbf{不设}（原生支持，最省心） \\
+Sway / Hyprland 等 & \textbf{不设} & \cmd{fcitx}；合成器需实现 input-method 协议 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+要点展开：
+
+\begin{itemize}
+  \item \cmd{XMODIFIERS=@im=fcitx} \textbf{始终要设}，XWayland 下的 X11 程序与纯 X11 无区别。
+  \item 需要强制 GTK 走 fcitx 模块时（合成器不支持 Wayland 输入法前端），除环境变量还可在 \file{\textasciitilde/.gtkrc-2.0} 写 \cmd{gtk-im-module="fcitx"}；GTK3/4 写在 \file{\textasciitilde/.config/gtk-3.0/settings.ini} 的 \cmd{[Settings]} 节；GNOME 可用 \cmd{gsettings set org.gnome.settings-daemon.plugins.xsettings overrides}。
+  \item \textbf{Electron / Chromium}：默认走 XWayland，装 \file{fcitx5-gtk} 并设 \cmd{GTK\_IM\_MODULE=fcitx} 即可。若原生 Wayland 运行，Chromium 加 \cmd{--enable-wayland-ime}（走 text-input-v1，要求 KWin 5.27+ 或 Weston），或加 \cmd{--gtk-version=4}（走 GTK4 IM module，位置准确需 GNOME + Kimpanel 扩展）。两种参数只选其一。
+  \item \textbf{Qt 6.7+} 新增 \cmd{QT\_IM\_MODULES}（复数）可指定回退顺序：\cmd{QT\_IM\_MODULES="wayland;fcitx;ibus"}；老的 \cmd{QT\_IM\_MODULE}（单数）仍管 Qt4/5。
+  \item \textbf{闭源 Qt 程序}（WPS、Anki、DaVinci Resolve 等）各不相同，依次试 \cmd{QT\_IM\_MODULE=fcitx}、\cmd{QT\_IM\_MODULE=ibus}、\cmd{QT\_QPA\_PLATFORM=xcb QT\_IM\_MODULE=ibus}（强制走 XWayland）。
+  \item \textbf{保留 XWayland}：Wayland 下窗口不能自由摆放，客户端侧候选窗不可用时 fcitx 会退回 X11 窗口显示；关掉 XWayland 就没有这条退路。
+  \item KDE 下若用"虚拟键盘"方式启动 fcitx5，\textbf{不要用托盘里的"重新启动"}，因为 KWin 传来的 socket 无法被新进程复用。
+\end{itemize}
+
+\chapter{排错}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.6cm}L}
+\toprule
+现象 & 处理 \\
+\midrule
+完全不生效 & 先跑 \cmd{fcitx5-diagnose}（fcitx 4 为 \cmd{fcitx-diagnose}），按输出逐项看环境变量、IM module、D-Bus 是否就绪 \\
+\cmd{Ctrl+Space} 无反应 & 多为 IDE 的补全快捷键占用，换一个快捷键再试 \\
+只有部分程序打不出字 & 术语上先确认是不是所有程序都不行：GTK 程序右键输入框看"输入法"菜单里有没有 Fcitx；没有则是 \file{fcitx5-gtk} 未装或 \file{gtk.immodules} 缓存未生成，重装该包触发重建；有但不选中，就手动选并检查 D-Bus 与启动时机 \\
+Qt 程序不行 & 确认装了 \file{fcitx5-qt}，且 \cmd{QT\_IM\_MODULE} 正确；非 KWin 的 Wayland 必须设 \cmd{QT\_IM\_MODULE=fcitx}；Telegram Desktop 等用 Qt6 的程序还要确认系统有 Qt6 IM module \\
+装完新引擎列表里没有 & 在 \file{fcitx5-configtool} 里点"重新启动 fcitx5"；Flatpak 版必须完全退出再启动新实例才会加载新扩展包 \\
+两套框架打架 & 只保留一套：改 \cmd{im-config}/\cmd{im-chooser} 的选择，清掉另一套的环境变量与自启动项，备份旧配置目录后重登 \\
+候选框位置错 & GNOME+IBus 检查 \cmd{gtk-im-module} 为空、清理旧 environment.d；GNOME+fcitx5 装 Kimpanel 扩展；其余合成器可退回 X11 候选窗 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{选型速查}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.2cm}L}
+\toprule
+场景 & 推荐组合 \\
+\midrule
+GNOME 普通用户、只要打字稳 & IBus + \file{ibus-libpinyin}（英文+智能拼音） \\
+GNOME 但想要 Rime / 雾凇 & fcitx5 + \file{fcitx5-rime} + Kimpanel 扩展（或 \file{ibus-rime}，但功能与更新不及 fcitx5-rime） \\
+KDE / Sway / Hyprland / 喜欢折腾 & fcitx5 + \file{fcitx5-chinese-addons} 或 \file{fcitx5-rime} \\
+五笔、郑码等码表输入 & fcitx5 + \file{fcitx5-table-extra} \\
+RHEL / 企业环境 & 跟随官方默认：ibus + libpinyin（RHEL 8 的国际化默认方案） \\
+低配机器、追求极低延迟 & fcitx5（单进程 C++ 架构，无 GObject/Python 开销） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+最后提醒：Wayland 输入法协议与各合成器（KWin、GNOME Shell、Chromium）的实现仍在快速迭代，本文所写的版本行为以 2027 年初的资料为准；具体到某台机器，以 \cmd{fcitx5-diagnose} 的输出与所装版本的发行说明为准。
+
+\end{document}
