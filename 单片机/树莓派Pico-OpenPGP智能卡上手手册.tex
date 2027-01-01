@@ -1,0 +1,252 @@
+% 树莓派 Pico 当 OpenPGP 智能卡（GPG）上手手册
+% 2027年1月1日 创建
+\documentclass[11pt,UTF8,openany]{ctexbook}
+\usepackage[a4paper,margin=2.4cm]{geometry}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage[colorlinks,linkcolor=blue,urlcolor=blue,citecolor=blue]{hyperref}
+\setlist[itemize]{leftmargin=1.6em,itemsep=2pt}
+\setlist[enumerate]{leftmargin=1.8em,itemsep=2pt}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{gray!50},
+  backgroundcolor=\color{gray!6},
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  language=bash,
+  morekeywords={gpg,gpgconf,pcsc_scan,python3,git,ssh-add,sudo,systemctl}
+}
+\newcommand{\slot}[1]{\textbf{#1}}
+\title{\Huge 树莓派 Pico 当 OpenPGP 智能卡\\[6pt]\Large （GPG）上手手册}
+\author{}
+\date{2027年1月1日}
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\chapter{这本手册做什么}
+把一块树莓派 Pico 刷成 \textbf{OpenPGP 智能卡}：插到电脑 USB 口上，GnuPG 就能把签名、解密、SSH 认证交给它完成，私钥不出板。
+不用自己写密码学——固件 \texttt{pico-openpgp} 已经实现了 OpenPGP card 3.4.1 规范和 USB CCID 协议。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\ttfamily}lX}
+\toprule
+\normalfont 主机侧 & GnuPG $\rightarrow$ scdaemon / PC/SC $\rightarrow$ USB CCID \\
+\midrule
+Pico 固件 & OpenPGP applet：卡内生成、签名、解密、PIN 校验 \\
+存储 & 私钥用 DEK（AES-256）加密后存片内 Flash，DEK 由加盐 PIN 派生 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+三个密钥槽分工：
+
+\begin{center}
+\begin{tabularx}{0.92\linewidth}{lXX}
+\toprule
+槽 & 用途 & 典型场景 \\
+\midrule
+S（签名） & 签名、认证数据 & Git 提交签名、\texttt{gpg --clearsign} \\
+E（解密） & 解密、密钥协商 & \texttt{gpg --decrypt} 邮件/文件 \\
+A（认证） & 身份认证 & SSH 登录（配合 gpg-agent） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{准备}
+\section*{硬件}
+\begin{itemize}
+  \item 树莓派 Pico（RP2040）能用；\textbf{更推荐 Pico 2（RP2350）}：有 Secure Boot、Secure Lock 和 OTP 存主密钥，静态保护更好（详见第 6 章）。
+  \item 一根能传数据的 USB 线（很多充电线只有电源线芯）。
+  \item 可选：3D 打印或买一个带按键开孔的外壳，方便按 BOOTSEL。
+\end{itemize}
+
+\section*{软件}
+\begin{center}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+平台 & 需要安装 \\
+\midrule
+Linux & \texttt{gpg}（GnuPG 2.2+）、\texttt{pcscd}、\texttt{pcsc-tools}、\texttt{opensc} \\
+Windows & Gpg4win（自带 GnuPG 2.4、Kleopatra、scdaemon） \\
+macOS & \texttt{brew install gnupg pinentry-mac opensc}（系统自带 PC/SC） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section*{固件}
+从 GitHub 仓库 \texttt{polhenarejos/pico-openpgp} 的 Releases 下载对应板子的 \texttt{.uf2} 文件
+（Pico / Pico 2 不同，别下错）。仓库为 AGPL-3.0 许可；想自己改，用 pico-sdk 2.x + CMake 编译。
+
+\chapter{刷固件}
+\begin{enumerate}
+  \item 拔掉 USB，\textbf{按住 BOOTSEL 键}再插上电脑。
+  \item 电脑出现一个 U 盘（Pico 1 与 Pico 2 的盘名不同，以实际为准）。
+  \item 把 \texttt{pico-openpgp-xxxx.uf2} 拖进这个盘。板子自动重启，固件生效。
+  \item 重新插拔一次，进入第 4 章检查主机能否识别。
+\end{enumerate}
+
+\chapter{卡初始化与 PIN}
+\section*{让主机看到卡}
+Linux 先起 PC/SC 守护进程，再用 \texttt{gpg --card-status} 确认：
+\begin{lstlisting}
+sudo systemctl enable --now pcscd
+pcsc_scan            # 可选：看有没有识别到卡
+gpg --card-status    # 看到 Application / Version / Serial number 即成功
+\end{lstlisting}
+Windows 装好 Gpg4win 后，在命令行直接跑 \texttt{gpg --card-status}；不识别时打开设备管理器看“智能卡读卡器”或 CCID 设备有没有出现。
+
+\section*{修改默认 PIN}
+OpenPGP 卡出厂是通用默认 PIN，\textbf{使用前必须改掉}。在交互界面里改：
+\begin{lstlisting}
+gpg --card-edit
+gpg/card> admin
+gpg/card> passwd
+  1 - change PIN
+  2 - unblock PIN
+  3 - change Admin PIN
+  Q - quit
+gpg/card> quit
+\end{lstlisting}
+\begin{center}
+\begin{tabularx}{0.95\linewidth}{llX}
+\toprule
+名称 & 默认值 & 作用 \\
+\midrule
+用户 PIN（PW1） & 123456 & 每次签名/解密/认证时输入 \\
+Admin PIN（PW3） & 12345678 & 改设置、生成/导入密钥 \\
+PUK & 12345678 & 解锁被锁住的用户 PIN \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+连续输错 3 次用户 PIN 会被锁定，用 PUK 解锁；输错 Admin PIN 的代价更大，改完一定记牢。
+固件若启用 UIF（按键确认），可在 \texttt{admin} 模式下用 \texttt{uif <槽> on} 打开，签名时还要按一下板子上的键。
+
+\chapter{密钥：两条路线}
+\section*{路线 A：卡内生成（最省事）}
+三对密钥直接在卡里生成，GnuPG 只留下公钥与密钥存根：
+\begin{lstlisting}
+gpg --card-edit
+gpg/card> admin
+gpg/card> key-attr          # 依次选 S、E、A 的算法
+gpg/card> generate
+gpg/card> quit
+\end{lstlisting}
+算法建议：用 \texttt{nistp256}（卡支持 ECDSA/ECDH 且速度快）或 RSA 2048/4096（慢但通用）。
+生成时会问是否留一份卡外备份（off-card backup），要长期使用时建议留，否则卡一丢/一重置密钥就没了。
+
+\section*{路线 B：离线主密钥 + 子密钥上卡（推荐）}
+主密钥（只做 certify）离线保管，卡上只放三个子密钥。卡丢了换张卡重新灌子密钥即可，主密钥不变。
+\begin{lstlisting}
+# 1. 生成离线主密钥（最好在一台干净/离线的机器上）
+gpg --quick-generate-key "Your Name <you@example.com>" ed25519 cert never
+KEYID=$(gpg --list-keys --with-colons "Your Name" | awk -F: '/^fpr:/ {print $10; exit}')
+
+# 2. 加三个子密钥（曲线用卡支持的 nistp256）
+gpg --quick-add-key $KEYID nistp256 sign never
+gpg --quick-add-key $KEYID nistp256 encr never
+gpg --quick-add-key $KEYID nistp256 auth never
+
+# 3. 导出备份（主密钥 + 吊销证书），离线保存
+gpg --export-secret-keys --armor $KEYID > secret-backup.asc
+gpg --export-ssh-key $KEYID > id_openpgp_card.pub
+\end{lstlisting}
+把子密钥移到卡上（会从本机 keyring 里删除，只剩存根）：
+\begin{lstlisting}
+gpg --expert --edit-key $KEYID
+gpg> key 1                 # 选中第一个子密钥，看行首是否变成 ssb*
+gpg> keytocard             # 询问时选对应槽：1 签名 / 2 解密 / 3 认证
+gpg> key 1                 # 取消选中，重复处理另外两个子密钥
+gpg> save
+\end{lstlisting}
+之后 \texttt{gpg -K} 会显示 \texttt{ssb>}（\texttt{>} 表示密钥在卡上）；\texttt{gpg --card-status} 能看到三条 keygrip 映射。
+
+\section*{两条路线对比}
+\begin{center}
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+ & 路线 A：卡内生成 & 路线 B：离线主密钥 \\
+\midrule
+优点 & 步骤最少，几分钟跑通 & 主密钥离网，换卡可恢复 \\
+缺点 & 主密钥也在卡上，重置即全丢 & 步骤多，需保管离线备份 \\
+适合 & 体验、临时、练手 & 长期身份、Git/SSH 密钥 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\chapter{日常使用}
+\section*{签名与解密}
+\begin{lstlisting}
+echo hi | gpg --clearsign -u $KEYID         # 明文签名
+gpg --detach-sign -u $KEYID file.bin        # 分离签名
+gpg --decrypt file.gpg > file               # 解密（输入用户 PIN）
+gpg --card-status                           # 随时看卡状态
+\end{lstlisting}
+
+\section*{SSH 登录（gpg-agent）}
+\begin{lstlisting}
+echo enable-ssh-support >> ~/.gnupg/gpg-agent.conf
+gpgconf --kill gpg-agent
+export SSH_AUTH_SOCK=$(gpgconf --list-dirs agent-ssh-socket)
+ssh-add -L                                  # 列出卡里的认证公钥
+\end{lstlisting}
+把 \texttt{gpg --export-ssh-key \$KEYID} 的公钥写进服务器的 \texttt{authorized\_keys} 即可。
+
+\section*{Git 提交签名}
+\begin{lstlisting}
+git config --global user.signingkey $KEYID
+git config --global commit.gpgsign true
+git log --show-signature -1
+\end{lstlisting}
+
+Windows 用户也可以直接用 Kleopatra 图形界面完成签名/解密，命令行 \texttt{gpg} 在 Gpg4win 安装目录的 \texttt{bin} 下。
+
+\chapter{安全边界}
+\begin{center}
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+项目 & 防得住 & 防不住 \\
+\midrule
+Flash 内容 & 私钥以 DEK（AES-256）加密，读不到明文 & 物理拆解 + 侧信道 \\
+授权操作 & 没 PIN 不能签名解密 & 恶意主机拿到 PIN 后可调用 \\
+芯片等级 & 普通软件攻击 & 认证安全元件（SE）级防护 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{RP2040 没有 Secure Boot / OTP 主密钥保护}，官方文档明确说明其静态保护不如 RP2350（Pico 2）与 ESP32-S3。认真用请上 Pico 2。
+  \item 定位是“第二把钥匙、备份卡、练手”，\textbf{不要当唯一主密钥}；离线主密钥与吊销证书分开保存。
+  \item RSA 在 M0+ 上签名是秒级，只做签名/解密/认证；大文件对称加密仍在电脑上做。
+  \item 出厂重置（factory reset）会清空密钥；测试先用无关紧要的 key。
+\end{itemize}
+
+\chapter{排错}
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{0.3\linewidth}XX}
+\toprule
+症状 & 可能原因 & 处置 \\
+\midrule
+\texttt{gpg --card-status} 报 No such device & pcscd 没起 / 卡未枚举 & Linux 启 pcscd、跑 \texttt{pcsc\_scan}；重插换线换口 \\
+卡偶尔失灵 & USB 线/口接触问题 & 换数据线，直插主板 USB 2.0 口 \\
+scdaemon 卡死 & 守护进程状态异常 & \texttt{gpgconf --kill scdaemon} 后重试 \\
+摄像头/串口占用 & 同名设备抢注 & 关掉无关程序，重插 \\
+keytocard 报 Card error & 会话中断或线材差 & 重新进入 \texttt{edit-key}，重试；确认 Admin PIN \\
+PIN 输错被锁 & 连错 3 次 & 用 PUK 解锁（gpg/card> passwd 菜单 2） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\vspace{1em}
+\noindent 参考：pico-openpgp 仓库与文档（docs.picokeys.com/pico-openpgp）、GnuPG 手册“Using a smartcard”。
+\end{document}
