@@ -396,6 +396,35 @@
 - **自动滑屏/翻页器**：电容笔 + 舵机，刷手机、翻书。
 - **行情 LED 灯柱**：涨红跌绿，桌面看板。
 
+## 十七、GPG 加密：Pico 当 OpenPGP 智能卡（2027-01-01 补充）
+
+**结论：可以，不用自己写密码学——刷现成固件，Pico 就是一张插在电脑上的 OpenPGP 智能卡（等价于 YubiKey 的 OpenPGP applet）。**
+
+- 固件：`pico-openpgp`（polhenarejos，pico-keys-sdk 家族，AGPL-3.0；姊妹项目 pico-fido、pico-hsm）。实现 OpenPGP card 3.4.1 规范，USB CCID 协议。
+- 支持：RSA 1024–4096；ECDSA/ECDH（secp256r1/384r1/521r1、brainpoolP256r1/384r1/512r1、secp256k1）；卡内生成密钥；导入子密钥；PIN / Admin PIN / PUK；UIF 按键确认；PKCS#11；HRNG。
+- 主机侧：GnuPG（`gpg --card-status`）+ PC/SC（Linux：pcscd、opensc；Windows：Gpg4win）。SSH 走 gpg-agent 的 `enable-ssh-support`；Git 提交签名、pass 密码库同理。
+
+### 上手步骤
+1. 刷 UF2：按住 BOOTSEL 插 USB，把 release 的 `pico-openpgp-*.uf2` 拖进去。
+2. 确认枚举：`gpg --card-status`。不识别先查 pcscd / scdaemon，别急着生成密钥。
+3. 改默认 PIN / Admin PIN / PUK：`gpg --card-edit` → `admin` → `passwd`（OpenPGP 卡默认 PIN 123456、Admin PIN 12345678，以固件文档为准）。
+4. 两条路线：
+   - 省事：`gpg --card-edit` → `admin` → `key-attr` → `generate`，三对密钥都在卡内生成。
+   - 推荐：离线主密钥，`gpg --expert --edit-key <KEY>` → 逐个选子密钥 → `keytocard`，卡上只放 S/E/A 三个子密钥。
+5. 日常：`echo hi | gpg --clearsign`、`gpg --decrypt file.gpg`；SSH：`gpg-agent.conf` 加 `enable-ssh-support`，`gpg --export-ssh-key <KEY>`。
+
+### 安全边界（重要）
+- 私钥在 Flash 里用 DEK（AES-256）加密，DEK 由加盐 PIN 派生：能挡"读 Flash 提私钥"，挡不住"恶意主机拿 PIN 调它干活"。
+- RP2040（Pico 1）没有 Secure Boot / OTP 主密钥保护，官方文档说明静态保护不如 RP2350（Pico 2）/ ESP32-S3；要稳用 Pico 2（Secure Boot + Secure Lock + OTP）。
+- 仍不是认证级安全元件（SE）：不挡物理拆解与侧信道。定位是第二把钥匙 / 备份卡 / 练手，别当唯一主密钥。
+- RSA 在 M0+ 上慢（秒级），只适合签名、解密、认证；大文件对称加密留给 PC。
+- 出厂重置（factory reset）会清密钥，测试先用无关紧要的 key。
+
+### 自筑路线（做项目用）
+- **自制 GPG 离线签名器**：Pico + OLED + 按键（+ ATECC608A/SE050 安全芯片），私钥永不出板，屏上确认 hash / 收件人指纹。
+- **自加密 U 盘**：Pico 模拟 USB MSC + SD/Flash，开机键 PIN，AES-256-CTR + HMAC。
+- RP2350 内置 TRNG 可做真随机源（GPG 自身熵池够用，意义一般）。
+
 ## 挑选建议
 
 - 只想花一个周末出成果：**USB 逻辑分析仪**（刷固件即用）或 **PS/2 转 USB**。
