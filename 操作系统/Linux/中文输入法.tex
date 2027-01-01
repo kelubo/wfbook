@@ -385,6 +385,41 @@ RHEL / 企业环境 & 跟随官方默认：ibus + libpinyin（RHEL 8 的国际�
 \end{tabularx}
 \end{center}
 
+\section{Rime 与 ibus 智能拼音怎么选}
+
+这两者是 Linux 上中文输入最常见的二选一。多数情况下\textbf{默认推荐 Rime + 雾凇拼音}；只有"GNOME 桌面、只用全拼、完全不想碰配置"时才选 ibus 智能拼音。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.9cm}LL}
+\toprule
+维度 & \file{ibus-libpinyin}（智能拼音） & Rime（\file{fcitx5-rime} + 雾凇拼音） \\
+\midrule
+开箱即用 & 装完即用：\cmd{apt install ibus-libpinyin}，GNOME 设置里加输入源 & 要装 fcitx5 与引擎、拉雾凇、写 \file{default.custom.yaml}，首次约 20--30 分钟 \\
+候选质量 & 一般：现代新词、长句与专业术语偏弱 & 强：雾凇词库 + 用户词库 + 上下文调频，接近商业输入法手感 \\
+配置方式 & 图形界面点选，几乎不写配置 & 配置即代码：\file{*.custom.yaml} 写 \cmd{patch}，可重部署、可回退、可纳入 git \\
+GNOME Wayland 集成 & 最稳：原生支持，零环境变量、零折腾 & 可用，但需 Kimpanel 扩展定位候选窗；非 KDE 的 Wayland 还要留意环境变量 \\
+跨平台 & 仅 Linux + IBus & Windows 小狼毫、macOS 鼠须管、Linux fcitx5-rime、Android 同文，\textbf{同一套方案与用户词库} \\
+隐私与联网 & 本地词库 & 纯本地，默认不联网；云候选要自己加插件 \\
+维护成本 & 低，随系统更新 & 中：词库偶尔要更新（可写脚本同步） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{选 Rime 的典型理由：}
+\begin{enumerate}
+  \item 日常大量中文技术写作（LaTeX 笔记、运维文档），专业术语与长句多，配雾凇拼音比 libpinyin 顺手；
+  \item 主力在 Windows 上写文档、Linux 只是另一台机器：Rime 方案与用户词库跨平台共用，配置目录放进 git 仓库即可在多机间同步，正好延续"配置进 git"的习惯；
+  \item 愿意接受"配置文件 + 重新部署"的工作方式——对习惯配置即代码的人学习成本极低。
+\end{enumerate}
+
+\textbf{选 ibus 智能拼音的典型理由：}
+\begin{itemize}
+  \item 桌面是 Ubuntu / Fedora 的 GNOME，且确实不想配置：与 Wayland 原生集成最省心；
+  \item 只打全拼，不用双拼、五笔与自定义短语，也不在意词库积累与跨平台同步。
+\end{itemize}
+
+\textbf{折中做法：}给 Rime 一个试用期，装上 \file{fcitx5}、\file{fcitx5-rime}、\file{fcitx5-configtool}，拉雾凇重新部署；用不惯就 \cmd{apt remove "fcitx5*"}、回到 ibus 设置，几秒可逆。两者不冲突，但\textbf{不要同时启用两套框架}。
+
 最后提醒：Wayland 输入法协议与各合成器（KWin、GNOME Shell、Chromium）的实现仍在快速迭代，本文所写的版本行为以 2027 年初的资料为准；具体到某台机器，以 \cmd{fcitx5-diagnose} 的输出与所装版本的发行说明为准。
 
 \end{document}
