@@ -94,11 +94,40 @@ Linux 桌面要打中文，链条上共有三层，分清这三层是排错的�
 注音 & \file{fcitx5-zhuyin} / \file{ibus-libzhuyin} & 繁体中文 \\
 五笔等码表 & \file{fcitx5-table-extra} & 五笔、郑码等形码方案 \\
 \textbf{Rime}（中州韵） & \file{fcitx5-rime} 或 \file{ibus-rime}，引擎本体 librime & 跨平台、配置即代码；方案有朙月拼音 \file{luna\_pinyin}、雾凇拼音 \file{rime\_ice}、自然码双拼 \file{double\_pinyin} 等；同一方案可被 Linux/macOS/Windows 前端共用 \\
-商业输入法 & 搜狗、百度 Linux 版 & 闭源，依赖 fcitx 生态，与 GNOME 默认 IBus 冲突；一般推荐 Rime + 雾凇替代 \\
+商业输入法 & 搜狗、百度 Linux 版 & 闭源，基于 \textbf{Fcitx 4}、不支持 Wayland；搜狗 Linux 版最后一个版本为 v4.2.1（官方升级日志标注 2023-04-03），此后官网未再更新，详见本章"关于搜狗 Linux 版"；一般推荐 Rime + 雾凇替代 \\
 日韩 & \file{ibus-kkc}、\file{ibus-hangul}、\file{fcitx5-mozc}、\file{fcitx5-hangul} & 日文、韩文 \\
 \bottomrule
 \end{tabularx}
 \end{center}
+
+\section{关于搜狗 Linux 版：是不是停止更新了}
+
+结论：\textbf{官方从未发布“停止维护”公告，但事实上自 2023 年 4 月起已不再发布新版本}。“停更”是事实判断，不是官方声明。2027 年 1 月逐项核对如下：
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.6cm}L}
+\toprule
+项目 & 现状 \\
+\midrule
+最新版本 & v4.2.1（安装包 \file{sogoupinyin\_4.2.1.145\_amd64.deb}） \\
+官方更新时间 & \textbf{2023-04-03}，官网升级日志（\file{shurufa.sogou.com/linux/updateLog}）最后一条；此前节奏很密（2022-03-11 v4.0.0、04-29 v4.0.1、06-30 v4.0.1.2800） \\
+输入法框架 & 作为 \textbf{Fcitx 4} 的引擎运行（还需要 Qt5 Quick/QML 运行库），未适配 Fcitx 5，也未实现 Wayland 的 \file{text-input} 协议 \\
+官网标注支持 & Ubuntu 20.04/19.10/18.04/16.04、Ukylin、Deepin、麒麟、UOS、中科方德；架构 x86\_64、arm64、mips64el、loongarch64 \\
+官网状态 & 下载页 2027-01-01 仍可访问且仍标“版本：V4.2.1”，安装包 CDN 路径年份停在 2023 \\
+社区证词 & 2026-07 GitHub electerm issue \#4416：用户与维护者均指出官网更新时间止于 2023 年 4 月；2025 年底多篇 Ubuntu 24.04 排障文章把“软件包长期未更新”列为首要根因 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+需要区分：搜狗输入法 \textbf{Windows / Android / iOS 版仍在持续更新}，停更的只是 Linux 桌面版；统信 UOS 应用商店里显示的“最近更新”是商店侧的时间，不代表搜狗官网发过新版。
+
+\textbf{实际影响与建议：}
+\begin{itemize}
+  \item Ubuntu 22.04/24.04 想跑搜狗 Linux 版，要卸掉 Fcitx 5/IBus、改装 Fcitx 4、并把 GDM 登录切到 Xorg（\file{/etc/gdm3/custom.conf} 里 \cmd{WaylandEnable=false}），新版 glibc/Qt 下还容易崩溃，代价很高。
+  \item Deepin、UOS 等自带搜狗的机器仍可继续用，但不要指望修 bug 或适配 Wayland。
+  \item 替代方案：fcitx5 + \file{fcitx5-rime} + 雾凇拼音（词库手感最接近商业输入法），或 fcitx5 自带智能拼音；只求少配置则用 \file{ibus-libpinyin}。
+  \item 判断是否有新版只认官网升级日志；第三方下载站标注的“更新日期”多为页面生成时间，其下版本往往仍是 v4.2.1 甚至 v2.3.1。
+\end{itemize}
 
 \chapter{Fcitx 5 安装与配置}
 
