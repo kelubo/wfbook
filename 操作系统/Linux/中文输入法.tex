@@ -129,6 +129,42 @@ Linux 桌面要打中文，链条上共有三层，分清这三层是排错的�
   \item 判断是否有新版只认官网升级日志；第三方下载站标注的“更新日期”多为页面生成时间，其下版本往往仍是 v4.2.1 甚至 v2.3.1。
 \end{itemize}
 
+\section{微信输入法有没有 Linux 版}
+
+结论：\textbf{官方没有 Linux 版}。截至 2027-01-01，微信输入法官网（\file{z.weixin.qq.com}）的更新日志只分列五个平台——iOS、Android、macOS、Windows、HarmonyOS，没有 Linux 一栏，也没有任何 Linux 安装包或说明。
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lcL}
+\toprule
+平台 & 最新版（2027-01-01 核对） & 备注 \\
+\midrule
+iOS & 4.0.4（2026-12-15） & 移动端 \\
+Android & 4.0.2（2026-12-02） & 移动端 \\
+HarmonyOS & 4.0.1（2026-12-09） & 2024-10 以 0.9.0 原生版上架，2026-07-21 发 1.0.0 \\
+macOS & 3.0.5（2026-12-28） & 桌面端 \\
+Windows & 3.0.4（2026-12-11） & 桌面端 \\
+\textbf{Linux} & \textbf{无} & 官方未发布 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+注意区分：\file{weixin.qq.com} 页脚里的 “Linux” 是\textbf{微信（聊天软件）}的 Linux 版下载，不是输入法。
+
+Linux 上只有两个\textbf{非官方}社区移植项目，均接入 Fcitx 5：
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.1cm}L}
+\toprule
+项目 & 原理与现状 \\
+\midrule
+\file{wetype-ime-linux} & 用 QEMU user 模式运行 Android ARM64 版微信输入法引擎，包装成 Fcitx 5 引擎；只适配 Fcitx 5。仓库不含腾讯文件，安装时从腾讯服务器下载 WeType 3.5.4 APK 校验后在本地打补丁；作者声明与腾讯无关 \\
+\file{fcitx5-wetypex}（WeTypeX） & 移植 macOS 2.2.3 的输入核心与词典到 Fcitx 5，功能较全：全拼/双拼/五笔、跨设备剪贴板、语音、问 AI、隔空传送；处于早期开发阶段，仅在 Arch + KDE Plasma + Wayland 上测试过，项目自述可能含官方服务遥测、仅供学习交流 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+两者都要自行承担兼容性、稳定性与合规风险。\textbf{想要官方支持，目前只能不在 Linux 上用微信输入法}：改用 fcitx5 + Rime（雾凇拼音）、fcitx5 智能拼音或 ibus-libpinyin。
+
 \chapter{Fcitx 5 安装与配置}
 
 \section{软件包}
